@@ -47,10 +47,15 @@ def reference_index() -> dict[str, dict[int, int]]:
     return dict(index)
 
 
-def reference_matches(reference: str, order_id: int, *, viewable: Viewable = set) -> dict[int, int]:
+def reference_matches(
+    reference: str, order_id: int, *, viewable: Viewable = set
+) -> dict[int, int | None]:
+    """The other orders this bank reference is on, without the number of one the person may not
+    see: that the reference is in use is theirs to know, whose it is not."""
     found = reference_index().get(reference_key(reference), {})
-    seen = viewable(found.keys() - {order_id})
-    return {pk: number for pk, number in found.items() if pk in seen}
+    others = found.keys() - {order_id}
+    seen = viewable(others)
+    return {pk: number if pk in seen else None for pk, number in found.items() if pk in others}
 
 
 def reconciliation(day: date, *, viewable: Viewable = set) -> dict[str, Any]:

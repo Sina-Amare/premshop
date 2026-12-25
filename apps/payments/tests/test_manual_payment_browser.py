@@ -144,3 +144,30 @@ def test_payment_actions_follow_eligibility_on_long_and_empty_orders(
             page.screenshot(path=str(tmp_path / f"{state}-{width}.png"), full_page=True)
     finally:
         context.close()
+
+
+def test_a_question_about_the_reference_takes_the_reader_to_it_and_one_press_answers(
+    open_panel, buyer, plan
+):
+    operator = User.objects.get(email="operator@example.test")
+    first, second = (
+        place_order(
+            user=User.objects.create_user(f"{name}@example.test"), lines=[OrderLine(plan, 1)]
+        )
+        for name in ("first", "second")
+    )
+    record_manual_payment(
+        order_id=first.pk, actor=operator, amount=first.total_amount, bank_ref="TR-1"
+    )
+    page = open_panel(reverse("admin:orders_order_record_manual_payment", args=[second.pk]), 390)
+    page.fill("#id_amount", str(second.total_amount))
+    page.fill("#id_bank_ref", "TR-1")
+    page.keyboard.press("Enter")
+    question = page.locator(".order-final[role=alert]")
+    expect(question).to_be_focused()
+    expect(question).to_be_in_viewport()
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="ثبت با همین مشخصات", exact=True)).to_be_focused()
+    page.keyboard.press("Enter")
+    page.wait_for_url(f"**{reverse('admin:orders_order_change', args=[second.pk])}*")
+    assert second.payments.get().bank_ref == "TR-1"

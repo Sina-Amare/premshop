@@ -2268,9 +2268,6 @@ msgstr "Transfer made"
 msgid "در این روز نه بدهی جدیدی ثبت شد، نه بازپرداختی واریز شد."
 msgstr "No new refund obligations or refund transfers on this day."
 
-msgid "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است. در گردش حساب بانکی ببینید پول هر دو سفارش آمده است یا نه."
-msgstr "Another order has the same reference. Check the transaction in your bank account."
-
 msgid "مبلغ دریافتی باید با جمع نهایی سفارش برابر باشد."
 msgstr "The amount received must match the order total."
 
@@ -2294,6 +2291,15 @@ msgstr "If the bank statement shows the same, press “Record with these details
 
 msgid "ثبت با همین مشخصات"
 msgstr "Record with these details"
+
+msgid "این شماره‌ی پیگیری برای سفارش %(numbers)s هم ثبت شده است."
+msgstr "This bank reference is also recorded on order %(numbers)s."
+
+msgid "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است."
+msgstr "This bank reference is also recorded on another order."
+
+msgid "مبلغ این واریز باید به اندازه‌ی همه‌ی این سفارش‌ها باشد."
+msgstr "The transfer must be large enough for all of these orders."
 
 msgid "برای «درصدی» عدد درصد را بنویسید و برای «مبلغ ثابت» مبلغ را به تومان."
 msgstr "Percent for percentage discounts, toman for fixed discounts."

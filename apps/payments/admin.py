@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import Q, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, render
@@ -46,7 +47,12 @@ from apps.orders.services import can_pay_order, payment_refusal
 from apps.orders.templatetags.order_tones import payment_tone
 from apps.payments.forms import ManualPaymentForm, ReconciliationForm, RefundTransferForm
 from apps.payments.models import Payment, Refund
-from apps.payments.selectors import reconciliation, reference_matches, reference_search
+from apps.payments.selectors import (
+    reconciliation,
+    reference_key,
+    reference_matches,
+    reference_search,
+)
 from apps.payments.services import (
     SENT_EARLY,
     execute_refunds,
@@ -88,20 +94,24 @@ class PaymentOrderAdmin(OrderAdmin):
         orders = self.get_queryset(request).filter(pk__in=pks).prefetch_related(None)
         return {order.pk for order in orders if self.has_view_permission(request, order)}
 
-    def warn_reference(self, request: HttpRequest, reference: str, order_id: int) -> None:
-        if request.user.has_perms(
-            ["payments.view_payment", "payments.view_refund"]
-        ) and reference_matches(
+    def reference_caution(
+        self, request: HttpRequest, reference: str, order_id: int
+    ) -> dict[str, Any]:
+        """One transfer can pay for two orders, so this asks and never refuses."""
+        others = reference_matches(
             reference, order_id, viewable=partial(self.viewable_orders, request)
-        ):
-            self.message_user(
-                request,
-                _(
-                    "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است. در گردش "
-                    "حساب بانکی ببینید پول هر دو سفارش آمده است یا نه."
-                ),
-                messages.WARNING,
-            )
+        )
+        if not others:
+            return {}
+        numbers = [to_panel_digits(number) for number in others.values() if number is not None]
+        said = (
+            gettext("این شماره‌ی پیگیری برای سفارش %(numbers)s هم ثبت شده است.")
+            % {"numbers": panel_join(numbers)}
+            if numbers
+            else gettext("این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است.")
+        )
+        enough = gettext("مبلغ این واریز باید به اندازه‌ی همه‌ی این سفارش‌ها باشد.")
+        return {f"reference {reference_key(reference)}": f"{said} {enough}"}
 
     @method_decorator(sensitive_post_parameters())
     @method_decorator(sensitive_variables())
@@ -123,23 +133,32 @@ class PaymentOrderAdmin(OrderAdmin):
         )
         short = supply.short_since_released(order, units)
         form = ManualPaymentForm(request.POST if request.method == "POST" else None)
-        if request.method == "POST" and form.is_valid():
+        cautions: dict[str, Any] = {}
+        if form.is_bound and form.is_valid():
+            cautions = self.reference_caution(request, form.cleaned_data["bank_ref"], order.pk)
+            told = _told(request, cautions)
             try:
-                record_manual_payment(
-                    order_id=order.pk,
-                    actor=cast(User, request.user),
-                    amount=form.cleaned_data["amount"],
-                    bank_ref=form.cleaned_data["bank_ref"],
-                )
+                with transaction.atomic():
+                    record_manual_payment(
+                        order_id=order.pk,
+                        actor=cast(User, request.user),
+                        amount=form.cleaned_data["amount"],
+                        bank_ref=form.cleaned_data["bank_ref"],
+                    )
+                    if not told:
+                        # Only a trial: what is wrong is said before what is merely unusual.
+                        transaction.set_rollback(True)
             except ValidationError as error:
                 form.add_error(_box_of(error), error)
+                cautions = {}
             else:
-                self.message_user(request, _("پرداخت ثبت شد."), messages.SUCCESS)
-                self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
-                # Said again: the form may have been open since before the units were given back.
-                for note in short:
-                    self.message_user(request, note, messages.WARNING)
-                return self._to_order(request, order.pk)
+                if told:
+                    self.message_user(request, _("پرداخت ثبت شد."), messages.SUCCESS)
+                    # Said again: the form may have been open since before the units were given
+                    # back.
+                    for note in short:
+                        self.message_user(request, note, messages.WARNING)
+                    return self._to_order(request, order.pk)
         return render(
             request,
             "admin/orders/manual_payment.html",
@@ -150,6 +169,7 @@ class PaymentOrderAdmin(OrderAdmin):
                 "opts": self.opts,
                 "order": order,
                 "form": form,
+                "cautions": cautions,
                 "late": late,
                 "by_customer": any(
                     unit.cancel_reason == OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT
@@ -225,37 +245,41 @@ class PaymentOrderAdmin(OrderAdmin):
             request.POST if request.method == "POST" else None, refunds=refunds
         )
         cautions: dict[str, Any] = {}
-        if request.method == "POST" and form.is_valid():
+        early = None
+        if form.is_bound and form.is_valid():
+            cautions = self.reference_caution(request, form.cleaned_data["bank_ref"], order.pk)
             sent = form.cleaned_data["executed_at"]
             chosen = [row for row in refunds if row.pk in form.cleaned_data["refund_ids"]]
-            # Before the order itself it is a slip in the date, which the service refuses.
-            slip = sent < order.created_at.replace(microsecond=0)
-            if not slip and (facts := sent_early(chosen, sent)):
-                cautions[f"sent {sent.isoformat()}"] = SENT_EARLY % facts
-        if form.is_bound and form.is_valid() and _told(request, cautions):
+            if early := sent_early(chosen, sent):
+                cautions[f"sent {sent.isoformat()}"] = SENT_EARLY % early
+            told = _told(request, cautions)
             try:
-                execute_refunds(
-                    order_id=order.pk,
-                    actor=cast(User, request.user),
-                    early=bool(cautions),
-                    **{
-                        key: form.cleaned_data[key]
-                        for key in (
-                            "refund_ids",
-                            "amount",
-                            "destination_kind",
-                            "destination_last4",
-                            "bank_ref",
-                            "executed_at",
-                        )
-                    },
-                )
+                with transaction.atomic():
+                    execute_refunds(
+                        order_id=order.pk,
+                        actor=cast(User, request.user),
+                        early=early is not None,
+                        **{
+                            key: form.cleaned_data[key]
+                            for key in (
+                                "refund_ids",
+                                "amount",
+                                "destination_kind",
+                                "destination_last4",
+                                "bank_ref",
+                                "executed_at",
+                            )
+                        },
+                    )
+                    if not told:
+                        transaction.set_rollback(True)  # As for a payment.
             except ValidationError as error:
                 form.add_error(_box_of(error), error)
+                cautions = {}
             else:
-                self.message_user(request, _("واریز بازپرداخت ثبت شد."), messages.SUCCESS)
-                self.warn_reference(request, form.cleaned_data["bank_ref"], order.pk)
-                return self._to_order(request, order.pk)
+                if told:
+                    self.message_user(request, _("واریز بازپرداخت ثبت شد."), messages.SUCCESS)
+                    return self._to_order(request, order.pk)
         return render(
             request,
             "admin/orders/manual_payment.html",
