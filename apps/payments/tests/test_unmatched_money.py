@@ -125,34 +125,31 @@ def test_whoever_records_payments_may_use_it_but_only_the_owner_calls_it_a_mista
     assert UnmatchedMoney.objects.get().status == "open"
 
 
-def test_the_same_line_of_the_bank_is_listed_once(buyer, plan, operator):
-    order = place(buyer, plan)
-    listed(operator, order_id=order.pk)
-    with pytest.raises(ValidationError, match="همین پول قبلاً"):
-        listed(operator, order_id=order.pk)
-    row = listed(operator, bank_ref="TR-۱")
-    with pytest.raises(ValidationError, match="همین پول قبلاً"):
-        listed(operator)
-    listed(operator, 20_000)  # another part of the same transfer
-    drop(row, operator)
-    listed(operator)  # entered again, rightly this time
-    assert UnmatchedMoney.objects.filter(status="open").count() == 3
-
-
-def test_one_transfer_for_two_orders_is_written_as_two_equal_rows(buyer, plan, operator):
-    """What the refusal of a row that is too large asks for."""
+def test_one_transfer_for_two_orders_of_one_price_is_settled_as_the_refusal_says(
+    buyer, plan, operator
+):
+    """The first order's payment counts its own half already, so only the other half is listed."""
     first = place(buyer, plan)
     paid(first, operator)
     second = place(buyer, plan)
     paid(second, operator)
     total = int(first.total_amount)
     whole = listed(operator, 2 * total)
-    with pytest.raises(ValidationError, match="در دو ردیف، هر کدام با"):
+    with pytest.raises(ValidationError, match="فقط ۲۰۰,۰۰۰ تومان باقی‌مانده"):
         use(whole, operator, first)
     drop(whole, operator)
-    for order in (first, second):
-        use(listed(operator, total, order_id=order.pk), operator, order)
+    use(listed(operator, total), operator, second)
     assert reconciliation(timezone.localdate())["bank_in"] == 2 * total
+
+
+def test_the_same_line_of_the_bank_is_listed_once(operator):
+    row = listed(operator, bank_ref="TR-۱")
+    with pytest.raises(ValidationError, match="همین پول قبلاً"):
+        listed(operator)
+    listed(operator, 20_000)  # another part of the same transfer
+    drop(row, operator)
+    listed(operator)  # entered again, rightly this time
+    assert UnmatchedMoney.objects.filter(status="open").count() == 2
 
 
 @pytest.mark.parametrize(

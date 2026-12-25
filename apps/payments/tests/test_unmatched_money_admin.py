@@ -197,11 +197,9 @@ def test_money_used_for_the_payment_is_not_called_apart_from_it(buyer, plan, ope
     use(listed(operator, 6_000, order_id=first.pk), operator, second)
     client = signed_in(operator)
     page = words(client.get(reverse("admin:orders_order_change", args=[first.pk])))
-    assert re.findall(
-        r"<dt>([^<]*) <span[^>]*>استفاده‌شده برای سفارش</span></dt><dd>(\S+)", page
-    ) == [
-        ("حساب‌شده در همین پرداخت", "۵,۰۰۰"),
-        ("پول جدا از پرداخت", "۶,۰۰۰"),  # used for the other order
+    assert re.findall(r"<dt>([^<]*) <span[^>]*>(استفاده‌شده [^<]*)</span></dt><dd>(\S+)", page) == [
+        ("حساب‌شده در همین پرداخت", "استفاده‌شده برای سفارش", "۵,۰۰۰"),
+        ("پول جدا از پرداخت", "استفاده‌شده برای سفارش دیگر", "۶,۰۰۰"),
     ]
 
 

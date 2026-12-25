@@ -124,7 +124,7 @@ def test_a_form_opened_before_the_last_order_is_refused_and_keeps_the_cart(
             },
         )
     assert answer.status_code == 409 and f"از {AGAIN} دوباره" in answer.content.decode()
-    # One word about it, not "see the new price and order again" beside it.
+    # One word about it, not "see the new price and order again" or a refused email beside it.
     assert answer.context["error"] == ""
     assert 'role="alert"' in answer.content.decode()
     assert Order.objects.count() == LIMIT and cart.items.count() == 1

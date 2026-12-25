@@ -352,7 +352,12 @@ class PurchaseOption:
 
 def purchase_options(request: HttpRequest | None, plans: list[Plan]) -> list[PurchaseOption]:
     cart = get_cart(request) if request else None
-    own = {item.plan_id: item for item in cart.items.all()} if cart else {}
+    items = (
+        cart.items.select_related("renews__plan__product").defer("renews__customer_input")
+        if cart
+        else ()
+    )
+    own = {item.plan_id: item for item in items}
     options = []
     for plan in plans:
         item = own.get(plan.pk)

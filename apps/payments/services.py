@@ -471,15 +471,15 @@ def use_unmatched_money(*, money_id: int, actor: User, order_id: int) -> Unmatch
         )
     left = payment.amount - sum(payment.unmatched_money.values_list("amount", flat=True))
     if row.amount > left:
-        # shortcut: a row is used whole, so the owner enters it again as two; split it here if
+        # shortcut: a row is used whole, so the owner enters the rest again; split it here if
         # that comes up often.
         raise ValidationError(
             _(
                 "این پول از پرداخت سفارش بیشتر است (%(left)s). مدیر فروشگاه باید این ردیف را «ثبت"
-                " اشتباه» کند و پول را در دو ردیف، هر کدام با شماره‌ی سفارش خودش، دوباره بنویسد."
+                " اشتباه» کند و فقط %(rest)s باقی‌مانده را دوباره بنویسد."
             ),
             code="order",
-            params={"left": panel_toman(left)},
+            params={"left": panel_toman(left), "rest": panel_toman(row.amount - left)},
         )
     return _close_money(row, account, UnmatchedMoney.Status.USED, payment=payment)
 

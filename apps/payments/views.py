@@ -62,8 +62,7 @@ def _page(
             existing = exc.order
         except ValidationError as exc:
             if getattr(exc, "code", None) == "order_limit":
-                # Nothing can be ordered again now, whatever else changed.
-                order_limit, error = " ".join(exc.messages), ""
+                order_limit = " ".join(exc.messages)
             else:
                 error = error or " ".join(exc.messages)
             if request.method == "POST" and status == 200:
@@ -114,8 +113,8 @@ def _page(
     if input_error is not None and not any(bound.errors for _, bound in form.input_fields):
         error = " ".join(input_error.messages)
     summary = cart_summary(get_cart(request))
-    if request.user.is_authenticated and not summary.lines:
-        error = ""  # The empty cart below says it.
+    if order_limit or existing or (request.user.is_authenticated and not summary.lines):
+        error = ""  # What the page shows in place of the form says it.
     return render(
         request,
         "payments/checkout.html",
