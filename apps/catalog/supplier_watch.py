@@ -60,6 +60,7 @@ from apps.catalog.models import (
     SupplierSnapshot,
 )
 from apps.core import formatting, telegram
+from apps.core.panel_links import panel_url
 
 logger = logging.getLogger(__name__)
 
@@ -1000,16 +1001,6 @@ def _margin_state(price: Decimal, cost: int | None) -> str:
     return PlanWatchState.MarginState.HEALTHY
 
 
-def _plan_review_url(plan_id: int) -> str:
-    path = reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan_id})
-    return settings.SITE_URL.rstrip("/") + path
-
-
-def _watch_overview_url() -> str:
-    path = reverse("admin:catalog_product_supplier_watch")
-    return settings.SITE_URL.rstrip("/") + path
-
-
 def _telegram_configured() -> bool:
     return bool(
         getattr(settings, "TELEGRAM_BOT_TOKEN", "")
@@ -1499,7 +1490,9 @@ def _tell_of_supply(
         refresh_job=refresh_job,
         title=f"{title}: {plan_label}",
         body_html=_format_alert_body(
-            headline=f"{title}: {plan_label}", lines=lines, panel_url=_plan_review_url(plan.pk)
+            headline=f"{title}: {plan_label}",
+            lines=lines,
+            panel_url=panel_url("admin:catalog_product_supplier_watch_plan", plan.pk),
         ),
         # Everything is as the operator arranged it again: kept in the history, asks for nothing.
         acknowledged_at=now if handled else None,
@@ -1556,7 +1549,9 @@ def _tell_of_price(
         refresh_job=refresh_job,
         title=title,
         body_html=_format_alert_body(
-            headline=title, lines=lines, panel_url=_plan_review_url(plan.pk)
+            headline=title,
+            lines=lines,
+            panel_url=panel_url("admin:catalog_product_supplier_watch_plan", plan.pk),
         ),
         now=now,
     )
@@ -1687,7 +1682,7 @@ def evaluate_supplier_after_refresh(
                 lines=[
                     f"فهرست با {formatting.to_persian_digits(supplier.item_count)} پیشنهاد به‌روزرسانی شد."
                 ],
-                panel_url=_watch_overview_url(),
+                panel_url=panel_url("admin:catalog_product_supplier_watch"),
             )
             created += (
                 _record_alert(
@@ -1731,7 +1726,7 @@ def evaluate_supplier_after_refresh(
                     ("فعلاً پلن‌های این تأمین‌کننده با همان قیمت و موجودی قبلی فروخته می‌شود."),
                     ("اگر بیشتر از شش ساعت طول بکشد، پلن به تأمین‌کننده‌ی جایگزینش می‌رود."),
                 ],
-                panel_url=_watch_overview_url(),
+                panel_url=panel_url("admin:catalog_product_supplier_watch"),
             )
             created += (
                 _record_alert(
@@ -1791,7 +1786,7 @@ def _tell_of_other_products(
                     "این تغییر فروش پلن را متوقف نمی‌کند. اگر پیشنهاد درست است، تأییدش کنید، "
                     "وگرنه پیشنهاد دیگری انتخاب کنید.",
                 ],
-                panel_url=_plan_review_url(plan.pk),
+                panel_url=panel_url("admin:catalog_product_supplier_watch_plan", plan.pk),
             ),
             now=now,
         )
@@ -2422,7 +2417,7 @@ def _tell_of_old_lists(*, now: datetime) -> int:
                     "پلنی که جایگزین ندارد، هنوز با همان قیمت و موجودی قبلی فروخته می‌شود.",
                     "قیمت و موجودی امروز را از خود تأمین‌کننده بپرسید.",
                 ],
-                panel_url=_watch_overview_url(),
+                panel_url=panel_url("admin:catalog_product_supplier_watch"),
             ),
             now=now,
         )

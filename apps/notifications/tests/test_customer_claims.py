@@ -23,6 +23,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 @pytest.fixture(autouse=True)
 def recipient(settings):
     settings.OPERATOR_ALERT_EMAIL = "owner@example.test"
+    settings.PANEL_URL = "https://panel.example.test"
 
 
 def rows():
@@ -43,7 +44,7 @@ def test_committed_claim_alert_has_only_allowed_metadata(buyer, plan, operator, 
     row = rows().get()
     event = item.events.latest("pk")
     assert row.recipient == settings.OPERATOR_ALERT_EMAIL and row.channel == "email"
-    panel = settings.SITE_URL.rstrip("/") + reverse("admin:orders_order_change", args=[order.pk])
+    panel = settings.PANEL_URL + reverse("admin:orders_order_change", args=[order.pk])
     for part in (row.text_body, row.html_body):
         assert LABEL_A in part and item.product_snapshot["name"] in part
         assert to_persian_digits(order.order_number) in part
