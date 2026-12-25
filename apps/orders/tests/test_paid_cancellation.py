@@ -72,26 +72,28 @@ def tehran(year, month, day):
     return time_machine.travel(datetime(year, month, day, 1, tzinfo=TEHRAN), tick=False)
 
 
-@pytest.mark.parametrize("day, unused", [(0, 30), (8, 30), (22, 16), (37, 1)])
-def test_a_renewal_delivered_early_counts_only_its_own_days_as_used(
-    buyer, plan, operator, day, unused
-):
+@pytest.mark.parametrize(
+    "left, day, unused, days",
+    [(7, 0, 30, 30), (7, 8, 30, 30), (7, 22, 16, 30), (7, 37, 1, 30), (0, 1, 30, 31)],
+)
+def test_a_renewal_counts_only_its_own_days_as_used(buyer, plan, operator, left, day, unused, days):
     """The page offers the renewed subscription's end plus the bought days, so the days
-    left on the old one are not days of this purchase."""
+    left on the old one are not days of this purchase. With none left, it counts from its
+    delivery like any other."""
     Product.objects.filter(pk=plan.product_id).update(warranty=Product.Warranty.FULL_PERIOD)
     Plan.objects.filter(pk=plan.pk).update(duration_days=30)
     plan.refresh_from_db()
     _, [old] = paid_order(buyer, operator, [services.OrderLine(plan, 1)])
     _, [item] = paid_order(buyer, operator, [services.OrderLine(plan, 1)])
     OrderItem.objects.filter(pk=item.pk).update(renews=old)
-    deliver(item, operator, expires_at=timezone.localdate() + timedelta(days=37))
+    deliver(item, operator, expires_at=timezone.localdate() + timedelta(days=left + 30))
     with time_machine.travel(timezone.now() + timedelta(days=day), tick=False):
         legacy_claim(item, operator)
     item.refresh_from_db()
 
     owed = services.refund_amount(item, "warranty_refund")
 
-    assert owed == (item.paid_amount * unused * 2 + 30) // 60
+    assert owed == (item.paid_amount * unused * 2 + days) // (days * 2)
 
 
 # Each item's share of the discount

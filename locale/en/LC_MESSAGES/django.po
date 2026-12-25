@@ -2451,6 +2451,9 @@ msgstr "SMTP reply code"
 msgid "۷ روز پس از تحویل"
 msgstr "7 days after delivery"
 
+msgid "۷ روز پس از شروع دوره‌ی جدید"
+msgstr "7 days after the new period starts"
+
 msgid "اگر «لازم است» باشد، اطلاعات را بعد از پرداخت می‌گیریم و مهلت تحویل از همان‌وقت شروع می‌شود."
 msgstr "With “Required”, the customer is asked for details after payment, and the delivery deadline does not start until they arrive."
 
@@ -3076,6 +3079,9 @@ msgstr "%(days)s d %(hours)s h"
 
 msgid "تا ۲۸ روز پس از تحویل"
 msgstr "Up to 28 days after delivery"
+
+msgid "تا ۲۸ روز پس از شروع دوره‌ی جدید"
+msgstr "Up to 28 days after the new period starts"
 
 msgid "برچسب‌های کارت"
 msgstr "Card tags"

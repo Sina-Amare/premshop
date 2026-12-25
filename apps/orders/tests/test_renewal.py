@@ -12,8 +12,10 @@ from apps.cart.models import Cart, CartItem
 from apps.cart.services import merge_carts
 from apps.catalog.models import Plan, Product
 from apps.core.formatting import format_jalali, to_persian_digits
+from apps.notifications.services import confirmation_context
 from apps.orders import services
-from apps.orders.models import Order, OrderItem
+from apps.orders import status as order_status
+from apps.orders.models import Order, OrderItem, OrderItemEvent
 from apps.orders.services import OrderLine
 from apps.orders.tests.test_delivery import deliver
 from apps.orders.tests.test_input_clock import operator as operator
@@ -338,3 +340,91 @@ def test_a_cancelled_renewal_gives_the_offer_back(client, operator, renewal):
     )
     renewed = renewal.renews
     assert f'id="renew-{renewed.pk}"' in detail(client, renewed).content.decode()
+
+
+# The warranty of the period that was bought
+
+STOPPED = OrderItemEvent.ClaimReason.STOPPED
+
+
+@pytest.fixture
+def week(plan):
+    """A plan sold as 30 days with the 7-day warranty."""
+    Product.objects.filter(pk=plan.product_id).update(warranty=Product.Warranty.DAYS_7)
+    Plan.objects.filter(pk=plan.pk).update(duration_days=30)
+    plan.refresh_from_db()
+
+
+def test_a_renewal_delivered_early_has_its_warranty_in_the_month_it_bought(
+    client, operator, week, renewal
+):
+    today = timezone.localdate()
+    deliver(renewal, operator, expires_at=renewal.renews.expires_at + timedelta(days=30))
+    renewal.refresh_from_db()
+    # Ten days of the old subscription are left, so the new period starts on day 11.
+    last = today + timedelta(days=11 + 7)
+    assert renewal.warranty_ends_on == last
+    assert STOPPED in services.available_claim_reasons(renewal)
+    at_noon = timezone.now().replace(hour=9)
+    for day, offered in ((last, True), (last + timedelta(days=1), False)):
+        now = at_noon + (day - today)
+        assert (STOPPED in services.available_claim_reasons(renewal, now=now)) is offered
+    page = detail(client, renewal).content.decode()
+    assert f"گارانتی: تا پایان {format_jalali(last)}" in page
+    assert f"مهلت گزارش قطع اشتراک: {format_jalali(last)}" in page
+
+
+def test_the_renewed_purchase_keeps_its_own_warranty(operator, week, delivered, renewal):
+    before = delivered.warranty_ends_on
+    deliver(renewal, operator, expires_at=delivered.expires_at + timedelta(days=30))
+    delivered.refresh_from_db()
+    assert delivered.warranty_ends_on == before
+
+
+@pytest.mark.parametrize("ended", [0, 5])
+def test_a_renewal_delivered_late_has_its_warranty_from_its_delivery(
+    operator, week, renewal, ended
+):
+    today = timezone.localdate()
+    OrderItem.objects.filter(pk=renewal.renews_id).update(expires_at=today - timedelta(days=ended))
+    deliver(renewal, operator, expires_at=today + timedelta(days=30))
+    renewal.refresh_from_db()
+    assert renewal.warranty_ends_on == today + timedelta(days=7)
+
+
+def test_a_renewal_with_no_length_or_no_end_has_its_warranty_from_its_delivery(
+    operator, week, renewal
+):
+    deliver(renewal, operator, expires_at=None)
+    renewal.refresh_from_db()
+    assert renewal.warranty_ends_on == timezone.localdate() + timedelta(days=7)
+    snapshot = {**renewal.product_snapshot, "duration_days": None}
+    renewal.product_snapshot, renewal.warranty_ends_on = snapshot, None
+    renewal.first_expires_on = renewal.expires_at = timezone.localdate() + timedelta(days=90)
+    assert order_status.warranty_last_day(renewal) == timezone.localdate() + timedelta(days=7)
+
+
+def test_a_renewal_delivered_before_keeps_the_warranty_it_was_given(operator, week, renewal):
+    given = timezone.localdate() + timedelta(days=7)
+    deliver(renewal, operator, expires_at=renewal.renews.expires_at + timedelta(days=30))
+    OrderItem.objects.filter(pk=renewal.pk).update(warranty_ends_on=given)
+    renewal.refresh_from_db()
+    assert order_status.warranty_last_day(renewal) == given
+
+
+NEW_PERIOD = "۷ روز پس از شروع دوره‌ی جدید"
+
+
+def test_the_buyer_of_a_renewal_reads_when_its_warranty_starts(client, operator, week, delivered):
+    renew(client, delivered)
+    page = client.get(reverse("checkout")).content.decode()
+    assert f"گارانتی: {NEW_PERIOD}" in page and "۷ روز پس از تحویل" not in page
+    _, [item] = paid_order(
+        delivered.order.user, operator, [OrderLine(delivered.plan, 1, renews_id=delivered.pk)]
+    )
+    page = detail(client, item).content.decode()
+    assert NEW_PERIOD in page and "۷ روز پس از تحویل" not in page
+    email = confirmation_context(item.order)
+    assert [line["warranty"] for line in email["lines"]] == [NEW_PERIOD]
+    # The purchase it renews was sold from its delivery.
+    assert NEW_PERIOD not in detail(client, delivered).content.decode()

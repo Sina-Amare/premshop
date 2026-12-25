@@ -588,11 +588,7 @@ def refund_amount(item: OrderItem, reason: str, today: date | None = None) -> De
         )
     if expiry is None:
         return item.paid_amount
-    start = delivered
-    bought = item.product_snapshot.get("duration_days")
-    if item.renews_id is not None and bought:
-        # A renewal delivered early begins where the subscription it continues ends.
-        start = max(start, expiry - timedelta(days=bought - 1))
+    start = order_status.period_first_day(item, delivered)
     days = (expiry - start).days + 1
     unused = days - max(0, (claimed - start).days)
     # Whole toman, half up, like a percentage discount.
@@ -959,6 +955,10 @@ class PricedLine:
     @property
     def amount(self) -> Decimal:
         return self.price * self.quantity
+
+    @property
+    def warranty_label(self) -> str:
+        return order_status.warranty_label(self.snapshot, renewal=self.renews_id is not None)
 
 
 @dataclass(frozen=True)
