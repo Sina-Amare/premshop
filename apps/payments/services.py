@@ -206,7 +206,9 @@ def execute_refunds(
             params={"total": panel_toman(total), "amount": panel_toman(amount)},
         )
     # The bank-time field displays seconds, not the database's fractional seconds.
-    if executed_at < max(refund.created_at for refund in refunds).replace(microsecond=0):
+    owed_since = max(refund.created_at for refund in refunds).replace(microsecond=0)
+    # Only a wrong clock dates a debt ahead of now, and it is still owed.
+    if executed_at < owed_since <= timezone.now():
         raise ValidationError(_("زمان واریز نمی‌تواند پیش از لغو خرید باشد."), code="before_debt")
     for refund in refunds:
         refund.status = Refund.Status.EXECUTED

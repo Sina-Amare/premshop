@@ -2362,7 +2362,7 @@ def enqueue_due_linked_refreshes(*, now: datetime | None = None) -> list[Supplie
         if supplier_feed._has_active_claim(snap, ref):
             continue
         if snap.last_attempted_at is not None and (
-            ref - snap.last_attempted_at < timedelta(minutes=interval)
+            timedelta() <= ref - snap.last_attempted_at < timedelta(minutes=interval)
         ):
             continue
         try:

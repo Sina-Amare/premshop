@@ -521,7 +521,7 @@ def _supplier_wait_info(
         return wait, "refresh_in_progress", snapshot.refresh_expires_at
     if snapshot.last_attempted_at is not None:
         elapsed = (now - snapshot.last_attempted_at).total_seconds()
-        if elapsed < supplier_feed.COOLDOWN_SECONDS:
+        if 0 <= elapsed < supplier_feed.COOLDOWN_SECONDS:
             wait = max(1, int(supplier_feed.COOLDOWN_SECONDS - elapsed + 0.999))
             return (
                 wait,
@@ -1603,7 +1603,7 @@ def supplier_catalog_view(
             wait_reason = "refresh_in_progress"
         elif snapshot.last_attempted_at is not None:
             elapsed = (now - snapshot.last_attempted_at).total_seconds()
-            if elapsed < supplier_feed.COOLDOWN_SECONDS:
+            if 0 <= elapsed < supplier_feed.COOLDOWN_SECONDS:
                 wait_seconds = max(1, int(supplier_feed.COOLDOWN_SECONDS - elapsed + 0.999))
                 wait_reason = "cooldown"
 

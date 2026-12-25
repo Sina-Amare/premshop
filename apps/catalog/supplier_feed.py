@@ -2683,7 +2683,7 @@ def enqueue_supplier_refresh(
             raise SupplierRefreshInProgressError()
         if row.last_attempted_at is not None:
             elapsed = (now - row.last_attempted_at).total_seconds()
-            if elapsed < COOLDOWN_SECONDS:
+            if 0 <= elapsed < COOLDOWN_SECONDS:
                 raise SupplierCooldownError(max(1, int(COOLDOWN_SECONDS - elapsed + 0.999)))
         prev_attempted_at = row.last_attempted_at
         row.refresh_token = token
@@ -3117,7 +3117,7 @@ def refresh_snapshot(
             raise SupplierRefreshInProgressError()
         if row.last_attempted_at is not None:
             elapsed = (now - row.last_attempted_at).total_seconds()
-            if elapsed < COOLDOWN_SECONDS:
+            if 0 <= elapsed < COOLDOWN_SECONDS:
                 raise SupplierCooldownError(max(1, int(COOLDOWN_SECONDS - elapsed + 0.999)))
         claim_expires_at = now + timedelta(seconds=CLAIM_TTL_SECONDS)
         row.refresh_token = token

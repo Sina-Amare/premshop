@@ -114,7 +114,7 @@ def stamp_sign_in(sender: object, request: HttpRequest | None, **kwargs: object)
 
 
 def signed_in_lately(request: HttpRequest) -> bool:
-    return time.time() - request.session.get(SIGNED_IN_AT_KEY, 0) < FRESH_SIGN_IN_SECONDS
+    return 0 <= time.time() - request.session.get(SIGNED_IN_AT_KEY, 0) < FRESH_SIGN_IN_SECONDS
 
 
 # A code works, and counts its wrong tries, only in the browser that asked for it. The sign-in
