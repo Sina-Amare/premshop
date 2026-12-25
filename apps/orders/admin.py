@@ -92,7 +92,6 @@ from apps.orders.services import (
     delay_supply,
     deliver_item,
     delivery_content,
-    details_deadline,
     find_support_order,
     input_escalation_cutoff,
     match_support_token,
@@ -1273,7 +1272,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "bank_ref": bank_ref,
                 "can_deliver": can_deliver,
                 "mode": mode,
-                "renewed_until": details_deadline(item.renews) if item.renews else None,
+                "renewed_login": item.renews.deliveries.exists() if item.renews else False,
                 "line": panel_steps.item_line(
                     item,
                     order.unpaid_expires_at,

@@ -44,12 +44,15 @@ from apps.orders.selectors import (
     order_lead,
 )
 from apps.orders.services import (
+    RENEWAL_OVER,
     available_claim_reasons,
     can_submit_customer_input,
     cancel_unpaid_order,
     input_last_day,
     kept_until,
     open_customer_claim,
+    renewal_last_day,
+    renewal_refusal,
     replace_support_token,
     reveal_delivery,
     submit_customer_input,
@@ -163,6 +166,7 @@ def _render_detail(
     except ImproperlyConfigured:
         support_identifier = None
     items = list(summary["order"].items.all())
+    today = timezone.localdate()
     is_holiday = holiday.current() is not None
     holiday_delivery = is_holiday and any(
         item.status == OrderItem.Status.QUEUED and item.sla_paused_at for item in items
@@ -201,7 +205,18 @@ def _render_detail(
             "delivery_error": delivery_error,
             "input_requests": input_requests,
             "review_items": _review_items(summary["order"], review_error),
-            "renewals": [item for item in items if renewable(item)],
+            # The last day to renew is worth a line once the subscription has ended.
+            "renewals": [
+                (item, renewal_last_day(item) if (item.expires_at or today) < today else None)
+                for item in items
+                if renewable(item)
+            ],
+            "renewals_over": [
+                item
+                for item in items
+                if item.plan.product.is_public and renewal_refusal(item) == RENEWAL_OVER
+            ],
+            "renewal_over": RENEWAL_OVER,
             "has_site_input": any(row["can_submit"] for row in input_requests),
             "is_holiday": is_holiday,
             "holiday_delivery": (

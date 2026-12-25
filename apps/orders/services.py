@@ -769,6 +769,9 @@ def _expect_page(
 
 
 RETENTION_DAYS = 30
+# How long after its end a subscription can be renewed; never longer than RETENTION_DAYS,
+# because the operator renews with the login of the ended one.
+RENEWAL_DAYS = 30
 
 
 def retention_deadline(
@@ -819,7 +822,16 @@ def kept_until(item: OrderItem, latest_set_at: datetime | None = None) -> date |
 def _details_due(item: OrderItem, today: date) -> bool:
     if item.delivered_at is not None:
         due = details_deadline(item)
-        return due is not None and due <= today
+        if due is None or due > today:
+            return False
+        # A renewal continues this login, so it stays until the renewal is delivered or ends.
+        return not item.renewals.filter(
+            status__in=[
+                OrderItem.Status.PENDING_PAYMENT,
+                OrderItem.Status.QUEUED,
+                OrderItem.Status.AWAITING_INPUT,
+            ]
+        ).exists()
     if item.status not in (OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED):
         return False
     cancelled_at = (
@@ -1263,17 +1275,20 @@ def quote_order(*, user: User, lines: Sequence[OrderLine], discount_code: str = 
     code = DiscountCode.objects.filter(code=name).first() if name else None
     if name and code is None:
         raise ValidationError("این کد تخفیف درست نیست.")
-    return _price(
+    purchase = _price(
         user_id=user.pk,
         lines=lines,
         plans=_plans([line.plan.pk for line in lines], lock=False),
         code=code,
         at=timezone.now(),
     )
+    _check_renewals(user, lines, lock=False)
+    return purchase
 
 
 CHECKOUT_EMAIL_REQUIRED = "ایمیل Gmail خود را وارد کنید."
 RENEWAL_CLOSED = "این اشتراک فعلاً تمدید نمی‌شود."
+RENEWAL_OVER = "مهلت تمدید این اشتراک تمام شده است. برای ادامه، اشتراک جدید بخرید."
 
 
 def renewed_items() -> QuerySet[OrderItem]:
@@ -1283,24 +1298,50 @@ def renewed_items() -> QuerySet[OrderItem]:
     return OrderItem.objects.filter(renewals__in=OrderItem.objects.exclude(status__in=ended))
 
 
-def _check_renewals(account: User, lines: Sequence[OrderLine]) -> None:
+def renewal_last_day(item: OrderItem) -> date | None:
+    """The last day a subscription can be renewed; None for one with no end date."""
+    return item.expires_at + timedelta(days=RENEWAL_DAYS - 1) if item.expires_at else None
+
+
+def renewal_refusal(item: OrderItem) -> str:
+    """Why this item cannot be renewed, or nothing. Stock is the plan's own question."""
+    # A list of items carries both answers (selectors.customer_orders) instead of asking per item.
+    renewed, kept = getattr(item, "renewed", None), getattr(item, "kept_sets", None)
+    if (
+        item.status != OrderItem.Status.DELIVERED
+        or not item.plan.product.renewable
+        or (renewed_items().filter(pk=item.pk).exists() if renewed is None else renewed)
+    ):
+        return RENEWAL_CLOSED
+    last_day = renewal_last_day(item)
+    if last_day is not None:
+        return RENEWAL_OVER if timezone.localdate() > last_day else ""
+    # With no end to count from, for as long as the login to renew is still here.
+    return "" if (item.deliveries.exists() if kept is None else kept) else RENEWAL_OVER
+
+
+def _check_renewals(account: User, lines: Sequence[OrderLine], *, lock: bool) -> None:
     """A cart row is the buyer's word: each renewal must name one delivered, renewable item
     of this buyer's, on the same plan."""
     renewing = [line for line in lines if line.renews_id is not None]
     if not renewing:
         return
-    valid = set(
-        OrderItem.objects.filter(
-            pk__in=[line.renews_id for line in renewing],
-            order__user=account,
-            status=OrderItem.Status.DELIVERED,
-            plan__product__renewable=True,
-        )
-        .exclude(pk__in=renewed_items())
-        .values_list("pk", "plan_id")
-    )
-    if any(line.quantity != 1 or (line.renews_id, line.plan.pk) not in valid for line in renewing):
-        raise ValidationError(RENEWAL_CLOSED)
+    items = OrderItem.objects.select_related("plan__product").defer("customer_input")
+    if lock:
+        # The nightly deletion locks the same row: it sees this renewal, or this sees it gone.
+        items = items.select_for_update(of=("self",))
+    own = {
+        item.pk: item
+        for item in items.filter(
+            pk__in=[line.renews_id for line in renewing], order__user=account
+        ).order_by("pk")
+    }
+    for line in renewing:
+        item = own.get(line.renews_id or 0)
+        if item is None or line.quantity != 1 or item.plan_id != line.plan.pk:
+            raise ValidationError(RENEWAL_CLOSED)
+        if refusal := renewal_refusal(item):
+            raise ValidationError(refusal)
 
 
 def checkout_email_required(account: User) -> bool:
@@ -1414,7 +1455,7 @@ def place_order(
     if name and (code is None or code.code != name):
         raise ValidationError("این کد تخفیف درست نیست.")
     purchase = _price(user_id=account.pk, lines=lines, plans=plans, code=code, at=at)
-    _check_renewals(account, lines)
+    _check_renewals(account, lines, lock=True)
     current_terms = purchase.terms_digest() if isinstance(expected_terms, str) else purchase.terms()
     if expected_terms is not None and current_terms != expected_terms:
         raise ValidationError(

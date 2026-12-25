@@ -53,7 +53,7 @@
           </div>
           <div class="checkout-preview__purchase">
             {% if line.quantity > 1 %}<span>تعداد: {{ line.quantity|fa_digits }}</span>{% endif %}
-            {% if line.purchasable %}<div class="checkout-preview__amount">{{ line.line_total|price_html }}</div>{% elif line.unavailable %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body='ناموجود' only %}{% else %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body='تعداد را کم کنید.' only %}{% endif %}
+            {% if line.purchasable %}<div class="checkout-preview__amount">{{ line.line_total|price_html }}</div>{% elif line.unavailable %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body='ناموجود' only %}{% elif line.renewal_refusal %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body=line.renewal_refusal only %}{% else %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body='تعداد را کم کنید.' only %}{% endif %}
           </div>
         </article>
         {% empty %}<p>سبد خرید شما خالی است.</p><a class="cart-back" href="{% url 'home' %}#products">دیدن محصولات</a>{% endfor %}

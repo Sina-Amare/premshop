@@ -1666,8 +1666,11 @@ msgstr "By this plan's length the subscription should end on %(usual)s, but you 
 msgid "بعد از ثبت تحویل، نمی‌توانید این تاریخ را اصلاح کنید."
 msgstr "You cannot correct this date once the delivery is recorded."
 
-msgid "تاریخ حذف اطلاعات تحویل آن سفارش"
-msgstr "That order's delivery details are deleted on"
+msgid "اطلاعات تحویل آن سفارش حذف شده است."
+msgstr "That order's delivery details have been deleted."
+
+msgid "اطلاعات تحویل آن سفارش تا تحویل این تمدید حذف نمی‌شود."
+msgstr "That order's delivery details stay until this renewal is delivered."
 
 msgid "اطلاعات ورود را کامل اینجا بنویسید، حتی اگر همان اکانت قبلی است."
 msgstr "Write the full sign-in details here, even if the account is the same as before."
