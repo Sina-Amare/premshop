@@ -339,6 +339,59 @@ class TestSubprocessTransport:
         assert "test-secret-001" not in head.splitlines()[0]
         assert "x-feed-key: test-secret-001" in head.lower()
 
+    @pytest.mark.parametrize("direct", ["", "127.0.0.1"], ids=["relayed", "named as direct"])
+    def test_a_supplier_is_reached_through_the_relay_unless_named_as_direct(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, direct: str
+    ) -> None:
+        from apps.catalog.supplier_feed import fetch_upstream_products
+
+        cert_path, key_path = _make_local_tls_cert(tmp_path)
+        relay = socket.create_server(("127.0.0.1", 0))
+        asked: list[bytes] = []
+
+        def carry(source: socket.socket, target: socket.socket) -> None:
+            while data := source.recv(65536):
+                target.sendall(data)
+
+        def tunnel() -> None:
+            line, _ = relay.accept()
+            asked.append(line.recv(4096))
+            with line, socket.create_connection(("127.0.0.1", port)) as supplier:
+                line.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+                threading.Thread(target=carry, args=(line, supplier), daemon=True).start()
+                carry(supplier, line)
+                line.shutdown(socket.SHUT_RDWR)
+
+        def handle(conn: ssl.SSLSocket) -> None:
+            conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{}")
+
+        port, stop = _start_tls_server(cert_path, key_path, handle)
+        threading.Thread(target=tunnel, daemon=True).start()
+        monkeypatch.setenv("SSL_CERT_FILE", str(cert_path))
+        for name in ("HTTPS_PROXY", "https_proxy"):
+            monkeypatch.setenv(name, f"http://127.0.0.1:{relay.getsockname()[1]}")
+        for name in ("NO_PROXY", "no_proxy"):
+            monkeypatch.setenv(name, direct)
+        try:
+            res = fetch_upstream_products(
+                url=f"https://127.0.0.1:{port}/api/products",
+                header_name="X-Feed-Key",
+                api_key="test-secret-001",
+                timeout=5.0,
+            )
+        finally:
+            stop.set()
+            relay.close()
+
+        assert (res.error_code, res.body) == ("", b"{}")
+        if direct:
+            assert not asked
+        else:
+            [line] = asked
+            assert line.startswith(f"CONNECT 127.0.0.1:{port} ".encode())
+            assert b"test-secret-001" not in line, "the relay's side of it is not encrypted"
+
     def test_redirects_are_refused_without_following(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

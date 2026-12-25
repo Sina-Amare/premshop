@@ -17,17 +17,25 @@ from urllib.parse import unquote, urlsplit
 from urllib.request import getproxies, proxy_bypass
 
 
-def open_connection(host: str, timeout: float) -> HTTPSConnection:
-    # The system's proxy, as the urllib client honoured it: a VPN in proxy mode, or a
-    # relay set up as one.
+def proxy_to(host: str) -> tuple[str, int, dict[str, str]] | None:
+    """The proxy on the way to this host, as name, port and headers, or None for no proxy."""
+    # The system's, as the urllib client honoured it: a VPN in proxy mode, or a relay set up
+    # as one.
     proxy = getproxies().get("https")
-    if proxy and not proxy_bypass(host):
-        address = urlsplit(proxy if "://" in proxy else f"http://{proxy}")
-        connection = HTTPSConnection(address.hostname or "", address.port or 80, timeout=timeout)
-        headers = {}
-        if address.username:
-            login = f"{unquote(address.username)}:{unquote(address.password or '')}"
-            headers["Proxy-Authorization"] = f"Basic {b64encode(login.encode()).decode()}"
+    if not proxy or proxy_bypass(host):
+        return None
+    address = urlsplit(proxy if "://" in proxy else f"http://{proxy}")
+    headers = {}
+    if address.username:
+        login = f"{unquote(address.username)}:{unquote(address.password or '')}"
+        headers["Proxy-Authorization"] = f"Basic {b64encode(login.encode()).decode()}"
+    return address.hostname or "", address.port or 80, headers
+
+
+def open_connection(host: str, timeout: float) -> HTTPSConnection:
+    if proxy := proxy_to(host):
+        name, port, headers = proxy
+        connection = HTTPSConnection(name, port, timeout=timeout)
         connection.set_tunnel(host, 443, headers=headers)
         return connection
     return HTTPSConnection(host, timeout=timeout)
