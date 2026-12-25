@@ -1981,8 +1981,8 @@ msgstr "Amount (toman)"
 msgid "اگر مشتری بیشتر از مبلغ سفارش فرستاده است، فقط اضافه‌اش را بنویسید."
 msgstr "If the customer sent more than the order's total, enter only the extra."
 
-msgid "اگر بیشتر از جمع سفارش رسیده است، اضافه‌اش را در پول‌های بلاتکلیف ثبت کنید."
-msgstr "If more than the order's total arrived, record the extra under unmatched money."
+msgid "اگر بیشتر از جمع سفارش رسیده است، اضافه‌اش را در پول‌های بلاتکلیف ثبت کنید. اگر کمتر رسیده است، همان مبلغ را با شماره‌ی این سفارش آنجا ثبت کنید. وقتی بقیه‌اش رسید، پرداخت کامل را اینجا ثبت کنید و بعد در تعیین تکلیف آن پول، «برای سفارش بود» را انتخاب کنید."
+msgstr "If more than the order's total arrived, record the extra under unmatched money. If less arrived, record that amount there with this order's number. When the rest arrives, record the full payment here, then settle that money as “It was for an order”."
 
 msgid "تاریخ رسیدن پول (شمسی)"
 msgstr "Date the money arrived (Jalali)"

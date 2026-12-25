@@ -6,6 +6,7 @@ from datetime import timedelta
 from urllib.parse import quote
 
 import pytest
+import time_machine
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 from django.utils import timezone
@@ -17,6 +18,7 @@ from apps.orders.tests.test_delivery import deliver, queued
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_paid_cancellation_admin import signed_in
 from apps.payments.models import UnmatchedMoney
+from apps.payments.selectors import reconciliation
 from apps.payments.tests.test_payment_undo import place
 from apps.payments.tests.test_refund_execution import execute
 from apps.payments.tests.test_returned_transfer import owe
@@ -201,6 +203,27 @@ def test_money_used_for_the_payment_is_not_called_apart_from_it(buyer, plan, ope
         ("حساب‌شده در همین پرداخت", "۵,۰۰۰"),
         ("پول جدا از پرداخت", "۶,۰۰۰"),  # used for the other order
     ]
+
+
+def test_a_total_that_comes_in_two_transfers_is_recorded_as_the_form_says(buyer, plan, clerk):
+    order = place(buyer, plan)
+    total = int(order.total_amount)
+    client, number = signed_in(clerk), to_panel_digits(order.order_number)
+    record = reverse("admin:orders_order_record_manual_payment", args=[order.pk])
+    answer = client.post(record, {"amount": str(total - 50_000), "bank_ref": "TR-1"})
+    assert answer.status_code == 400 and "اگر کمتر رسیده است" in words(answer)
+    first = {"amount": str(total - 50_000), "order": number}
+    assert client.post(LIST, facts(**first)).status_code == 302
+    with time_machine.travel(timezone.now() + timedelta(days=1), tick=False):
+        client = signed_in(clerk)
+        whole = {"amount": str(total), "bank_ref": "TR-2"}
+        assert client.post(record, whole).status_code == 302
+        use_it = closing(UnmatchedMoney.objects.get(), "used")
+        asked = client.post(use_it, {"order": number})
+        done = client.post(use_it, {"order": number, "told": told(asked)})
+        assert (asked.status_code, done.status_code) == (400, 302)
+        days = [timezone.localdate() - timedelta(days=n) for n in (1, 0)]
+        assert [reconciliation(day)["bank_in"] for day in days] == [total - 50_000, 50_000]
 
 
 @pytest.mark.parametrize("state", ["cancelled", "delivered", "refunded"])

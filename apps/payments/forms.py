@@ -36,7 +36,11 @@ class ManualPaymentForm(forms.Form):
         max_digits=12,
         decimal_places=0,
         min_value=Decimal(1),
-        help_text=_("اگر بیشتر از جمع سفارش رسیده است، اضافه‌اش را در پول‌های بلاتکلیف ثبت کنید."),
+        help_text=_(
+            "اگر بیشتر از جمع سفارش رسیده است، اضافه‌اش را در پول‌های بلاتکلیف ثبت کنید. اگر کمتر رسیده"
+            " است، همان مبلغ را با شماره‌ی این سفارش آنجا ثبت کنید. وقتی بقیه‌اش رسید، پرداخت کامل را"
+            " اینجا ثبت کنید و بعد در تعیین تکلیف آن پول، «برای سفارش بود» را انتخاب کنید."
+        ),
         error_messages={"min_value": _("عددی بزرگ‌تر از صفر وارد کنید.")},
         widget=forms.TextInput(
             attrs={"inputmode": "numeric", "dir": "ltr", "data-format": "amount", "data-money": ""}
