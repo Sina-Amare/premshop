@@ -50,22 +50,47 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 
 - **`another command holds`**: nothing changed. A deploy, backup, rollback or restore is running: wait for it to end.
 - **`workers still wait`**: nothing changed. The shop was restored: finish [restore.md](restore.md) first.
-- **`changes the db or redis service`**: nothing changed. The compose file defines the database or Redis differently from the containers running, and a deploy never recreates either: see "Changing db or redis" below.
+- **`changes the db or redis service`**: nothing changed. A deploy never recreates either: see "Changing db or redis" below, or "Replacing secrets" after a new password.
 - **`only ... MB free on the disk`**: nothing changed. A deploy needs 1 GB. Remove old images by name, never one the state file names.
 - **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. The database container is down or refused `pg_dump`, or the disk is full: `docker compose ps db`, then its logs, and `df -h`.
-- **`nginx refuses the files in deploy/nginx/`**: nothing changed, and nginx keeps its old configuration. Put the checkout back on the running image's commit at once, since nginx would read the refused files at its next restart, then fix the file on `main` and deploy that commit.
-- **`stopped: ... migrate --noinput exited with 1`**: nothing switched, and the old image is still serving. A migration that failed part way leaves the tables it already added, which the old image ignores.
-- **`the encryption key does not read every stored value`**: nothing switched, and the old image is still serving. The lines above name the values. `Field encryption key <id> is missing`: put that key back in the environment file, after a rotation in `FIELD_ENCRYPTION_KEY_FALLBACKS`. `Cannot decrypt encrypted field`: a damaged value. When only a few are named and the key is right, `deploy --accept-unreadable` goes on without them.
+- **`nginx refuses the files in deploy/nginx/`**: nothing changed. Put the checkout back on the running image's commit at once, since nginx would read the refused files at its next restart, then fix the file on `main`.
+- **`stopped: ... migrate --noinput exited with 1`**: the old image is still serving, and ignores any table a half-done migration added.
+- **`the encryption key does not read every stored value`** (a rollback says it too): nothing switched. The lines above name the values. `Field encryption key <id> is missing`: put that key back in the environment file, after a rotation in `FIELD_ENCRYPTION_KEY_FALLBACKS`. `Cannot decrypt encrypted field`: a damaged value. When only a few are named and the key is right, `--accept-unreadable` goes on without them.
 - **`returning to premshop:<old>` then `back on premshop:<old>`**: the new image failed its health check and the site is back on the old one; the status is 1. The last `/healthz` answer, or the worker's state, is printed. Read its logs first.
-- **`is not healthy either`**: neither image answers, and visitors see the maintenance page. The cause is usually outside the image: the database, Redis or the environment file. Follow "When the return fails" in [rollback.md](rollback.md).
+- **`is not healthy either`**: neither image answers, and visitors see the maintenance page. Follow "When the return fails" in [rollback.md](rollback.md).
 - **Interrupted**: run the same deploy again. The state file changes only after a health check passes, so it still names the image that ran before, and `rollback` would go one release further back.
 
 ## Changing db or redis
 
-A change to the `db` or `redis` service in `deploy/compose.yaml` (a new Postgres version, a new setting) is made by hand, because recreating the database on its old data directory may leave it unable to start:
+A new Postgres version or setting in `deploy/compose.yaml` is applied by hand, because the recreated database may not start on its old data directory:
 
 1. Take the provider's snapshot of the server and a backup ([restore.md](restore.md), step 1).
 2. A new major version of Postgres cannot read the old data directory: restore that backup into a new volume with the new compose file ([restore.md](restore.md)).
-3. Any other change: `docker compose up --detach --wait db redis` recreates both on their volumes. Check that `docker compose ps` shows them healthy and that `/healthz` answers, then run the deploy.
+3. Any other change: `docker compose up --detach --wait db redis` recreates both on their volumes. Once `/healthz` answers, run the deploy.
+
+## Replacing secrets
+
+For an environment file that leaked. When the server itself was entered, build a new one instead. `dc` stands for `docker compose` with the flags at the end of this page.
+
+1. Take a backup. Make new SMS, mail and supplier keys beside the old ones.
+2. Write the new values in the file, the old field key in `FIELD_ENCRYPTION_KEY_FALLBACKS`, and test them with `dc run --rm --no-deps web python manage.py check`.
+3. Run these in order. Postgres reads its password from the file only once, when its volume is made, so it is told by hand:
+
+   ```bash
+   dc up --detach --wait db redis
+   printf '%s\n' '\getenv pw POSTGRES_PASSWORD' "ALTER ROLE premshop PASSWORD :'pw';" | dc exec -T db psql --username premshop --dbname premshop
+   dc up --detach --no-deps web
+   dc up --detach --no-deps worker supplier-worker
+   dc run --rm --no-deps web python manage.py reencrypt_fields
+   dc run --rm --no-deps --env FIELD_ENCRYPTION_KEY_FALLBACKS= web python manage.py verify_decrypt
+   ```
+
+   The last one must succeed and print a new fingerprint. Never use `restart` or `exec` here: those containers keep the old file.
+4. Empty the fallback in the file, repeat the third and fourth commands, and run `verify_decrypt` once more.
+5. Delete the old keys at the providers. Keep the old field key in escrow until the last backup made under it is gone.
+
+Everyone signs in again, and the message logs no longer find older messages by number.
+
+## Compose by hand
 
 Every `docker compose` command by hand needs the same flags the script passes: `docker compose --env-file "$PREMSHOP_ENV_FILE" --file deploy/compose.yaml`, with `PREMSHOP_IMAGE` set to the image recorded as current.

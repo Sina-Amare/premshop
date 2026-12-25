@@ -28,7 +28,7 @@ Every placed order encrypts its support identifier (and any activation input, de
 uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-To rotate keys, move the retiring key to `FIELD_ENCRYPTION_KEY_FALLBACKS`, set the new `FIELD_ENCRYPTION_KEY`, and run `uv run python manage.py reencrypt_fields --batch-size 200`, which is safe to repeat. `uv run python manage.py verify_decrypt` prints the current key's fingerprint and per-column counts, never a secret, but it also accepts values under a fallback key, so prove the rotation with the fallback removed: `FIELD_ENCRYPTION_KEY_FALLBACKS= uv run python manage.py verify_decrypt`. Keep the retired key in offline escrow while any retained backup still holds values under it.
+[Replacing secrets](runbooks/deploy.md#replacing-secrets) says how to change it on a server. `manage.py reencrypt_fields` is safe to repeat; `manage.py verify_decrypt` prints the key's fingerprint and per-column counts, never a secret.
 
 ## Running locally
 
@@ -62,7 +62,7 @@ Each keeps its own terminal until Ctrl+C.
 
 ## Quality gate and CI
 
-CI and CodeQL run on pull requests and pushes to `main`. The pytest collection is split into two backend and three Chromium shards, each checking its planned test IDs. The required test gate needs every shard to pass. Markdown-only changes keep lint, doc guards and security checks. `scripts/check.py` mirrors the full local gate without sharding. Suppress Bandit only with `# nosec B###` and a reason. `main` requires green, up-to-date checks.
+CI and CodeQL run on pull requests and pushes to `main`. Tests are split into two backend and three Chromium shards, and every shard must pass. Markdown-only changes keep lint, doc guards and security checks. Suppress Bandit only with `# nosec B###` and a reason. `main` requires green, up-to-date checks.
 
 ## Tests
 

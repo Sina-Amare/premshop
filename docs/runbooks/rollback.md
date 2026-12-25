@@ -1,8 +1,8 @@
 # Rollback
 
-`scripts/deploy.py rollback` switches back to the recorded prior image, stops `supplier-worker` if that image predates it, and waits for `/healthz`. The database stays untouched, which holds while every migration follows [deploy.md](deploy.md), "Migrations the previous image survives".
+`scripts/deploy.py rollback` checks that the encryption key reads the stored values, switches back to the recorded prior image, stops `supplier-worker` if that image predates it, and waits for `/healthz`. The database stays untouched, which holds while every migration follows [deploy.md](deploy.md), "Migrations the previous image survives".
 
-A deploy whose health check fails already returns by itself ([deploy.md](deploy.md)). This is for the release that passed its check and then misbehaved.
+A deploy that fails its health check returns by itself. This is for a release that passed and then misbehaved.
 
 ## Steps
 
@@ -22,6 +22,6 @@ A deploy whose health check fails already returns by itself ([deploy.md](deploy.
 
 1. `docker compose ps` (with the flags in [deploy.md](deploy.md)): `db` and `redis` should be running and healthy.
 2. `docker compose logs --tail 100 web db redis`: the first error usually names the cause.
-3. Fix that cause. The image the script went back to is already running, so `/healthz` answers once the cause is gone: open `PREMSHOP_HEALTH_URL` and look for `"status": "ok"` with that image's commit before deploying again.
+3. Fix that cause. The image the script went back to is already running, so `/healthz` then answers `"status": "ok"` with its commit.
 
 When data has to go back as well, restore the backup the deploy took ([restore.md](restore.md)). That loses every order written since the backup, so it is a last resort, never part of a rollback.

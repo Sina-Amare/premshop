@@ -527,10 +527,20 @@ def test_rollback_switches_to_the_recorded_previous_image(paths):
     record(paths, NEW, OLD)
     docker = Docker(running=NEW)
     assert main(docker, paths, "rollback") == 0
-    assert docker.steps() == ["switch", "health"]
+    assert docker.steps() == ["decrypt", "switch", "health"]
     assert docker.running == OLD
     assert recorded(paths) == {"current": OLD, "previous": NEW}
     assert not any("migrate" in args or "pg_dump" in args for args in docker.calls)
+
+
+def test_a_rollback_too_stops_at_a_key_that_does_not_read_the_stored_values(paths):
+    record(paths, NEW, OLD)
+    docker = Docker(running=NEW, decrypts=False)
+    assert main(docker, paths, "rollback") != 0
+    assert docker.steps() == ["decrypt"]
+    assert docker.running == NEW
+    assert main(docker, paths, "rollback", "--accept-unreadable") == 0
+    assert docker.running == OLD
 
 
 def test_a_rollback_that_fails_its_health_check_returns_to_the_image_it_left(paths):

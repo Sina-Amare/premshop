@@ -143,8 +143,9 @@ class Stack:
         running = self.compose(image, "ps", "--all", "--format", label, *STORES, **output)
         if not set(running.stdout.splitlines()) <= set(defined.stdout.splitlines()):
             raise Failed(
-                "the compose file changes the db or redis service, which a deploy never "
-                "recreates; nothing was changed (docs/runbooks/deploy.md)"
+                "the compose file, or a password in the environment file, changes the db or "
+                "redis service, which a deploy never recreates; nothing was changed "
+                "(docs/runbooks/deploy.md)"
             )
         self.compose(image, "up", "--detach", "--wait", "--no-recreate", *STORES)
 
@@ -324,6 +325,17 @@ def take_backup(stack: Stack, options: argparse.Namespace) -> int:
     return 0
 
 
+def check_key(stack: Stack, image: str, options: argparse.Namespace) -> None:
+    # Under another key /healthz stays green while no delivery opens and new values are
+    # written that the right key cannot read. A new shop has nothing encrypted yet.
+    unread = stack.manage(image, "verify_decrypt", "--allow-empty", check=False).returncode
+    if unread and not options.accept_unreadable:
+        raise Failed(
+            "the encryption key does not read every stored value, so nothing was switched; "
+            "read what manage.py verify_decrypt printed above"
+        )
+
+
 def deploy(stack: Stack, options: argparse.Namespace) -> int:
     state = read_state(options.state_file)
     image, current = options.image, state.get("current")
@@ -343,14 +355,7 @@ def deploy(stack: Stack, options: argparse.Namespace) -> int:
     stack.start_stores(image)
     say(f"database backed up to {backup(stack, image, options.backup_dir)}")
     stack.manage(image, "migrate", "--noinput")
-    # Under another key /healthz stays green while no delivery opens and new values are
-    # written that the right key cannot read. A new shop has nothing encrypted yet.
-    unread = stack.manage(image, "verify_decrypt", "--allow-empty", check=False).returncode
-    if unread and not options.accept_unreadable:
-        raise Failed(
-            "the encryption key does not read every stored value, so nothing was switched; "
-            "read what manage.py verify_decrypt printed above"
-        )
+    check_key(stack, image, options)
     if not stack.switch_or_return(image, current):
         return 1
     write_state(options.state_file, image, current)
@@ -365,6 +370,7 @@ def rollback(stack: Stack, options: argparse.Namespace) -> int:
         raise Failed("no previous image is recorded, so there is nothing to roll back to")
     stack.require(previous, "rollback runs it")
     stack.check_nginx(previous)
+    check_key(stack, previous, options)
     if not stack.switch_or_return(previous, current, back=True):
         return 1
     write_state(options.state_file, previous, current)
@@ -461,25 +467,26 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     setting(shared, "--state-file", "PREMSHOP_STATE_FILE", "the record of the image running")
     setting(shared, "--health-url", "PREMSHOP_HEALTH_URL", "the /healthz address to check")
     shared.add_argument("--health-timeout", type=float, default=90, help="seconds to wait")
-    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
-    commands = parser.add_subparsers(required=True)
-
-    command = commands.add_parser("deploy", parents=[shared], help="deploy an image")
-    command.add_argument("image", help="premshop:<commit>")
-    command.add_argument("--load", help="an image archive to load first")
-    setting(command, "--backup-dir", "PREMSHOP_BACKUP_DIR", "where the database backup goes")
-    command.add_argument(
+    key = argparse.ArgumentParser(add_help=False)
+    key.add_argument(
         "--accept-unreadable",
         action="store_true",
         help="go on although the key does not read every stored value: they are damaged",
     )
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    commands = parser.add_subparsers(required=True)
+
+    command = commands.add_parser("deploy", parents=[shared, key], help="deploy an image")
+    command.add_argument("image", help="premshop:<commit>")
+    command.add_argument("--load", help="an image archive to load first")
+    setting(command, "--backup-dir", "PREMSHOP_BACKUP_DIR", "where the database backup goes")
     command.set_defaults(action=deploy)
 
     command = commands.add_parser("backup", parents=[shared], help="back up the database now")
     setting(command, "--backup-dir", "PREMSHOP_BACKUP_DIR", "where the database backup goes")
     command.set_defaults(action=take_backup)
 
-    command = commands.add_parser("rollback", parents=[shared], help="run the previous image")
+    command = commands.add_parser("rollback", parents=[shared, key], help="run the previous image")
     command.set_defaults(action=rollback)
 
     command = commands.add_parser("restore", parents=[shared], help="restore a database dump")
