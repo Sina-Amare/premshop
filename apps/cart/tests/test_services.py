@@ -8,6 +8,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, close_old_connections, connections, transaction
+from django.db.models import QuerySet
 from django.test import Client, RequestFactory
 from django.utils import timezone
 
@@ -19,6 +20,7 @@ from apps.cart.services import (
     cart_summary,
     get_cart,
     merge_carts,
+    purge_guest_carts,
     remove_from_cart,
     set_quantity,
 )
@@ -223,6 +225,29 @@ def test_purge_only_old_guests_and_can_repeat(plan, buyer):
     call_command("purge_guest_carts")
     call_command("purge_guest_carts")
     assert set(Cart.objects.values_list("pk", flat=True)) == {account.pk, fresh.pk}
+
+
+def test_a_stopped_purge_keeps_what_it_did(plan, monkeypatch):
+    """All of them in one transaction, one by one, never ended once there were very many."""
+    for n in range(7):
+        CartItem.objects.create(cart=Cart.objects.create(session_key=f"old-{n}"), plan=plan)
+    Cart.objects.update(updated_at=timezone.now() - timedelta(days=31))
+    delete, calls = QuerySet.delete, []
+
+    def stop_at_the_second(rows):
+        calls.append(rows)
+        if len(calls) == 2:
+            raise RuntimeError("stopped")
+        return delete(rows)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(QuerySet, "delete", stop_at_the_second)
+        with pytest.raises(RuntimeError, match="stopped"):
+            purge_guest_carts(batch=3)
+    assert Cart.objects.count() == 4
+
+    assert purge_guest_carts(batch=2) == 4
+    assert not CartItem.objects.exists()
 
 
 @pytest.mark.django_db(transaction=True)

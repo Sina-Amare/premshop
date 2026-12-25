@@ -55,6 +55,9 @@ LOGIN_ATTEMPTS_PER_PHONE = Limit("login:phone", times=10, seconds=15 * 60)
 # takes otp.MAX_ATTEMPTS guesses, and the limits above bound the codes sent to a number.
 CODE_ATTEMPTS_PER_PHONE = Limit("login:code:phone", times=10, seconds=15 * 60)
 LOGIN_ATTEMPTS_PER_IP = Limit("login:ip", times=30, seconds=60 * 60)
+# A guest's cart and session are rows kept for thirty days. A mobile network puts many buyers
+# behind one address, so the bound is far above what they open and only stops a script.
+GUEST_CARTS_PER_IP = Limit("cart:guest:ip", times=300, seconds=60 * 60)
 # Catalog search: a person searching does not exceed this; a scraper does.
 SEARCH_PER_IP = Limit("search:ip", times=30, seconds=60)
 # The header's list asks at every pause in typing, a request a letter at a

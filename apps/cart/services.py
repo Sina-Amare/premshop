@@ -401,10 +401,18 @@ def cart_summary(cart: Cart | None) -> CartSummary:
     return CartSummary(lines, total)
 
 
-@transaction.atomic
-def purge_guest_carts() -> int:
+def purge_guest_carts(batch: int = 1000) -> int:
+    """A batch at a time, each committed: however many there are, the job needs little memory,
+    leaves the order messages their turn and keeps what it did when it is stopped."""
     cutoff = timezone.now() - timedelta(seconds=GUEST_AGE)
-    carts = list(Cart.objects.select_for_update().filter(user__isnull=True, updated_at__lt=cutoff))
-    for cart in carts:
-        cart.delete()
-    return len(carts)
+    stale = Cart.objects.filter(user__isnull=True, updated_at__lt=cutoff)
+    deleted = 0
+    while True:
+        with transaction.atomic():
+            carts = list(
+                stale.select_for_update(skip_locked=True).values_list("pk", flat=True)[:batch]
+            )
+            Cart.objects.filter(pk__in=carts).delete()
+        if not carts:
+            return deleted
+        deleted += len(carts)
