@@ -78,6 +78,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         )
         unpaid.focus()
         page.keyboard.press("Enter")
+        page.wait_for_url("**tab=unpaid**")  # the page it leaves says «مانده» as well
         check("unpaid", "مانده")
         page.locator("#searchbar").fill("پیدانمی‌شود")
         page.locator("#searchbar").press("Enter")
