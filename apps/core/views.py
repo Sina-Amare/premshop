@@ -191,6 +191,12 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
         "amount": Decimal("1450000"),
         "pill_state": "queued",
     },
+    "payment_undone": {
+        "order_number": 14050217,
+        "order_url": "https://premshop.ir/account/orders/14050217/",
+        "due_at": datetime(2026, 11, 11, 11, 2, tzinfo=UTC),
+        "pill_state": "unpaid",
+    },
     # Each notice with the state it reports, named as apps/orders/status.py names it.
     **{
         name: {

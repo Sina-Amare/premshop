@@ -37,13 +37,18 @@ from apps.core.formatting import (
     to_latin_digits,
     to_panel_digits,
 )
-from apps.core.panel_links import page_address, with_return_to
+from apps.core.panel_links import page_address, read_return_to, with_return_to
 from apps.core.templatetags.fa import panel_name
-from apps.orders import supply
+from apps.orders import panel_steps, supply
 from apps.orders.admin import OrderAdmin
 from apps.orders.models import Order, OrderItem
 from apps.orders.panel_steps import Rights
-from apps.orders.services import can_pay_order, payment_refusal
+from apps.orders.services import (
+    can_pay_order,
+    payment_refusal,
+    reopened_by_payment,
+    undo_payment_refusal,
+)
 from apps.orders.templatetags.order_tones import payment_tone
 from apps.payments.forms import ManualPaymentForm, ReconciliationForm, RefundTransferForm
 from apps.payments.models import Payment, Refund
@@ -54,10 +59,12 @@ from apps.payments.selectors import (
     reference_search,
 )
 from apps.payments.services import (
+    PAYMENT_UNDONE,
     SENT_EARLY,
     execute_refunds,
     record_manual_payment,
     sent_early,
+    undo_payment,
 )
 
 # Keep the payment presentation downstream of orders, like its services.
@@ -82,6 +89,11 @@ class PaymentOrderAdmin(OrderAdmin):
                 "<int:order_id>/payment/",
                 self.admin_site.admin_view(self.record_payment_view),
                 name="orders_order_record_manual_payment",
+            ),
+            path(
+                "<int:order_id>/payment/<int:payment_id>/undo/",
+                self.admin_site.admin_view(self.undo_payment_view),
+                name="orders_order_undo_payment",
             ),
         ] + super().get_urls()
 
@@ -186,6 +198,61 @@ class PaymentOrderAdmin(OrderAdmin):
                 "closed": "" if form.is_bound or payable else refusal,
             },
             status=400 if form.is_bound else 200,
+        )
+
+    def undo_payment_view(
+        self, request: HttpRequest, order_id: int, payment_id: int
+    ) -> HttpResponse:
+        if not request.user.is_superuser:
+            raise PermissionDenied
+        if request.method not in ("GET", "POST"):
+            return HttpResponseNotAllowed(["GET", "POST"])
+        order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        payment = get_object_or_404(
+            order.payments.select_related("matched_by"),
+            pk=payment_id,
+            method=Payment.Method.MANUAL,
+            status__in=[Payment.Status.VERIFIED, Payment.Status.UNDONE],
+        )
+        told = _("اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم. لغو برگشت ندارد.")
+        after = (
+            _("سفارش دوباره بسته می‌شود، چون پیش از ثبت این پرداخت لغو شده بود.")
+            if reopened_by_payment(order)
+            else _("سفارش از لحظه‌ی لغو تا ۲۴ ساعت منتظر پرداخت می‌ماند.")
+        )
+        return self._reason_page(
+            request,
+            order,
+            lambda note: undo_payment(
+                payment_id=payment.pk, actor=cast(User, request.user), reason=note
+            ),
+            title=_("لغو ثبت پرداخت"),
+            text=_("این کار فقط برای وقتی است که پول برای سفارش دیگری بوده یا اصلاً نرسیده است."),
+            closed=(
+                PAYMENT_UNDONE
+                if payment.status == Payment.Status.UNDONE
+                else undo_payment_refusal(order.items.defer("customer_input"))
+            ),
+            facts=[
+                (_("مبلغ"), panel_toman(payment.amount)),
+                (
+                    _("شماره‌ی پیگیری بانک"),
+                    format_html(
+                        '<bdi class="order-bank-reference" dir="ltr">{}</bdi>', payment.bank_ref
+                    ),
+                ),
+                (_("زمان ثبت"), panel_moment(payment.created_at)),
+                (
+                    _("ثبت‌کننده"),
+                    format_html('<bdi dir="ltr">{}</bdi>', panel_name(payment.matched_by)),
+                ),
+            ],
+            label=_("دلیل لغو ثبت"),
+            missing=_("بنویسید چرا ثبت این پرداخت را لغو می‌کنید."),
+            effects=format_html("{} {}", after, told),
+            done=_(
+                "ثبت پرداخت لغو شد. اگر پول برای سفارش دیگری بود، پرداخت را برای همان ثبت کنید."
+            ),
         )
 
     def _newer_order(self, request: HttpRequest, order: Order) -> list[str]:
@@ -348,7 +415,15 @@ class PaymentOrderAdmin(OrderAdmin):
                 ).select_related("executed_by")
             context["can_record_payment"] = self.can_record_payment(request) and can_pay_order(obj)
             if request.user.has_perm("payments.view_payment"):
-                context["payment_history"] = obj.payments.select_related("matched_by")
+                context["payment_history"] = obj.payments.select_related("matched_by", "undone_by")
+            verified = obj.payments.filter(
+                method=Payment.Method.MANUAL, status=Payment.Status.VERIFIED
+            ).first()
+            # Offered even where it is too late, since its page says why.
+            if request.user.is_superuser and verified is not None:
+                context["undo_action"] = panel_steps.undo_payment_action(
+                    obj.pk, verified.pk, read_return_to(request)
+                )
         return super().render_change_form(request, context, add, change, form_url, obj)
 
 
@@ -411,7 +486,7 @@ class PaymentAdmin(MissingRecordMixin, ListPageMixin):
     )
     search_fields = ("bank_ref",)
     search_help_text = _("شماره‌ی پیگیری، سفارش یا مبلغ")
-    list_select_related = ("order", "order__user", "matched_by")
+    list_select_related = ("order", "order__user", "matched_by", "undone_by")
     ordering = ("-created_at", "-pk")
     actions = None
     palette_private = True

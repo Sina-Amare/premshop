@@ -18,6 +18,7 @@ class Payment(models.Model):
         VERIFIED = "verified", _("تأییدشده")
         FAILED = "failed", _("ناموفق")
         ABANDONED = "abandoned", _("تکمیل‌نشده")
+        UNDONE = "undone", _("ثبت اشتباه")
 
     order = models.ForeignKey(
         "orders.Order", on_delete=models.PROTECT, related_name="payments", verbose_name=_("سفارش")
@@ -33,6 +34,17 @@ class Payment(models.Model):
     )
     created_at = models.DateTimeField(_("زمان ثبت"), default=timezone.now, editable=False)
     verified_at = models.DateTimeField(_("زمان تأیید"), null=True, blank=True, editable=False)
+    # A trigger keeps an undone payment as it is, beside everything it was recorded with.
+    undone_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("لغوکننده‌ی ثبت"),
+    )
+    undone_at = models.DateTimeField(_("زمان لغو ثبت"), null=True, blank=True, editable=False)
+    undo_reason = models.TextField(_("دلیل لغو ثبت"), blank=True, default="", db_default="")
 
     class Meta:
         verbose_name = _("پرداخت")
@@ -49,7 +61,16 @@ class Payment(models.Model):
                 condition=Q(method__in=["manual", "gateway"]), name="payment_method_valid"
             ),
             models.CheckConstraint(
-                condition=Q(status__in=["created", "initiated", "verified", "failed", "abandoned"]),
+                condition=Q(
+                    status__in=[
+                        "created",
+                        "initiated",
+                        "verified",
+                        "failed",
+                        "abandoned",
+                        "undone",
+                    ]
+                ),
                 name="payment_status_valid",
             ),
             models.CheckConstraint(
@@ -58,10 +79,21 @@ class Payment(models.Model):
             ),
             models.CheckConstraint(
                 condition=(
-                    Q(status="verified", verified_at__isnull=False)
-                    | (~Q(status="verified") & Q(verified_at__isnull=True))
+                    Q(status__in=["verified", "undone"], verified_at__isnull=False)
+                    | (~Q(status__in=["verified", "undone"]) & Q(verified_at__isnull=True))
                 ),
                 name="payment_verification_has_time",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(status="undone", undone_by__isnull=False, undone_at__isnull=False)
+                    & ~Q(undo_reason="")
+                )
+                | (
+                    ~Q(status="undone")
+                    & Q(undone_by__isnull=True, undone_at__isnull=True, undo_reason="")
+                ),
+                name="payment_undoing_complete",
             ),
         ]
 

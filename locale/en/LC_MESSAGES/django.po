@@ -1372,6 +1372,51 @@ msgstr "Not completed"
 msgid "ثبت پرداخت خارج از درگاه"
 msgstr "Record payment outside the gateway"
 
+msgid "لغو ثبت پرداخت"
+msgstr "Undo payment"
+
+msgid "این کار فقط برای وقتی است که پول برای سفارش دیگری بوده یا اصلاً نرسیده است."
+msgstr "Only for when the money was for another order, or never arrived."
+
+msgid "سفارش از لحظه‌ی لغو تا ۲۴ ساعت منتظر پرداخت می‌ماند."
+msgstr "The order then waits for payment for 24 hours."
+
+msgid "سفارش دوباره بسته می‌شود، چون پیش از ثبت این پرداخت لغو شده بود."
+msgstr "The order closes again, because it had been cancelled before this payment was recorded."
+
+msgid "اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم. لغو برگشت ندارد."
+msgstr "If the customer has an email or a linked Telegram, we notify them. Undoing cannot be reversed."
+
+msgid "دلیل لغو ثبت"
+msgstr "Reason for undoing"
+
+msgid "بنویسید چرا ثبت این پرداخت را لغو می‌کنید."
+msgstr "Say why you are undoing this payment."
+
+msgid "ثبت پرداخت لغو شد. اگر پول برای سفارش دیگری بود، پرداخت را برای همان ثبت کنید."
+msgstr "Payment undone. If the money was for another order, record the payment on that order."
+
+msgid "ثبت پرداخت لغو شد"
+msgstr "Payment undone"
+
+msgid "ثبت این پرداخت قبلاً لغو شده است."
+msgstr "This payment has already been undone."
+
+msgid "یکی از محصولات این سفارش لغو شده است، پس ثبت پرداخت را نمی‌توانید لغو کنید."
+msgstr "One of this order's products has been cancelled, so its payment cannot be undone."
+
+msgid "یکی از محصولات این سفارش تحویل داده شده است، پس ثبت پرداخت را نمی‌توانید لغو کنید."
+msgstr "One of this order's products has been delivered, so its payment cannot be undone."
+
+msgid "ثبت اشتباه"
+msgstr "Recorded by mistake"
+
+msgid "لغوکننده‌ی ثبت"
+msgstr "Undone by"
+
+msgid "زمان لغو ثبت"
+msgstr "Undone at"
+
 msgid "لغو سفارش"
 msgstr "Cancel the order"
 
@@ -2511,8 +2556,8 @@ msgstr "If the product is taken off the site, it cannot be published again until
 msgid "با «درخواست اطلاعات از مشتری»، مهلت تحویل متوقف می‌شود و اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او پیام می‌دهیم. اگر تا ۲۱ روز دریافت اطلاعات ثبت نشود، خرید خودکار لغو می‌شود. رمز یا کد ورودی را که مشتری در تلگرام می‌فرستد، در پنل ننویسید."
 msgstr "“Ask the customer for details” stops the delivery deadline and, if the customer has an email or a linked Telegram, messages them. If receipt of the details is not recorded within 21 days, the purchase is cancelled automatically. Never write a password or sign-in code the customer sends on Telegram into the panel."
 
-msgid "وقتی ثبت کنید، پرداخت این سفارش تأیید می‌شود و دیگر نمی‌توانید تأیید را لغو کنید. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم."
-msgstr "Recording confirms the order's payment and, if the customer has an email or a linked Telegram, notifies them. It cannot be undone."
+msgid "وقتی ثبت کنید، پرداخت این سفارش تأیید می‌شود. ثبت اشتباه را فقط مدیر فروشگاه می‌تواند لغو کند، آن هم پیش از تحویل. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم."
+msgstr "Recording confirms the order's payment and, if the customer has an email or a linked Telegram, notifies them. Only the shop owner can undo a mistake, and only before delivery."
 
 msgid "بخش‌های محصولی که انتخاب می‌کنید به انتهای محتوای این محصولات اضافه می‌شوند. «پیش از خرید» فقط به محصولی اضافه می‌شود که آن را ندارد:"
 msgstr "The sections of the product you choose are added to the end of these products' content. “Before you buy” is added only to a product that does not have one:"

@@ -34,10 +34,12 @@ from apps.orders.services import (
     expire_unpaid_orders,
     mark_item_refunded,
     mark_order_paid,
+    mark_order_unpaid,
     payment_refusal,
     place_order,
     quote_order,
     replay_checkout,
+    undo_payment_refusal,
 )
 from apps.payments.models import Payment, Refund
 
@@ -122,6 +124,41 @@ def confirm_payment(*, payment_id: int, actor: User) -> Payment:
     payment.status, payment.verified_at = Payment.Status.VERIFIED, timezone.now()
     payment.save(update_fields=["status", "verified_at"])
     mark_order_paid(order=order, payment=payment, actor=account)
+    return payment
+
+
+PAYMENT_UNDONE = _("ثبت این پرداخت قبلاً لغو شده است.")
+
+
+@transaction.atomic
+def undo_payment(*, payment_id: int, actor: User, reason: str) -> Payment:
+    """A manual payment recorded on the wrong order. Only the owner, whatever rights staff have."""
+    account = User.objects.filter(
+        pk=actor.pk, is_active=True, is_staff=True, is_superuser=True
+    ).first()
+    if account is None:
+        raise PermissionDenied
+    reason = reason.strip()
+    if not reason:
+        raise ValidationError(_("بنویسید چرا ثبت این پرداخت را لغو می‌کنید."))
+    if len(reason) > 2000:
+        raise ValidationError(_("متن یادداشت را کوتاه‌تر کنید."))
+    order = _payment_order(Payment.objects.values_list("order_id", flat=True).get(pk=payment_id))
+    payment = Payment.objects.select_for_update().get(
+        pk=payment_id,
+        order=order,
+        method=Payment.Method.MANUAL,
+        status__in=[Payment.Status.VERIFIED, Payment.Status.UNDONE],
+    )
+    if payment.status == Payment.Status.UNDONE:
+        raise ValidationError(PAYMENT_UNDONE)
+    # Every change of an item's status waits for the order's lock, held since above.
+    if refusal := undo_payment_refusal(order.items.defer("customer_input")):
+        raise ValidationError(refusal)
+    payment.status, payment.undone_by = Payment.Status.UNDONE, account
+    payment.undone_at, payment.undo_reason = timezone.now(), reason
+    payment.save(update_fields=["status", "undone_by", "undone_at", "undo_reason"])
+    mark_order_unpaid(order=order, actor=account, note=reason)
     return payment
 
 

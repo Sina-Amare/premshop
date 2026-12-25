@@ -71,6 +71,7 @@ def test_order_email_previews(browser, live_server, settings, monkeypatch, width
     page = context.new_page()
     headings = {
         "payment_confirmed": "پرداخت تأیید شد",
+        "payment_undone": "پرداخت این سفارش را اشتباهی ثبت کرده بودیم",
         "input_requested": "برای فعال‌سازی به اطلاعات شما نیاز داریم",
         "delivery_completed": "محصول تحویل شد",
         "replacement_rejected": "درخواست تعویض رد شد",

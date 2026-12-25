@@ -70,6 +70,7 @@ ORDER_NOTICES = [
     "input_reminder",
     "input_final_warning",
     "payment_confirmed",
+    "payment_undone",
     "input_requested",
     "supply_delayed",
     "replacement_rejected",

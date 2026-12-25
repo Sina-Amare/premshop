@@ -36,6 +36,8 @@ _OPEN = {"awaiting_input", "unpaid", "refund_owed", "late", "replacement", "queu
 _MOVES: dict[tuple[str | None, str], str] = {
     (S.PENDING_PAYMENT, S.QUEUED): "پرداخت تأیید شد",
     (S.PENDING_PAYMENT, S.AWAITING_INPUT): "پرداخت تأیید شد",
+    (S.QUEUED, S.PENDING_PAYMENT): "ثبت اشتباه پرداخت اصلاح شد",
+    (S.AWAITING_INPUT, S.PENDING_PAYMENT): "ثبت اشتباه پرداخت اصلاح شد",
     (S.AWAITING_INPUT, S.QUEUED): "اطلاعات فعال‌سازی رسید",
     (S.QUEUED, S.QUEUED): "زمان تحویل تغییر کرد",
 }

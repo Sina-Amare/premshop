@@ -462,6 +462,7 @@ def test_no_focus_ring_is_cut_off_by_its_container(browser, live_server, shop):
         "telegram_changed",
         "purchase_confirmation",
         "payment_confirmed",
+        "payment_undone",
         "input_requested",
         "delivery_completed",
         "replacement_rejected",

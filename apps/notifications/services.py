@@ -29,6 +29,7 @@ from apps.notifications.models import MAYBE_SENT, ConfirmationSweep, Notificatio
 from apps.orders import status as order_status
 from apps.orders.models import Order, OrderItem, OrderItemEvent
 from apps.orders.services import kept_until, renewed_items
+from apps.payments.models import Payment
 
 logger = logging.getLogger(__name__)
 _DELAYS = (60, 300, 900, 3600, 21600)
@@ -84,7 +85,8 @@ def _occurrence(key: str) -> int:
 def _superseded(event_id: int) -> bool:
     """The notice's item has changed since: for a delay a pause, a details request, a delivery,
     a cancellation or a newer delay, so the new time it names is no longer true; for a word
-    about details, the details or a cancellation; for a claim, its answer."""
+    about details, the details or a cancellation; for a claim, its answer; for an undone payment,
+    the real one or the order's end."""
     return OrderItemEvent.objects.filter(order_item__events__pk=event_id, pk__gt=event_id).exists()
 
 
@@ -119,15 +121,23 @@ def _stale_renewal(row: Notification) -> bool:
 
 def _outdated(row: Notification) -> bool:
     """What the notice says is no longer true: how to pay for an order of which nothing stands,
-    the time a delay names, details that have come, a claim that has its answer, a subscription
-    that has ended or been renewed, or the cancellation of an unpaid order that a late payment has
-    opened again."""
+    a payment since undone, or the wait for one that has ended, the time a delay names, details
+    that have come, a claim that has its answer, a subscription that has ended or been renewed, or
+    the cancellation of an unpaid order that a late payment has opened again."""
     if row.template_name == Notification.Template.PURCHASE:
         over = (OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED)
         return not OrderItem.objects.filter(order=row.order_id).exclude(status__in=over).exists()
     if row.template_name == Notification.Template.DELAY:
         return _stale_delay(row)
-    if row.template_name in (*_ABOUT_DETAILS, Notification.Template.CLAIM):
+    if row.template_name == Notification.Template.PAYMENT:
+        return Payment.objects.filter(
+            pk=_occurrence(row.dedupe_key), status=Payment.Status.UNDONE
+        ).exists()
+    if row.template_name in (
+        *_ABOUT_DETAILS,
+        Notification.Template.CLAIM,
+        Notification.Template.PAYMENT_UNDONE,
+    ):
         return _superseded(_occurrence(row.dedupe_key))
     if row.template_name == Notification.Template.RENEWAL:
         return _stale_renewal(row)

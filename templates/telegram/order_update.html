@@ -9,7 +9,9 @@
 <tr><th>{{ e.DEADLINE }} پایان اشتراک</th><td>{{ ends_on|jalali }}</td></tr>{% elif template_name == "delivery_completed" and kept_until %}
 <tr><th>{{ e.DEADLINE }} نگهداری اطلاعات</th><td>تا پایان {{ kept_until|jalali }}</td></tr>{% endif %}
 </table>{% if template_name == "renewal_reminder" %}
-<aside><p>اگر می‌خواهید ادامه دهید، همین اکانت را با قیمت روز تمدید کنید.</p></aside>{% endif %}{% if template_name == "delivery_completed" %}
+<aside><p>اگر می‌خواهید ادامه دهید، همین اکانت را با قیمت روز تمدید کنید.</p></aside>{% endif %}{% if template_name == "payment_undone" %}
+<aside><p>{% include "email/_payment_undone.txt" %}</p></aside>
+<p>اگر پول این سفارش را فرستاده‌اید، شماره‌ی سفارش را برای {{ support.telegram|tg_isolate }} بفرستید.</p>{% endif %}{% if template_name == "delivery_completed" %}
 <aside><p>برای دیدن اطلاعات تحویل، صفحه‌ی سفارش را باز کنید و راهنمای آن را بخوانید.</p>{% if kept_until %}<p>بعد از این تاریخ حذف می‌شود. یک نسخه جای دیگری هم نگه دارید.</p>{% endif %}</aside>{% endif %}{% if template_name == "replacement_rejected" %}
 <aside><p>برای اطلاع از دلیل، به {{ support.telegram|tg_isolate }} پیام بدهید.</p></aside>{% endif %}{% if template_name == "input_requested" or template_name == "input_reminder" or template_name == "input_final_warning" %}
 <aside><p>اطلاعات را طبق راهنمای صفحه‌ی سفارش بفرستید، نه در این گفت‌وگو.</p></aside>{% endif %}{% if template_name == "input_requested" %}

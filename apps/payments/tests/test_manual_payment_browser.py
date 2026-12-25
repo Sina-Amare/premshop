@@ -171,3 +171,39 @@ def test_a_question_about_the_reference_takes_the_reader_to_it_and_one_press_ans
     page.keyboard.press("Enter")
     page.wait_for_url(f"**{reverse('admin:orders_order_change', args=[second.pk])}*")
     assert second.payments.get().bank_ref == "TR-1"
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_owner_undoes_a_payment_from_the_orders_page_with_the_keyboard(
+    open_panel, buyer, plan, width
+):
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    operator = User.objects.get(email="operator@example.test")
+    payment = record_manual_payment(
+        order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref="R" * 60
+    )
+    page = open_panel(reverse("admin:orders_order_change", args=[order.pk]), width)
+    words = "لغو ثبت پرداخت"
+
+    def fits():
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+
+    link = page.get_by_role("link", name=words, exact=True)
+    assert link.bounding_box()["height"] >= 44
+    link.focus()
+    page.keyboard.press("Enter")
+    note = page.locator("textarea[name=note]")
+    expect(note).to_be_visible()
+    fits()
+    # An empty reason is asked for, with the reader on the field.
+    page.get_by_role("button", name=words, exact=True).press("Enter")
+    expect(note).to_have_attribute("aria-invalid", "true")
+    expect(note).to_be_focused()
+    page.keyboard.type("پول مال سفارش دیگری بود. " * 12)
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    page.wait_for_url("**/change/**")
+    fits()
+    expect(page.get_by_role("link", name=words, exact=True)).to_have_count(0)
+    payment.refresh_from_db()
+    assert payment.status == "undone"

@@ -1898,7 +1898,20 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                             ),
                         ),
                     ),
-                    " · ".join(filter(None, (event.get_claim_reason_display(), event.note))),
+                    # Each in its own direction: a note is Persian in an English panel too.
+                    format_html_join(
+                        " · ",
+                        "<bdi>{}</bdi>",
+                        (
+                            (words,)
+                            for words in (
+                                event.get_claim_reason_display(),
+                                _payment_undone_words(event),
+                                event.note,
+                            )
+                            if words
+                        ),
+                    ),
                 )
                 for event in events
             ),
@@ -1906,6 +1919,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         if not rows:
             return str(_("برای این سفارش هنوز چیزی ثبت نشده است."))
         return format_html('<ol class="order-timeline">{}</ol>', rows)
+
+
+def _payment_undone_words(event: OrderItemEvent) -> str:
+    undone = event.from_status and event.to_status == OrderItem.Status.PENDING_PAYMENT
+    return gettext("ثبت پرداخت لغو شد") if undone else ""
 
 
 _SUPPORT_HINT_RE = re.compile(r"^[23456789A-HJ-NP-Za-hj-np-z\s-]{8,20}$")

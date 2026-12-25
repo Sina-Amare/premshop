@@ -1,0 +1,9 @@
+{% extends "email/base.html" %}{% load fa %}
+{% block title %}پرداخت این سفارش را اشتباهی ثبت کرده بودیم{% endblock %}
+{% block preheader %}{% include "email/_payment_undone.txt" %}{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">پرداخت این سفارش را اشتباهی ثبت کرده بودیم</h1>
+<p>{% include "email/_payment_undone.txt" %}</p>
+<p>اگر پول این سفارش را فرستاده‌اید، شماره‌ی سفارش را در تلگرام برای <a href="{{ support.telegram_url }}" style="color:#2459D3;"><bdi dir="ltr">{{ support.telegram }}</bdi></a> بفرستید.</p>
+{% include "email/_order_notice.html" %}
+{% endblock %}
