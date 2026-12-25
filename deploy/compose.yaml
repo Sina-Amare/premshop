@@ -18,8 +18,12 @@ x-application: &application
     DJANGO_SETTINGS_MODULE: config.settings.prod
     # A role that owns nothing (deploy/roles.sql).
     DATABASE_URL: postgres://premshop_site:${POSTGRES_SITE_PASSWORD}@db:5432/premshop
-    # The owner's, which env_file would bring along.
+    # Not the site's to know, and env_file would bring them along: the owner's password, and
+    # what opens the copies off the server.
     POSTGRES_PASSWORD: ""
+    OFFSITE_PASSWORD: ""
+    OFFSITE_KEY_ID: ""
+    OFFSITE_SECRET_KEY: ""
     REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
   depends_on:
     db:
@@ -76,6 +80,23 @@ services:
       <<: *environment
       DATABASE_URL: postgres://premshop:${POSTGRES_PASSWORD}@db:5432/premshop
     restart: "no"
+
+  # Copies the backups and the uploads off the server, encrypted. scripts/offsite.py runs it
+  # and mounts the backups' directory.
+  offsite:
+    image: restic/restic:0.20.0
+    profiles: [offsite]
+    environment:
+      RESTIC_REPOSITORY: ${OFFSITE_REPOSITORY:-}
+      RESTIC_PASSWORD: ${OFFSITE_PASSWORD:-}
+      AWS_ACCESS_KEY_ID: ${OFFSITE_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${OFFSITE_SECRET_KEY:-}
+      # The server's name in its copies: a container has a new one every time.
+      RESTIC_HOST: premshop
+    volumes:
+      - media:/copy/media
+      - restic:/root/.cache/restic
+    logging: *logging
 
   db:
     image: postgres:15
@@ -143,3 +164,5 @@ volumes:
   redis:
   static:
   media:
+  # What restic keeps of the repository, still encrypted, to ask the storage for less.
+  restic:

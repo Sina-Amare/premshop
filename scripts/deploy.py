@@ -100,18 +100,23 @@ def write_state(path: str, current: str | None, previous: str | None, **more: bo
     os.replace(partial, state)
 
 
-class Stack:
-    def __init__(self, options: argparse.Namespace, run: Callable, fetch: Callable) -> None:
-        self.env_file = str(Path(options.env_file).resolve())
-        self.health_url, self.health_timeout = options.health_url, options.health_timeout
-        self.run, self.fetch = run, fetch
-        self.quiet = False
-        self._supplier_worker_support: dict[str, bool] = {}
+class Compose:
+    def __init__(self, env_file: str, run: Callable) -> None:
+        self.env_file, self.run = str(Path(env_file).resolve()), run
 
     def compose(self, image: str, *args: str, **kwargs: Any) -> subprocess.CompletedProcess:
         command = ["docker", "compose", "--env-file", self.env_file, "--file", str(COMPOSE_FILE)]
         env = {**os.environ, "PREMSHOP_IMAGE": image, "PREMSHOP_ENV_FILE": self.env_file}
         return self.run([*command, *args], env=env, **{"check": True, **kwargs})
+
+
+class Stack(Compose):
+    def __init__(self, options: argparse.Namespace, run: Callable, fetch: Callable) -> None:
+        super().__init__(options.env_file, run)
+        self.health_url, self.health_timeout = options.health_url, options.health_timeout
+        self.fetch = fetch
+        self.quiet = False
+        self._supplier_worker_support: dict[str, bool] = {}
 
     def database(self, image: str, program: str, *args: str, **kwargs: Any) -> Any:
         """One of Postgres's programs inside the db container, on the shop's database."""
@@ -321,8 +326,8 @@ def backup(stack: Stack, image: str, directory: str) -> Path:
     path = folder / f"premshop-{stamp}.dump"
     if path.exists():
         raise Failed(f"{path} already exists; nothing was changed")
-    # It gets its name once it is whole: one that a power cut left half written
-    # must not look like a backup.
+    # It gets its name once it is whole: scripts/offsite.py copies the newest one, and one that a
+    # power cut left half written must not look like a backup.
     partial = path.with_name(f"{path.name}.partial")
     # The dump holds personal data and ciphertext: readable by its owner alone.
     descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -486,15 +491,16 @@ def start_workers(stack: Stack, options: argparse.Namespace) -> int:
     return 0
 
 
-def parse(argv: list[str] | None) -> argparse.Namespace:
-    def setting(parser: argparse.ArgumentParser, flag: str, name: str, help: str) -> None:
-        parser.add_argument(
-            flag,
-            default=os.environ.get(name),
-            required=name not in os.environ,
-            help=f"{help} (default: ${name})",
-        )
+def setting(parser: argparse.ArgumentParser, flag: str, name: str, help: str) -> None:
+    parser.add_argument(
+        flag,
+        default=os.environ.get(name),
+        required=name not in os.environ,
+        help=f"{help} (default: ${name})",
+    )
 
+
+def parse(argv: list[str] | None) -> argparse.Namespace:
     shared = argparse.ArgumentParser(add_help=False)
     setting(shared, "--env-file", "PREMSHOP_ENV_FILE", "the environment file with the secrets")
     setting(shared, "--state-file", "PREMSHOP_STATE_FILE", "the record of the image running")

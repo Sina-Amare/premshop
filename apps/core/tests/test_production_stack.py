@@ -24,7 +24,7 @@ ROOT = Path(settings.BASE_DIR)
 DEPLOY = ROOT / "deploy"
 SECRET_NAME = re.compile(r"PASSWORD|SECRET|KEY|TOKEN|DSN")
 # A value Compose takes from the environment file outside the repository.
-REFERENCE = re.compile(r"\$\{[A-Z_]+(?::\?[^}]*)?\}")
+REFERENCE = re.compile(r"\$\{[A-Z_]+(?::\?[^}]*|:-)?\}")
 
 
 def services() -> dict:
@@ -118,6 +118,29 @@ def test_the_site_connects_as_a_role_that_owns_no_table():
     # Run by a deploy alone, never started by `up`.
     assert stack["migrate"]["profiles"] and stack["migrate"]["restart"] == "no"
     assert stack["migrate"]["command"] == ["python", "manage.py", "migrate", "--noinput"]
+
+
+def test_the_site_cannot_open_the_copies_off_the_server():
+    """It never needs to, and `env_file` would hand it what does."""
+    stack = services()
+    given = [
+        re.sub(r"\W", "", str(value))
+        for key, value in stack["offsite"]["environment"].items()
+        if SECRET_NAME.search(key)
+    ]
+    assert set(given) == {"OFFSITE_PASSWORD", "OFFSITE_KEY_ID", "OFFSITE_SECRET_KEY"}
+    for name, service in stack.items():
+        if "env_file" in service:
+            assert all(service["environment"][secret] == "" for secret in given), name
+
+
+def test_the_copy_off_the_server_never_sees_the_environment_file():
+    """`scripts/offsite.py` adds the backups' directory and nothing else."""
+    offsite = services()["offsite"]
+    assert "env_file" not in offsite
+    assert offsite["volumes"] == ["media:/copy/media", "restic:/root/.cache/restic"]
+    # Started by the script alone, never by `up`.
+    assert offsite["profiles"] and "restart" not in offsite
 
 
 def test_no_service_gets_a_secret_value_inline():

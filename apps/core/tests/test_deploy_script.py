@@ -506,7 +506,8 @@ def test_a_backup_never_removes_a_file_already_at_its_name(paths, monkeypatch):
 
 
 def test_a_backup_has_its_name_only_once_it_is_whole(paths):
-    """One that a power cut left half written must not look like a backup."""
+    """`scripts/offsite.py` copies the newest one off the server while a deploy may be writing the
+    next, and one that a power cut left half written must not look like a backup."""
     record(paths, OLD)
     docker = Docker(running=OLD)
     seen = []
@@ -792,9 +793,11 @@ def test_a_restore_goes_past_every_order_number_given_since_the_copy(paths):
     assert docker.calls.index(next(a for a in docker.calls if "setval" in a[-1])) < opened
 
 
-def test_the_script_runs_on_the_servers_python_with_its_standard_library_alone():
+@pytest.mark.parametrize("script", ["deploy", "offsite"])
+def test_the_scripts_run_on_the_servers_python_with_its_standard_library_alone(script):
     """Ubuntu 24.04's system Python is 3.12; the project's interpreter is newer."""
-    tree = ast.parse(SCRIPT.read_text(encoding="utf-8"), feature_version=(3, 12))
+    source = SCRIPT.with_name(f"{script}.py").read_text(encoding="utf-8")
+    tree = ast.parse(source, feature_version=(3, 12))
     imported = {
         alias.name.split(".")[0]
         for node in ast.walk(tree)
@@ -805,4 +808,4 @@ def test_the_script_runs_on_the_servers_python_with_its_standard_library_alone()
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom) and node.module
     }
-    assert imported <= sys.stdlib_module_names | {"__future__"}
+    assert imported <= sys.stdlib_module_names | {"__future__", "deploy"}
