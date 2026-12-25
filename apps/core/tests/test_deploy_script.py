@@ -65,6 +65,9 @@ class Docker:
         # Images whose pages all answer with an error, and what each worker logs.
         self.pages_broken: set[str] = set()
         self.worker_log = "consumer started\n"
+        self.copied = datetime.datetime.now(datetime.UTC) - datetime.timedelta(
+            minutes=90, seconds=5
+        )
 
     def run(self, args, *, check=False, env=None, stdin=None, stdout=None, **kwargs):
         args = list(args)
@@ -77,6 +80,10 @@ class Docker:
             stdout.write(self.dump)
         elif "pg_restore" in args and "/dev/null" in args:
             returncode = 0 if stdin.read() == DUMP else 1
+        elif "pg_restore" in args and "--list" in args:
+            output = (
+                f";\n; Archive created at {self.copied:%Y-%m-%d %H:%M:%S} UTC\n;     dbname: x\n"
+            )
         elif "pg_restore" in args:
             self.restored = stdin.read()
         elif "psql" in args:
@@ -289,7 +296,7 @@ def test_rollback_to_a_legacy_image_stops_the_supplier_worker(paths):
     assert not any("up" in args and "supplier-worker" in args for args in docker.calls)
 
 
-def test_a_deploy_starts_the_supplier_worker_and_restore_does_too(paths):
+def test_a_deploy_starts_the_supplier_worker(paths):
     record(paths, OLD)
     docker = Docker(running=OLD)
     assert main(docker, paths, "deploy", NEW) == 0
@@ -297,11 +304,6 @@ def test_a_deploy_starts_the_supplier_worker_and_restore_does_too(paths):
     ups = [args[args.index("--no-deps") + 1 :] for args in docker.calls if "--no-deps" in args]
     # The workers finish their tasks while the old web still serves.
     assert ups[-2:] == [["worker", "supplier-worker"], ["web", "nginx"]]
-
-    paths["dump"].write_bytes(DUMP)
-    restore_docker = Docker()
-    assert main(restore_docker, paths, "restore", str(paths["dump"]), NEW) == 0
-    assert restore_docker.supplier_worker_running is True
 
 
 @pytest.mark.parametrize(
@@ -650,12 +652,33 @@ def test_a_deploy_on_an_almost_full_disk_starts_nothing(paths, monkeypatch, caps
     assert "free on the disk; nothing was changed" in capsys.readouterr().out
 
 
-def test_a_drill_starts_no_worker_that_would_write_to_customers(paths):
+def test_a_restore_starts_no_worker_until_the_operator_says_so(paths, capsys):
+    """One would cancel the orders paid since the copy, and tell their customers."""
     paths["dump"].write_bytes(DUMP)
     docker = Docker()
-    assert main(docker, paths, "restore", str(paths["dump"]), NEW, "--drill") == 0
+    assert main(docker, paths, "restore", str(paths["dump"]), NEW) == 0
     assert docker.running == NEW
     assert not any("up" in args and "worker" in args for args in docker.calls)
+    assert "the copy is 1:30:0" in capsys.readouterr().out
+    assert main(docker, paths, "start-workers") == 0
+    last_up = [args for args in docker.calls if "up" in args][-1]
+    assert last_up[-2:] == ["worker", "supplier-worker"]
+
+
+def test_start_workers_needs_a_running_image(paths):
+    docker = Docker()
+    assert main(docker, paths, "start-workers") != 0
+    assert docker.calls == []
+
+
+def test_a_restore_goes_past_every_order_number_given_since_the_copy(paths):
+    paths["dump"].write_bytes(DUMP)
+    docker = Docker()
+    assert main(docker, paths, "restore", str(paths["dump"]), NEW) == 0
+    [move] = [args[-1] for args in docker.calls if "setval" in args[-1]]
+    assert move.endswith("nextval('orders_order_number_seq') + 100 + 90)")
+    opened = next(i for i, args in enumerate(docker.calls) if "up" in args and "web" in args)
+    assert docker.calls.index(next(a for a in docker.calls if "setval" in a[-1])) < opened
 
 
 def test_the_script_runs_on_the_servers_python_with_its_standard_library_alone():

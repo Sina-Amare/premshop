@@ -6,8 +6,9 @@
 # that was cut off, carrying a changed nginx file, which must take effect; an nginx
 # that ends, which must come back; a rollback; and restores into fresh volumes: the
 # last backup must decrypt the seeded input with the right key and fail with a
-# different one, and the first, taken before any order, must fail without
-# --allow-empty and, as a drill, start no worker. CI runs it after deploy/smoke.sh.
+# different one, start no worker before it is told to and number a new order past
+# those of the lost shop; the first, taken before any order, must fail without
+# --allow-empty. CI runs it after deploy/smoke.sh.
 #
 #   bash deploy/rehearse.sh premshop:<commit> <commit>
 set -euo pipefail
@@ -180,7 +181,14 @@ stack down --volumes >/dev/null 2>&1
 deploy restore "$dump" "$image" | tee "$work/restore.log" || fail "the restore failed"
 grep -q "orders.OrderItem.customer_input: 1 decrypted, 0 failed" "$work/restore.log" \
     || fail "the restore did not decrypt the seeded input"
+[ "$(serving)" = "${image#premshop:}" ] || fail "the restored shop does not serve $image"
+[[ $(stack ps --all --services) != *worker* ]] || fail "the restore started a worker by itself"
+last="SELECT max(order_number) + 100 < nextval('orders_order_number_seq') FROM orders_order"
+[ "$(stack exec -T db psql -U premshop -d premshop -Atc "$last")" = t ] \
+    || fail "the next order would take a number given before the loss"
+deploy start-workers || fail "the workers did not start"
 on "$image" "after the restore"
+echo "rehearse: a restore opens the shop, starts no worker before start-workers and skips used numbers"
 if grep -q rehearsal-input "$work/restore.log"; then
     fail "the restore printed a decrypted value"
 fi
@@ -205,7 +213,5 @@ grep -q "nothing proves the key" "$work/empty.log" || fail "the empty restore ga
 echo "rehearse: a backup with no encrypted value fails the restore without --allow-empty"
 
 stack down --volumes >/dev/null 2>&1
-deploy restore "$first" "$image" --allow-empty --drill || fail "the drill failed"
-[ "$(serving)" = "${image#premshop:}" ] || fail "the drill does not serve $image"
-[[ $(stack ps --all --services) != *worker* ]] || fail "the drill started a worker"
-echo "rehearse: a drill opens the shop and starts no worker"
+deploy restore "$first" "$image" --allow-empty || fail "the restore with --allow-empty failed"
+[ "$(serving)" = "${image#premshop:}" ] || fail "the restored empty shop does not serve $image"

@@ -4,7 +4,8 @@
     python3 scripts/deploy.py deploy premshop:<commit> [--load <image archive>]
     python3 scripts/deploy.py backup
     python3 scripts/deploy.py rollback
-    python3 scripts/deploy.py restore <dump> premshop:<commit> [--load <image archive>] [--drill]
+    python3 scripts/deploy.py restore <dump> premshop:<commit> [--load <image archive>]
+    python3 scripts/deploy.py start-workers
 
 It runs on the server with the system Python and its standard library alone, and
 drives deploy/compose.yaml through docker compose. A deploy fetches the image, tests
@@ -101,7 +102,7 @@ class Stack:
         self.env_file = str(Path(options.env_file).resolve())
         self.health_url, self.health_timeout = options.health_url, options.health_timeout
         self.run, self.fetch = run, fetch
-        self.drill = getattr(options, "drill", False)
+        self.quiet = False
         self._supplier_worker_support: dict[str, bool] = {}
 
     def compose(self, image: str, *args: str, **kwargs: Any) -> subprocess.CompletedProcess:
@@ -192,8 +193,8 @@ class Stack:
         )
 
     def workers(self, image: str) -> tuple[str, ...]:
-        """None in a drill: they would write to the customers in the backup."""
-        if self.drill:
+        """None after a restore: they would write to the customers in the backup."""
+        if self.quiet:
             return ()
         return WORKERS if self.has_supplier_worker(image) else WORKERS[:1]
 
@@ -367,8 +368,19 @@ def rollback(stack: Stack, options: argparse.Namespace) -> int:
     return 0
 
 
+def copy_age(stack: Stack, image: str, dump: Path) -> datetime.timedelta:
+    """How much of the shop's life the archive does not hold; pg_dump writes its time in it."""
+    with dump.open("rb") as file:
+        contents = ["exec", "-T", "db", "pg_restore", "--list"]
+        output: dict[str, Any] = {"capture_output": True, "text": True}
+        listing = stack.compose(image, *contents, stdin=file, **output).stdout
+    made = listing.partition("Archive created at ")[2].partition(" UTC")[0]
+    return datetime.datetime.now(datetime.UTC) - datetime.datetime.fromisoformat(f"{made}+00:00")
+
+
 def restore(stack: Stack, options: argparse.Namespace) -> int:
     image, dump = options.image, Path(options.dump)
+    stack.quiet = True
     with dump.open("rb") as file:
         if file.read(len(DUMP_SIGNATURE)) != DUMP_SIGNATURE:
             raise Failed(f"{dump} is not a pg_dump archive")
@@ -388,6 +400,7 @@ def restore(stack: Stack, options: argparse.Namespace) -> int:
     )
     if tables.stdout.strip() != "0":
         raise Failed("the database already holds tables; a restore goes into a fresh volume")
+    age = copy_age(stack, image, dump)
     with dump.open("rb") as file:
         once = ["--no-owner", "--exit-on-error", "--single-transaction"]
         stack.database(image, "pg_restore", *once, stdin=file)
@@ -398,10 +411,32 @@ def restore(stack: Stack, options: argparse.Namespace) -> int:
     decrypt = ["verify_decrypt", *(["--allow-empty"] if options.allow_empty else [])]
     if stack.manage(image, *decrypt, check=False).returncode:
         raise Failed("the restored data does not prove this key decrypts it: a failed restore")
+    # The numbers given since the copy are in customers' messages and bank transfers. One for each
+    # minute since then, so a second restore of the same copy passes the first one's orders too.
+    # shortcut: fewer than one order a minute; ask for the last number once the shop sells more.
+    unused = f"nextval('orders_order_number_seq') + 100 + {max(0, int(age.total_seconds() // 60))}"
+    move = f"SELECT setval('orders_order_number_seq', {unused})"
+    stack.database(image, "psql", "--command", move, capture_output=True)
     if not stack.switch_or_return(image, None):
         return 1
     write_state(options.state_file, image, None)
     say(f"restored {dump.name}; {image} is running and healthy")
+    say(
+        f"the copy is {str(age).partition('.')[0]} old and knows nothing since; no worker runs, so "
+        "nothing is cancelled and nobody is written to. After a real loss enter what happened "
+        "since (docs/runbooks/restore.md), then run start-workers"
+    )
+    return 0
+
+
+def start_workers(stack: Stack, options: argparse.Namespace) -> int:
+    image = read_state(options.state_file).get("current")
+    if not image:
+        raise Failed("no image is recorded as running, so there are no workers to start")
+    stack.compose(image, "up", "--detach", "--no-deps", *stack.workers(image))
+    if not stack.healthy(image):
+        return 1
+    say("the workers are running")
     return 0
 
 
@@ -447,10 +482,12 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     command.add_argument(
         "--allow-empty", action="store_true", help="accept a backup with no encrypted value"
     )
-    command.add_argument(
-        "--drill", action="store_true", help="start no worker, so no customer hears from the copy"
-    )
     command.set_defaults(action=restore)
+
+    command = commands.add_parser(
+        "start-workers", parents=[shared], help="after a restore, once the shop is up to date"
+    )
+    command.set_defaults(action=start_workers)
     return parser.parse_args(argv)
 
 
