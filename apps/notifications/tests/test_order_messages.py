@@ -153,6 +153,52 @@ def test_replacement_delivery_is_a_new_occurrence_and_rejection_excludes_the_not
         assert "SECRET-REPLACEMENT" not in row.text_body + row.html_body
 
 
+def test_delivery_notice_names_the_keep_until_day_on_delivery_and_replacement_and_omits_when_uncertain(
+    buyer, plan, operator, telegram
+):
+    linked(buyer)
+    with tehran(2026, 11, 3):
+        order, item = queued(buyer, plan, operator)
+        deliver(item, operator, expires_at=date(2026, 12, 3))
+    initial_day = format_jalali(date(2027, 1, 1))
+    initial_email = rows("delivery_completed").get(channel="email")
+    initial_bot = rows("delivery_completed").get(channel="telegram")
+    for body in (initial_email.text_body, initial_email.html_body, initial_bot.text_body):
+        assert initial_day in body and "حذف می‌شود" in body
+
+    with tehran(2026, 11, 20):
+        claim(item, operator)
+        orders.replace_delivery(
+            order_id=item.order_id,
+            item_id=item.pk,
+            actor=operator,
+            expected_event_id=event_id(item),
+            lines=[orders.DeliveryLine("رمز", "NEW-CRED")],
+            note="",
+            expires_at=date(2026, 12, 20),
+            extra_cost=Decimal(0),
+        )
+    replacement_day = format_jalali(date(2027, 1, 18))
+    replacement_email = rows("delivery_completed").filter(channel="email").order_by("-pk").first()
+    replacement_bot = rows("delivery_completed").filter(channel="telegram").order_by("-pk").first()
+    for body in (
+        replacement_email.text_body,
+        replacement_email.html_body,
+        replacement_bot.text_body,
+    ):
+        assert replacement_day in body and initial_day not in body
+
+    # When the day is not certain (e.g. an open claim or undelivered item), say nothing about it.
+    undelivered_order, undelivered_item = queued(buyer, plan, operator)
+    services.enqueue_event(
+        "delivery_completed", 777001, undelivered_order.pk, item_id=undelivered_item.pk
+    )
+    uncertain_email = rows("delivery_completed").get(order=undelivered_order, channel="email")
+    uncertain_bot = rows("delivery_completed").get(order=undelivered_order, channel="telegram")
+    for body in (uncertain_email.text_body, uncertain_email.html_body, uncertain_bot.text_body):
+        assert "حذف می‌شود" not in body and "نگهداری اطلاعات" not in body
+
+
 def test_delay_freezes_the_new_deadline_and_excludes_operator_notes(buyer, plan, operator):
     _, item = queued(buyer, plan, operator)
     with transaction.atomic():

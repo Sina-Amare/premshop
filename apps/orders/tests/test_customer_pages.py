@@ -189,6 +189,8 @@ def test_invoice_is_standalone_owner_only_and_has_no_private_values(client, buye
         "discount",
         "discount_code",
         "total",
+        "returned",
+        "owed",
         "notice",
         "paid",
     }
@@ -212,6 +214,56 @@ def test_the_invoice_names_a_discount_code_and_prints_no_discount_without_one(cl
     assert response.context["invoice_data"]["discount"] == "۱۰,۰۰۰ تومان"
     assert response.context["invoice_data"]["discount_code"] == "SAVE10"
     assert "<dt>تخفیف <bdi>SAVE10</bdi></dt>" in response.content.decode()
+
+
+def test_invoice_shows_returned_and_owed_refunds_when_nonzero(client, buyer, plan):
+    from apps.accounts.models import User
+    from apps.payments.models import Refund
+    from apps.payments.services import execute_refunds, record_manual_payment
+
+    operator = User.objects.create_superuser("invoice-op@example.test")
+    order = purchase(buyer, plan, 2)
+    record_manual_payment(
+        order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref="inv-ref-1"
+    )
+    client.force_login(buyer)
+
+    paid_resp = client.get(reverse("order-invoice", args=[order.order_number]))
+    paid_body = paid_resp.content.decode()
+    assert paid_resp.context["invoice_data"]["returned"] == ""
+    assert paid_resp.context["invoice_data"]["owed"] == ""
+    assert 'data-money="returned"' not in paid_body and 'data-money="owed"' not in paid_body
+
+    first, second = order.items.order_by("pk")
+    for item in (first, second):
+        services.cancel_paid_item(
+            order_id=order.pk,
+            item_id=item.pk,
+            actor=operator,
+            expected_event_id=item.events.latest("pk").pk,
+            reason="supply_failure",
+            note="تأمین نشد",
+        )
+    executed_refund = Refund.objects.get(order_item=first)
+    execute_refunds(
+        order_id=order.pk,
+        refund_ids=[executed_refund.pk],
+        actor=operator,
+        amount=executed_refund.amount,
+        destination_kind="card",
+        destination_last4="1234",
+        bank_ref="inv-refund-1",
+        executed_at=timezone.now(),
+    )
+
+    resp = client.get(reverse("order-invoice", args=[order.order_number]))
+    body = resp.content.decode()
+    assert resp.context["invoice_data"]["returned"] == "۲۰۰,۰۰۰ تومان"
+    assert resp.context["invoice_data"]["owed"] == "۲۰۰,۰۰۰ تومان"
+    assert '<div data-money="returned"><dt>مبلغ برگشتی</dt><dd>۲۰۰,۰۰۰ تومان</dd></div>' in body
+    assert (
+        '<div data-money="owed"><dt>در انتظار بازگشت وجه</dt><dd>۲۰۰,۰۰۰ تومان</dd></div>' in body
+    )
 
 
 def shows_number(number: int, text: str) -> bool:

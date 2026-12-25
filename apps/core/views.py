@@ -201,6 +201,7 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
             "amount": Decimal("1450000"),
             "due_at": datetime(2026, 11, 11, 11, 2, tzinfo=UTC),
             "pill_state": state,
+            **({"kept_until": date(2026, 12, 11)} if name == "delivery_completed" else {}),
         }
         for name, state in (
             ("input_requested", "awaiting_input"),

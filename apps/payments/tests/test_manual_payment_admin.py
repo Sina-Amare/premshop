@@ -165,6 +165,31 @@ def test_the_payment_page_of_an_order_that_cannot_be_paid_says_so_instead_of_a_f
     assert 'name="bank_ref"' not in body and 'name="amount"' not in body
 
 
+def test_the_payment_page_explains_when_deleted_details_block_a_late_payment(
+    client, buyer, plan, operator
+):
+    from apps.orders.services import delete_expired_details
+
+    plan.input_type, plan.max_quantity = "email", 1
+    plan.save()
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1, "target@example.test")])
+    cancel_unpaid_order(order_id=order.pk, actor=buyer)
+    assert delete_expired_details(timezone.localdate() + timedelta(days=30)) == 1
+    client.force_login(operator)
+
+    body = client.get(url(order)).content.decode()
+    assert "۳۰ روز" in body and "حذف شده" in body and "سفارش جدید" in body
+    assert 'name="bank_ref"' not in body and 'name="amount"' not in body
+
+    post = client.post(url(order), {"amount": order.total_amount, "bank_ref": "late-ref"})
+    assert post.status_code == 400
+    assert "۳۰ روز" in post.content.decode() and "سفارش جدید" in post.content.decode()
+
+    client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+    en_body = client.get(url(order)).content.decode()
+    assert "30 days" in en_body and "new order" in en_body
+
+
 SHORT = "برای این سفارش کافی نیست."
 
 

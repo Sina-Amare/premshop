@@ -75,6 +75,8 @@ def server_error(request: HttpRequest) -> HttpResponse:
     """500.html without a request context, so no context processor runs: the
     database or the session may be what failed, and this page must still
     render. What it prints about support is passed in and touches no table."""
+    if _in_panel(request):
+        return HttpResponseServerError(render_to_string("admin/500.html"))
     return HttpResponseServerError(render_to_string("500.html", {"support": support.details()}))
 
 

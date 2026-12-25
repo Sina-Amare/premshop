@@ -42,7 +42,7 @@ from apps.orders import supply
 from apps.orders.admin import OrderAdmin
 from apps.orders.models import Order, OrderItem
 from apps.orders.panel_steps import Rights
-from apps.orders.services import can_pay_order
+from apps.orders.services import can_pay_order, payment_refusal
 from apps.orders.templatetags.order_tones import payment_tone
 from apps.payments.forms import ManualPaymentForm, ReconciliationForm, RefundTransferForm
 from apps.payments.models import Payment, Refund
@@ -108,7 +108,8 @@ class PaymentOrderAdmin(OrderAdmin):
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
         if not self.has_view_permission(request, order):
             raise PermissionDenied
-        payable = can_pay_order(order)
+        refusal = payment_refusal(order)
+        payable = refusal is None
         late = payable and order.cancelled_at is not None
         units = (
             list(order.items.select_related("plan__product").defer("customer_input"))
@@ -157,11 +158,7 @@ class PaymentOrderAdmin(OrderAdmin):
                 ],
                 "amount": order.total_amount,
                 # The service's own refusal, before a form is filled in for nothing.
-                "closed": (
-                    ""
-                    if form.is_bound or payable
-                    else _("دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید.")
-                ),
+                "closed": "" if form.is_bound or payable else refusal,
             },
             status=400 if form.is_bound else 200,
         )

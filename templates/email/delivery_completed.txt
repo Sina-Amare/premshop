@@ -1,6 +1,7 @@
 {% load fa order_tones %}PremShop
 برای دیدن اطلاعات تحویل، در صفحه‌ی سفارش کد را به ایمیل یا با پیامک بگیرید و همان‌جا وارد کنید.
-شماره‌ی سفارش: {{ order_number|fa_digits }}
+{% if kept_until %}اطلاعات تحویل تا پایان {{ kept_until|jalali }} در صفحه‌ی سفارش می‌ماند و بعد از آن حذف می‌شود. یک نسخه جای دیگری هم نگه دارید.
+{% endif %}شماره‌ی سفارش: {{ order_number|fa_digits }}
 {% if pill_state %}وضعیت: {{ pill_state|state_label }}
 {% endif %}محصول: {{ product_name }}، {{ plan_title }}
 مشاهده‌ی سفارش:

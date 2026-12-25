@@ -1,5 +1,5 @@
 import re
-from datetime import date, datetime, timedelta
+from datetime import timedelta
 from typing import Any, cast
 
 from django.conf import settings
@@ -47,8 +47,8 @@ from apps.orders.services import (
     available_claim_reasons,
     can_submit_customer_input,
     cancel_unpaid_order,
-    details_deadline,
     input_last_day,
+    kept_until,
     open_customer_claim,
     replace_support_token,
     reveal_delivery,
@@ -276,12 +276,6 @@ def _input_refusal(
     return message
 
 
-def _kept_until(item: OrderItem, latest_set_at: datetime | None = None) -> date | None:
-    """The last whole day the buyer finds the delivered details here, while one is certain."""
-    due = details_deadline(item, latest_set_at)
-    return due - timedelta(days=1) if due and due > timezone.localdate() else None
-
-
 def _delivery_context(request: HttpRequest, order: Any) -> dict[str, Any]:
     sets = {
         delivery.order_item_id: delivery
@@ -309,7 +303,7 @@ def _delivery_context(request: HttpRequest, order: Any) -> dict[str, Any]:
     ]
     for row in rows:
         item, delivery = row["item"], row["delivery"]
-        row["kept_until"] = _kept_until(item, delivery.created_at) if delivery else None
+        row["kept_until"] = kept_until(item, delivery.created_at) if delivery else None
         available = available_claim_reasons(
             item, current_delivery_at=delivery.created_at if delivery else None
         )
@@ -441,7 +435,7 @@ def delivery_reveal(request: HttpRequest, order_number: int, item_id: int) -> Ht
             "order": summary["order"],
             "item": item,
             "content": content,
-            "kept_until": _kept_until(item) if content else None,
+            "kept_until": kept_until(item) if content else None,
             "state": state,
             "section": "orders",
         },
@@ -633,6 +627,8 @@ def invoice(request: HttpRequest, order_number: int) -> HttpResponse:
         "discount": format_toman(order.discount_amount) if order.discount_amount else "",
         "discount_code": order.discount_snapshot.get("code", "") if order.discount_amount else "",
         "total": format_toman(order.total_amount),
+        "returned": format_toman(money["returned"]) if money["returned"] else "",
+        "owed": format_toman(money["owed"]) if money["owed"] else "",
         "notice": notice,
         "paid": paid,
     }

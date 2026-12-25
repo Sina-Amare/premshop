@@ -178,3 +178,56 @@ def test_export_draws_each_mixed_order_line_status(browser, live_server, buyer, 
         assert "وضعیت: لغوشده" in texts
     finally:
         context.close()
+
+
+def test_export_draws_returned_and_owed_refund_sums(browser, live_server, buyer, plan):
+    from apps.accounts.models import User
+    from apps.orders.services import cancel_paid_item
+    from apps.payments.models import Refund
+    from apps.payments.services import execute_refunds, record_manual_payment
+
+    operator = User.objects.create_superuser("invoice-browser-op@example.test")
+    order = place_order(user=buyer, lines=[OrderLine(plan, 2)])
+    record_manual_payment(
+        order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref="browser-ref-1"
+    )
+    first, second = order.items.order_by("pk")
+    for item in (first, second):
+        cancel_paid_item(
+            order_id=order.pk,
+            item_id=item.pk,
+            actor=operator,
+            expected_event_id=item.events.latest("pk").pk,
+            reason="supply_failure",
+            note="تأمین نشد",
+        )
+    executed_refund = Refund.objects.get(order_item=first)
+    execute_refunds(
+        order_id=order.pk,
+        refund_ids=[executed_refund.pk],
+        actor=operator,
+        amount=executed_refund.amount,
+        destination_kind="card",
+        destination_last4="4321",
+        bank_ref="browser-refund-1",
+        executed_at=timezone.now(),
+    )
+    context = context_for(browser, live_server, buyer, 390)
+    page = context.new_page()
+    page.add_init_script("""(() => {
+        window.invoiceTexts = [];
+        const draw = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function(text, ...args) {
+            window.invoiceTexts.push(text);
+            return draw.call(this, text, ...args);
+        };
+    })();""")
+    try:
+        page.goto(live_server.url + reverse("order-invoice", args=[order.order_number]))
+        with page.expect_download():
+            page.get_by_role("button", name="دانلود تصویر فاکتور").click()
+        texts = page.evaluate("window.invoiceTexts")
+        assert "مبلغ برگشتی: ۲۰۰,۰۰۰ تومان" in texts
+        assert "در انتظار بازگشت وجه: ۲۰۰,۰۰۰ تومان" in texts
+    finally:
+        context.close()
