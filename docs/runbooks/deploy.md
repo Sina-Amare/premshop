@@ -6,7 +6,7 @@
 
 `deploy/server/setup.sh` makes an empty Ubuntu 24.04 ready; its first lines say how it is called, for the relay and then for the shop's own server ([ADR-0039](../decisions/0039-the-server-and-its-relay.md)). The checkout goes to `/opt/premshop`. After it, on the shop's server, in the checkout:
 
-1. Fill in `/etc/premshop/shop.env` in an editor. `new` has made its secrets; put the escrow's copies aside now ([restore.md](restore.md)).
+1. Fill in `/etc/premshop/shop.env` in an editor. The setup has made its secrets: write the escrow's copy now ([restore.md](restore.md)).
 2. Run `. /etc/premshop/settings`, in this and in every later session: it exports where the scripts find the environment file, the state file, the backups, the certificate and `/healthz`. No script or command below works without it.
 3. `python3 scripts/environment.py check` names what the file still lacks.
 4. Once the shop's name, its `www.` and the panel's lead to the server: `python3 scripts/certificate.py issue --dry-run`, then without `--dry-run`. Its `--help` says what to do when Let's Encrypt cannot be reached.
