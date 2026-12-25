@@ -28,7 +28,7 @@ from apps.core.richtext import absolute_markdown_links
 from apps.notifications.models import MAYBE_SENT, ConfirmationSweep, Notification
 from apps.orders import status as order_status
 from apps.orders.models import Order, OrderItem, OrderItemEvent
-from apps.orders.services import renewed_items
+from apps.orders.services import kept_until, renewed_items
 
 logger = logging.getLogger(__name__)
 _DELAYS = (60, 300, 900, 3600, 21600)
@@ -224,6 +224,8 @@ def enqueue_event(
     if template_name in ("item_cancelled", "item_refunded"):
         refund = getattr(items[0], "refund", None) if item_id is not None else None
         context["amount"] = refund.amount if refund is not None else 0
+    if template_name == Notification.Template.DELIVERY and item_id is not None:
+        context["kept_until"] = kept_until(items[0])
     if template_name == Notification.Template.RENEWAL:
         context["order_url"] += f"#renew-{items[0].pk}"
         context["ends_on"] = ends = items[0].expires_at

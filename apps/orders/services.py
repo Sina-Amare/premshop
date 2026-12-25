@@ -790,6 +790,12 @@ def details_deadline(item: OrderItem, latest_set_at: datetime | None = None) -> 
     )
 
 
+def kept_until(item: OrderItem, latest_set_at: datetime | None = None) -> date | None:
+    """The last whole day the buyer finds the delivered details here, while one is certain."""
+    due = details_deadline(item, latest_set_at)
+    return due - timedelta(days=1) if due and due > timezone.localdate() else None
+
+
 def _details_due(item: OrderItem, today: date) -> bool:
     if item.delivered_at is not None:
         due = details_deadline(item)
@@ -1495,23 +1501,31 @@ def _payable(item: OrderItem) -> bool:
     )
 
 
-def can_pay_order(
+PAYMENT_CLOSED = gettext_lazy("دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید.")
+PAYMENT_DETAILS_DELETED = gettext_lazy(
+    "اطلاعاتی که مشتری برای این سفارش فرستاده بود، ۳۰ روز پس از لغو حذف شده است و دیگر "
+    "نمی‌توانید برای آن پرداخت ثبت کنید. از مشتری بخواهید سفارش جدید ثبت کند یا مبلغ را برگردانید."
+)
+
+
+def payment_refusal(
     order: Order,
     *,
     items: Sequence[OrderItem] | None = None,
     payment_id: int | None = None,
-) -> bool:
+) -> Any:
+    """Why a manual payment cannot be recorded on `order`, or None when it can."""
     if order.total_amount <= 0:
-        return False
+        return PAYMENT_CLOSED
     payments = order.payments.filter(status__in=["created", "initiated", "verified"])
     if payment_id is not None:
         payments = payments.exclude(pk=payment_id)
     if payments.exists():
-        return False
+        return PAYMENT_CLOSED
     if items is None:
         items = list(order.items.defer("customer_input"))
     if not items:
-        return False
+        return PAYMENT_CLOSED
     for item in items:
         facts = item.product_snapshot
         if (
@@ -1527,16 +1541,32 @@ def can_pay_order(
             or type(facts.get("delivery_hours")) is not int
             or not 1 <= facts["delivery_hours"] <= 48
         ):
-            return False
+            return PAYMENT_CLOSED
     # Eligibility checks presence without decrypting input on the order page.
-    return not (
+    missing = set(
         OrderItem.objects.filter(
             pk__in=[item.pk for item in items if item.product_snapshot["requires_customer_input"]]
         )
         .annotate(input_length=Length(Cast("customer_input", TextField())))
         .filter(input_length=0)
-        .exists()
+        .values_list("pk", flat=True)
     )
+    if not missing:
+        return None
+    if order.cancelled_at is not None and any(
+        item.pk in missing and item.input_received_at is not None for item in items
+    ):
+        return PAYMENT_DETAILS_DELETED
+    return PAYMENT_CLOSED
+
+
+def can_pay_order(
+    order: Order,
+    *,
+    items: Sequence[OrderItem] | None = None,
+    payment_id: int | None = None,
+) -> bool:
+    return payment_refusal(order, items=items, payment_id=payment_id) is None
 
 
 @transaction.atomic
@@ -1566,8 +1596,8 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
             else None
         )
     items = list(order.items.select_for_update().defer("customer_input").order_by("pk"))
-    if not can_pay_order(order, items=items, payment_id=payment.pk):
-        raise ValidationError(gettext_lazy("الان نمی‌توانید برای این سفارش پرداخت ثبت کنید."))
+    if refusal := payment_refusal(order, items=items, payment_id=payment.pk):
+        raise ValidationError(refusal)
     if order.cancelled_at:
         _reclaim(order, items, plans, code)
     elif let_go:

@@ -129,6 +129,54 @@ def test_the_500_page_needs_nothing_that_might_be_what_failed(client):
     assert 'aria-label="دسته‌های فروشگاه"' not in body and "راهنمای فروشگاه" in body
 
 
+def test_the_panel_500_page_is_for_the_operator_and_needs_no_database_or_session(client, settings):
+    """A panel 500 must not show the customer payment-and-support page, and must not
+    read the database or session, either of which may be what failed."""
+    from django.utils import translation
+
+    from apps.core.errors import server_error
+
+    # Direct call with no session or user attached and zero queries allowed.
+    request = RequestFactory().get(reverse("admin:index"))
+    with CaptureQueriesContext(connection) as queries:
+        response = server_error(request)
+    body = response.content.decode()
+
+    assert response.status_code == 500
+    assert len(queries) == 0, [q["sql"] for q in queries]
+    assert 'dir="rtl"' in body and "۵۰۰" in body
+    assert "مشکلی در سرور پیش آمد" in body
+    assert "ممکن است ذخیره شده باشد" in body
+    assert f'href="{reverse("admin:index")}"' in body
+    assert "بازگشت به پنل مدیریت" in body
+    assert "دوباره پرداخت نکنید" not in body and "دیدن محصولات" not in body
+
+    # End-to-end through the panel's middleware in both Persian and English.
+    staff = User.objects.create_superuser("panel500@example.test", "x")
+    client.force_login(staff)
+    client.raise_request_exception = False
+    with mock.patch("apps.catalog.dashboard.dashboard_callback", side_effect=RuntimeError("boom")):
+        fa_resp = client.get(reverse("admin:index"))
+        client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
+        en_resp = client.get(reverse("admin:index"))
+    assert fa_resp.status_code == 500
+    assert "بازگشت به پنل مدیریت" in fa_resp.content.decode()
+    assert "دوباره پرداخت نکنید" not in fa_resp.content.decode()
+    en_body = en_resp.content.decode()
+    assert en_resp.status_code == 500
+    assert 'lang="en"' in en_body and 'dir="ltr"' in en_body and "500" in en_body
+    assert "may already be saved" in en_body
+    assert "Back to the panel" in en_body
+    assert "دوباره پرداخت نکنید" not in en_body
+    with translation.override("en"), CaptureQueriesContext(connection) as en_queries:
+        direct_en = server_error(RequestFactory().get(reverse("admin:index")))
+    assert direct_en.status_code == 500 and len(en_queries) == 0
+    assert (
+        'dir="ltr"' in direct_en.content.decode()
+        and "may already be saved" in direct_en.content.decode()
+    )
+
+
 def test_a_refused_host_is_a_persian_page_without_a_query(client):
     """A Host header the site does not serve is a 400, and Django's own page for it is English."""
     with CaptureQueriesContext(connection) as queries:

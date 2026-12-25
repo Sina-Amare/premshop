@@ -9481,3 +9481,15 @@ msgstr "Confirm the change"
 
 msgid "نشانی شبکه"
 msgstr "network address"
+
+msgid "خطای سرور"
+msgstr "Server error"
+
+msgid "مشکلی در سرور پیش آمد"
+msgstr "Something went wrong on the server"
+
+msgid "اگر فرمی را می‌فرستادید، ممکن است ذخیره شده باشد. پیش از ارسال دوباره، ببینید تغییرتان ثبت شده است یا نه."
+msgstr "If you were submitting a form, it may already be saved. Check whether your change went through before submitting it again."
+
+msgid "اطلاعاتی که مشتری برای این سفارش فرستاده بود، ۳۰ روز پس از لغو حذف شده است و دیگر نمی‌توانید برای آن پرداخت ثبت کنید. از مشتری بخواهید سفارش جدید ثبت کند یا مبلغ را برگردانید."
+msgstr "The details the customer sent for this order were deleted 30 days after cancellation, so payment can no longer be recorded for it. Ask the customer to place a new order, or return the money."

@@ -257,8 +257,10 @@ def test_a_late_payment_is_refused_once_the_details_it_needs_are_deleted(buyer, 
     order = place_order(user=buyer, lines=[OrderLine(plan, 1, "target@example.test")])
     lapse(order)
     assert delete_expired_details(timezone.localdate() + timedelta(days=30)) == 1
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as exc_info:
         record(order, operator)
+    message = " ".join(exc_info.value.messages)
+    assert "۳۰ روز" in message and "حذف شده" in message and "سفارش جدید" in message
     assert order.items.get().status == "CANCELLED" and not Payment.objects.exists()
 
 

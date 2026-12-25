@@ -66,6 +66,8 @@
       add(`جمع محصولات: ${data.subtotal}`);
       if (data.discount) add(`تخفیف${data.discount_code ? ` \u2068${data.discount_code}\u2069` : ''}: ${data.discount}`);
       add(`مبلغ نهایی سفارش: ${data.total}`, 32);
+      if (data.returned) add(`مبلغ برگشتی: ${data.returned}`);
+      if (data.owed) add(`در انتظار بازگشت وجه: ${data.owed}`);
       const height = Math.ceil(y + margin);
       // Bound pixel memory while retaining every row in long orders.
       const scale = Math.min(1, Math.sqrt(16000000 / (width * height)), 30000 / height);
