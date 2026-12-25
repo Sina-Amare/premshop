@@ -102,8 +102,9 @@ grep -qi '^content-encoding: gzip' <<<"$headers" || fail "$css is not compressed
 # The panel's preview frame has an opaque origin, and fonts load in CORS mode.
 font=$(curl -sk "$url$css" | grep -Eo '/static/fonts/[^")]+\.woff2' | head -1)
 [ -n "$font" ] || fail "$css names no font"
-curl -sk -D - -o /dev/null -H 'Origin: null' "$url$font" | grep -qi '^access-control-allow-origin: \*' \
-    || fail "$font is refused to the panel's preview frame"
+headers=$(curl -sk -D - -o /dev/null -H 'Origin: null' "$url$font")
+grep -qi '^access-control-allow-origin: \*' <<<"$headers" \
+    || fail "$font is refused to the panel's preview frame: $headers"
 
 # Six requests that are held up leave the shop open for the next visitor.
 stack exec -T web python - <<'EOF' || fail "a few waiting requests stop every other page"
