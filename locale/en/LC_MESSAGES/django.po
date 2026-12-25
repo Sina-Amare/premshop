@@ -2024,7 +2024,7 @@ msgstr "If this is the extra from that same transfer, enter that order's number 
 msgid "این روز هنوز نرسیده است. روزی را بنویسید که پول به حساب رسیده است."
 msgstr "This day has not come yet. Enter the day the money reached the account."
 
-msgid "پول‌های تعیین تکلیف‌شده"
+msgid "پول‌های تعیین‌تکلیف‌شده"
 msgstr "Settled money"
 
 msgid "سفارش و یادداشت"
