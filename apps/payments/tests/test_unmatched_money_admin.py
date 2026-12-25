@@ -263,6 +263,27 @@ def test_an_order_with_open_money_does_not_say_that_nothing_is_owed(
     assert nothing.search(first(owner))
 
 
+def test_a_reference_of_money_that_came_in_is_asked_about_when_money_goes_out(
+    buyer, plan, operator, clerk
+):
+    """The number beside the form is the customer's, and the receipt of the transfer has another."""
+    asked = "این شماره‌ی پیگیری پولی است که به حساب فروشگاه رسیده"
+    paid(place(buyer, plan), operator, "PAID")
+    rows = [listed(clerk, 10_000 + n, f"TR-{n}") for n in range(3)]
+    client = signed_in(clerk)
+    day = input_jalali(timezone.localdate())
+    given = {"returned_on": day, "destination_kind": "card", "destination_last4": "6037"}
+    for row, typed in zip(rows, ("TR-۰", "PAID", "OUT-1"), strict=True):
+        answer = client.post(closing(row, "returned"), {**given, "bank_ref": typed})
+        if typed != "OUT-1":
+            assert answer.status_code == 400 and asked in words(answer)
+            assert len(told(answer)) == 1
+            data = {**given, "bank_ref": typed, "told": told(answer)}
+            answer = client.post(closing(row, "returned"), data)
+        assert answer.status_code == 302
+    assert UnmatchedMoney.objects.filter(status="returned").count() == 3
+
+
 def test_the_extra_of_the_same_transfer_brings_no_warning(buyer, plan, clerk):
     order = place(buyer, plan)
     extra = listed(clerk, order_id=order.pk)  # typed before the payment itself

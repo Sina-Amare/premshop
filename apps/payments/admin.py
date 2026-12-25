@@ -63,6 +63,7 @@ from apps.payments.forms import (
 )
 from apps.payments.models import Payment, Refund, ReturnedTransfer, UnmatchedMoney
 from apps.payments.selectors import (
+    came_in_with,
     listed_with,
     orders_of,
     reconciliation,
@@ -380,7 +381,9 @@ class PaymentOrderAdmin(OrderAdmin):
         cautions: dict[str, Any] = {}
         early = None
         if form.is_bound and form.is_valid():
-            cautions = self.reference_caution(request, form.cleaned_data["bank_ref"], order.pk)
+            cautions = _number_of_money_in(form.cleaned_data["bank_ref"]) or self.reference_caution(
+                request, form.cleaned_data["bank_ref"], order.pk
+            )
             sent = form.cleaned_data["executed_at"]
             chosen = [row for row in refunds if row.pk in form.cleaned_data["refund_ids"]]
             typed = reference_key(form.cleaned_data["bank_ref"])
@@ -630,6 +633,7 @@ class PaymentOrderAdmin(OrderAdmin):
                     order_id=facts["order"].pk,
                 )
             elif way == "returned":
+                cautions = _number_of_money_in(facts["bank_ref"])
                 record = partial(return_unmatched_money, money_id=money.pk, actor=actor, **facts)
             else:
                 record = partial(
@@ -783,6 +787,14 @@ def _not_the_same_payment(money: UnmatchedMoney, order: Order) -> dict[str, Any]
         " را اضافه یا دوباره فرستاده است، باید آن را برگردانید."
     )
     return {f"payment {paid.pk}": said % facts}
+
+
+def _number_of_money_in(reference: str) -> dict[str, Any]:
+    """Of money the shop sent, the receipt has a number of its own."""
+    if not came_in_with(reference):
+        return {}
+    said = _("این شماره‌ی پیگیری پولی است که به حساب فروشگاه رسیده، نه پولی که شما واریز کرده‌اید.")
+    return {f"arrived {reference_key(reference)}": said}
 
 
 def _returned(order: Order) -> QuerySet[ReturnedTransfer]:

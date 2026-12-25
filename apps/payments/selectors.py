@@ -84,6 +84,13 @@ def listed_with(reference: str) -> list[UnmatchedMoney]:
     return [row for row in rows if reference_key(row.bank_ref) == key]
 
 
+def came_in_with(reference: str) -> bool:
+    """Whether this is the number of money that reached the account: a payment, or a row above."""
+    key = reference_key(reference)
+    paid = Payment.objects.filter(status=Payment.Status.VERIFIED).values_list("bank_ref", flat=True)
+    return any(reference_key(one) == key for one in paid) or bool(listed_with(reference))
+
+
 def reconciliation(day: date, *, viewable: Viewable = set) -> dict[str, Any]:
     start = datetime.combine(day, time.min, TEHRAN)
     end = datetime.combine(day + timedelta(days=1), time.min, TEHRAN)

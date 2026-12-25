@@ -2102,6 +2102,9 @@ msgstr "Say why this entry is a mistake."
 msgid "بعد از ثبت نمی‌توانید آن را عوض کنید و این پول دیگر بدهی فروشگاه حساب نمی‌شود."
 msgstr "Once recorded this can't be changed, and the money no longer counts as owed by the shop."
 
+msgid "این شماره‌ی پیگیری پولی است که به حساب فروشگاه رسیده، نه پولی که شما واریز کرده‌اید."
+msgstr "This tracking number belongs to money that reached the shop's account, not to money you sent."
+
 msgid "تکلیف این پول مشخص شد."
 msgstr "This money is settled."
 
