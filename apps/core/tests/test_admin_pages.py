@@ -53,7 +53,7 @@ def test_every_admin_list_and_add_page_renders_for_a_superuser(client, model):
         ),
         (
             User,
-            {"phone": ["09121110002"]},
+            {"phone": ["09121110002"], "own_password": ["pw"]},
             lambda: User.objects.create_user(phone="09121110002"),
         ),
     ],
@@ -63,7 +63,7 @@ def test_what_someone_else_saved_at_the_same_moment_is_said_to_exist(
     client, monkeypatch, settings, tmp_path, model, typed, theirs
 ):
     """The other save lands after this form was checked and before it is stored."""
-    client.force_login(User.objects.create_superuser("moment@example.test"))
+    client.force_login(User.objects.create_superuser("moment@example.test", "pw"))
     name = f"{model._meta.app_label}_{model._meta.model_name}"
     if model is User:
         row = User.objects.create_user(phone="09121110001")
