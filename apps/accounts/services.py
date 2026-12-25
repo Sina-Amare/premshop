@@ -246,6 +246,22 @@ def deliver_panel_sign_in_alert(
             f"{ip_line}\n"
             "این یعنی رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید."
         )
+    elif outcome == PanelSignInEvent.Outcome.NO_KEY:
+        tg_body = (
+            "<b>هشدار ورود ناموفق به پنل</b>\n"
+            f"کسی در {when_date}، ساعت {when_clock} با رمز عبور درست حساب {shown_account} "
+            "تلاش کرد وارد پنل شود. برای این حساب هنوز کلید احراز هویت تنظیم نشده است، پس ورود انجام نشد."
+            f"{ip_line}\n"
+            "اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید."
+        )
+    elif outcome == "key_unreadable":
+        tg_body = (
+            "<b>هشدار ورود ناموفق به پنل</b>\n"
+            f"کسی در {when_date}، ساعت {when_clock} با رمز عبور درست حساب {shown_account} "
+            "تلاش کرد وارد پنل شود، اما نتوانستیم کلید احراز هویت این حساب را بخوانیم و ورود انجام نشد."
+            f"{ip_line}\n"
+            "اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. رمز عبور را عوض کنید و کلید احراز هویت را از روی سرور دوباره بسازید."
+        )
     else:
         title = "ورود به پنل مدیریت با کد پشتیبان" if used_backup_code else "ورود به پنل مدیریت"
         backup_line = "\nاین ورود با یکی از کدهای پشتیبان انجام شد." if used_backup_code else ""
@@ -279,19 +295,63 @@ def deliver_panel_sign_in_alert(
             logger.error("panel sign-in email alert failed: %s", type(error).__name__)
 
 
+def _ip_limit_logged_key(raw_ip: str, user_id: int) -> str:
+    return f"panel:rl-logged:ip:{raw_ip.lower()}:{user_id}"
+
+
+def _panel_attempt_refusal(request: HttpRequest, phone: str) -> tuple[str, str, bool] | None:
+    """Spend one panel attempt across phone and IP budgets.
+
+    Returns `(message, scope, first_in_window)` when refused, or None when allowed.
+    """
+    raw_ip = ratelimit.client_ip(request)
+    if not ratelimit.remaining(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone):
+        phone_count = ratelimit.count(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone)
+        return (
+            TOO_MANY_ATTEMPTS,
+            "phone",
+            phone_count == ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times + 1,
+        )
+    if not ratelimit.remaining(ratelimit.LOGIN_ATTEMPTS_PER_IP, raw_ip):
+        ratelimit.count(ratelimit.LOGIN_ATTEMPTS_PER_IP, raw_ip)
+        return TOO_MANY_FROM_NETWORK, "ip", True
+    phone_count = ratelimit.count(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone)
+    if phone_count > ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times:
+        return (
+            TOO_MANY_ATTEMPTS,
+            "phone",
+            phone_count == ratelimit.LOGIN_ATTEMPTS_PER_PHONE.times + 1,
+        )
+    ip_count = ratelimit.count(ratelimit.LOGIN_ATTEMPTS_PER_IP, raw_ip)
+    if ip_count > ratelimit.LOGIN_ATTEMPTS_PER_IP.times:
+        return TOO_MANY_FROM_NETWORK, "ip", True
+    return None
+
+
 def authenticate_panel(
     request: HttpRequest, phone: str, password: str, otp_code: str
 ) -> User | None:
     """Verify staff password and single-use TOTP or backup code in one locked flow.
 
-    Rate limits are cleared only after both factors pass. Non-staff inputs never write an audit row.
+    Rate limits are cleared only after both factors pass. Non-staff inputs never write an audit row,
+    and each closed rate-limit window writes at most one `too_many_tries` row.
     """
-    ip = _valid_ip(ratelimit.client_ip(request))
-    if refusal := password_attempt_refusal(request, phone):
-        staff = User.objects.filter(phone=phone, is_staff=True).first()
-        if staff is not None:
-            _record_panel_event(staff, ip, PanelSignInEvent.Outcome.TOO_MANY_TRIES)
-        raise RateLimited(refusal)
+    raw_ip = ratelimit.client_ip(request)
+    ip = _valid_ip(raw_ip)
+    if refused := _panel_attempt_refusal(request, phone):
+        message, scope, should_log = refused
+        if should_log:
+            staff = User.objects.filter(phone=phone, is_staff=True).first()
+            if staff is not None and (
+                scope != "ip"
+                or cache.add(
+                    _ip_limit_logged_key(raw_ip, staff.pk),
+                    1,
+                    timeout=ratelimit.LOGIN_ATTEMPTS_PER_IP.seconds,
+                )
+            ):
+                _record_panel_event(staff, ip, PanelSignInEvent.Outcome.TOO_MANY_TRIES)
+        raise RateLimited(message)
 
     daily_limited = False
     signed_in_user: User | None = None
@@ -305,30 +365,66 @@ def authenticate_panel(
 
         if user is None or not user.is_staff:
             return None
+        cache.delete(_ip_limit_logged_key(raw_ip, user.pk))
         if not authenticated:
             _record_panel_event(user, ip, PanelSignInEvent.Outcome.WRONG_PASSWORD)
             return None
 
-        if not ratelimit.hit(ratelimit.PANEL_CODE_ATTEMPTS_PER_USER, str(user.pk)):
-            _record_panel_event(user, ip, PanelSignInEvent.Outcome.TOO_MANY_TRIES)
+        code_count = ratelimit.count(ratelimit.PANEL_CODE_ATTEMPTS_PER_USER, str(user.pk))
+        if code_count > ratelimit.PANEL_CODE_ATTEMPTS_PER_USER.times:
+            if code_count == ratelimit.PANEL_CODE_ATTEMPTS_PER_USER.times + 1:
+                _record_panel_event(user, ip, PanelSignInEvent.Outcome.TOO_MANY_TRIES)
             daily_limited = True
         else:
             try:
                 record = StaffTotp.objects.select_for_update().filter(user=user).first()
             except ImproperlyConfigured:
                 logger.error("panel TOTP secret unreadable for staff user %s", user.pk)
-                _record_panel_event(user, ip, PanelSignInEvent.Outcome.NO_KEY)
+                event = _record_panel_event(user, ip, PanelSignInEvent.Outcome.NO_KEY)
+                transaction.on_commit(
+                    partial(
+                        _queue_panel_alert,
+                        event.pk,
+                        user.get_username(),
+                        ip or "",
+                        "key_unreadable",
+                        False,
+                        event.created_at,
+                    )
+                )
                 return None
 
             if record is None:
-                _record_panel_event(user, ip, PanelSignInEvent.Outcome.NO_KEY)
+                event = _record_panel_event(user, ip, PanelSignInEvent.Outcome.NO_KEY)
+                transaction.on_commit(
+                    partial(
+                        _queue_panel_alert,
+                        event.pk,
+                        user.get_username(),
+                        ip or "",
+                        PanelSignInEvent.Outcome.NO_KEY,
+                        False,
+                        event.created_at,
+                    )
+                )
                 return None
 
             try:
                 matched, used_backup = totp.consume_code(record, otp_code)
             except ValueError:
                 logger.error("panel TOTP secret malformed for staff user %s", user.pk)
-                _record_panel_event(user, ip, PanelSignInEvent.Outcome.NO_KEY)
+                event = _record_panel_event(user, ip, PanelSignInEvent.Outcome.NO_KEY)
+                transaction.on_commit(
+                    partial(
+                        _queue_panel_alert,
+                        event.pk,
+                        user.get_username(),
+                        ip or "",
+                        "key_unreadable",
+                        False,
+                        event.created_at,
+                    )
+                )
                 return None
 
             if not matched:

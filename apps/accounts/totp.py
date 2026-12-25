@@ -148,19 +148,28 @@ def verify_backup_code(backup_codes: dict[str, str | None], normalized: str) -> 
 
 
 def provision_for_user(user: User) -> tuple[str, list[str]]:
-    """Create or replace a staff user's TOTP secret and ten backup codes."""
+    """Create or replace a staff user's TOTP secret and ten backup codes without reading the old secret."""
+    from django.utils import timezone
+
     from apps.accounts.models import StaffTotp
 
     secret = generate_secret()
     formatted, hashed = generate_backup_codes()
-    StaffTotp.objects.update_or_create(
-        user=user,
-        defaults={
-            "secret": secret,
-            "last_used_step": None,
-            "backup_codes": hashed,
-        },
+    # UPDATE replaces the stored ciphertext without selecting or decrypting the old row, so a
+    # damaged value or retired encryption key can always be recovered.
+    updated = StaffTotp.objects.filter(user=user).update(
+        secret=secret,
+        last_used_step=None,
+        backup_codes=hashed,
+        updated_at=timezone.now(),
     )
+    if not updated:
+        StaffTotp.objects.create(
+            user=user,
+            secret=secret,
+            last_used_step=None,
+            backup_codes=hashed,
+        )
     return secret, formatted
 
 

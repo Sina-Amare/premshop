@@ -1,13 +1,21 @@
 {% extends "email/base.html" %}{% load fa %}
-{% block title %}{% if outcome == "wrong_code" %}هشدار ورود ناموفق به پنل{% elif used_backup_code %}ورود به پنل مدیریت با کد پشتیبان{% else %}ورود به پنل مدیریت{% endif %}{% endblock %}
-{% block preheader %}{% if outcome == "wrong_code" %}رمز عبور حساب {{ account_label|fa_digits }} درست بود اما کد احراز هویت اشتباه وارد شد.{% else %}حساب {{ account_label|fa_digits }} وارد پنل مدیریت شد.{% endif %}{% endblock %}
+{% block title %}{% if outcome == "wrong_code" or outcome == "no_key" or outcome == "key_unreadable" %}هشدار ورود ناموفق به پنل{% elif used_backup_code %}ورود به پنل مدیریت با کد پشتیبان{% else %}ورود به پنل مدیریت{% endif %}{% endblock %}
+{% block preheader %}{% if outcome == "wrong_code" %}رمز عبور حساب {{ account_label|fa_digits }} درست بود اما کد احراز هویت اشتباه وارد شد.{% elif outcome == "no_key" %}تلاش ورود با رمز عبور درست برای حساب {{ account_label|fa_digits }} بدون کلید احراز هویت.{% elif outcome == "key_unreadable" %}تلاش ورود با رمز عبور درست برای حساب {{ account_label|fa_digits }} با کلید ناخوانا.{% else %}حساب {{ account_label|fa_digits }} وارد پنل مدیریت شد.{% endif %}{% endblock %}
 {% block content %}
 <div style="overflow-wrap:anywhere;word-break:break-word;">
-<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">{% if outcome == "wrong_code" %}هشدار ورود ناموفق به پنل{% elif used_backup_code %}ورود به پنل مدیریت با کد پشتیبان{% else %}ورود به پنل مدیریت{% endif %}</h1>
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">{% if outcome == "wrong_code" or outcome == "no_key" or outcome == "key_unreadable" %}هشدار ورود ناموفق به پنل{% elif used_backup_code %}ورود به پنل مدیریت با کد پشتیبان{% else %}ورود به پنل مدیریت{% endif %}</h1>
 {% if outcome == "wrong_code" %}
 <p>کسی در {{ happened_at|jalali }}، ساعت {{ happened_at|date:"H:i"|fa_digits }} با رمز عبور درست حساب <bdi dir="ltr">{{ account_label|fa_digits }}</bdi> تلاش کرد وارد پنل شود، اما کد احراز هویت را اشتباه زد.</p>
 {% if ip %}<p>نشانی شبکه: <bdi dir="ltr">{{ ip }}</bdi></p>{% endif %}
 <p>این یعنی رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید.</p>
+{% elif outcome == "no_key" %}
+<p>کسی در {{ happened_at|jalali }}، ساعت {{ happened_at|date:"H:i"|fa_digits }} با رمز عبور درست حساب <bdi dir="ltr">{{ account_label|fa_digits }}</bdi> تلاش کرد وارد پنل شود. برای این حساب هنوز کلید احراز هویت تنظیم نشده است، پس ورود انجام نشد.</p>
+{% if ip %}<p>نشانی شبکه: <bdi dir="ltr">{{ ip }}</bdi></p>{% endif %}
+<p>اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید.</p>
+{% elif outcome == "key_unreadable" %}
+<p>کسی در {{ happened_at|jalali }}، ساعت {{ happened_at|date:"H:i"|fa_digits }} با رمز عبور درست حساب <bdi dir="ltr">{{ account_label|fa_digits }}</bdi> تلاش کرد وارد پنل شود، اما نتوانستیم کلید احراز هویت این حساب را بخوانیم و ورود انجام نشد.</p>
+{% if ip %}<p>نشانی شبکه: <bdi dir="ltr">{{ ip }}</bdi></p>{% endif %}
+<p>اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. رمز عبور را عوض کنید و کلید احراز هویت را از روی سرور دوباره بسازید.</p>
 {% else %}
 <p>حساب <bdi dir="ltr">{{ account_label|fa_digits }}</bdi> در {{ happened_at|jalali }}، ساعت {{ happened_at|date:"H:i"|fa_digits }} وارد پنل مدیریت شد.</p>
 {% if used_backup_code %}<p>این ورود با یکی از کدهای پشتیبان انجام شد.</p>{% endif %}

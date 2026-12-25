@@ -726,3 +726,130 @@ def test_verify_decrypt_and_reencrypt_fields_cover_staff_totp(staff_with_totp, s
     call_command("verify_decrypt", stdout=out2)
     assert "accounts.StaffTotp.secret: 1 decrypted, 0 failed" in out2.getvalue()
     assert StaffTotp.objects.get(user=user).secret == secret
+
+
+@pytest.mark.parametrize("kind", ["corrupt_ciphertext", "lost_encryption_key"])
+def test_setup_panel_totp_recovers_unreadable_key_and_allows_signin(
+    client, staff_with_totp, settings, kind
+):
+    from cryptography.fernet import Fernet
+
+    user, _, _ = staff_with_totp
+    if kind == "corrupt_ciphertext":
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE accounts_stafftotp SET secret = %s WHERE user_id = %s",
+                ["deadbeef$corrupt-ciphertext", user.pk],
+            )
+    else:
+        settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
+        settings.FIELD_ENCRYPTION_KEY_FALLBACKS = []
+
+    # Sign-in refuses while unreadable.
+    assert (
+        client.post(
+            reverse("admin:login"),
+            {"username": user.phone, "password": PASSWORD, "otp_code": "123456"},
+        ).status_code
+        == 200
+    )
+
+    # Recovery command replaces the unreadable row without trying to decrypt it.
+    out = StringIO()
+    call_command("setup_panel_totp", user.phone, stdout=out)
+    assert "Replaced panel authenticator key" in out.getvalue()
+
+    new_secret = StaffTotp.objects.get(user=user).secret
+    resp = client.post(
+        reverse("admin:login"),
+        {"username": user.phone, "password": PASSWORD, "otp_code": totp.code_at(new_secret)},
+    )
+    assert resp.status_code == 302
+    assert client.get(reverse("admin:index")).status_code == 200
+
+
+def test_rate_limited_requests_write_only_one_too_many_tries_row_per_window(
+    client, staff_with_totp
+):
+    user, _, _ = staff_with_totp
+    with time_machine.travel(START, tick=False) as clock:
+        # 50 posts on the same staff phone -> 10 wrong_password rows + 1 too_many_tries row.
+        for _ in range(50):
+            client.post(
+                reverse("admin:login"),
+                {"username": user.phone, "password": "wrong", "otp_code": "000000"},
+                REMOTE_ADDR="198.51.100.70",
+            )
+        assert (
+            PanelSignInEvent.objects.filter(
+                user=user, outcome=PanelSignInEvent.Outcome.TOO_MANY_TRIES
+            ).count()
+            == 1
+        )
+
+        # Next 15-minute window: phone budget opens again, IP budget (30/hr) is spent after 30.
+        clock.shift(16 * 60)
+        for n in range(ratelimit.LOGIN_ATTEMPTS_PER_IP.times):
+            client.post(
+                reverse("admin:login"),
+                {"username": f"0912999{n:04d}", "password": "wrong", "otp_code": "000000"},
+                REMOTE_ADDR="198.51.100.71",
+            )
+        for _ in range(40):
+            client.post(
+                reverse("admin:login"),
+                {"username": user.phone, "password": "wrong", "otp_code": "000000"},
+                REMOTE_ADDR="198.51.100.71",
+            )
+        assert (
+            PanelSignInEvent.objects.filter(
+                user=user, outcome=PanelSignInEvent.Outcome.TOO_MANY_TRIES
+            ).count()
+            == 2
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("kind", ["no_key", "corrupt_ciphertext"])
+def test_right_password_on_no_key_or_unreadable_key_queues_accurate_alert(
+    settings, monkeypatch, kind
+):
+    from huey.contrib.djhuey import HUEY
+
+    user = User.objects.create_superuser("nokeyalert@example.test", PASSWORD, phone="09123450023")
+    if kind == "corrupt_ciphertext":
+        provision_staff(user)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE accounts_stafftotp SET secret = %s WHERE user_id = %s",
+                ["deadbeef$corrupt-ciphertext", user.pk],
+            )
+    settings.TELEGRAM_BOT_TOKEN = "123456:TESTTOKEN_abcdefghijklmnopqrstuvwxyz0123"  # noqa: S105
+    settings.OPERATOR_TELEGRAM_CHAT_ID = 987654321
+    settings.OPERATOR_ALERT_EMAIL = "ops@example.test"
+    settings.EMAIL_QUOTA_RESET_DATE = datetime.now(UTC).date().replace(day=1).isoformat()
+
+    tg_sent: list[tuple[int, str]] = []
+    monkeypatch.setattr(
+        telegram, "send_message", lambda chat_id, text, **kw: tg_sent.append((chat_id, text))
+    )
+
+    c = Client()
+    resp = c.post(
+        reverse("admin:login"),
+        {"username": user.phone, "password": PASSWORD, "otp_code": "123456"},
+        REMOTE_ADDR="198.51.100.60",
+    )
+    assert resp.status_code == 200
+    assert len(HUEY.pending()) == 1
+    HUEY.execute(HUEY.dequeue())
+
+    assert len(tg_sent) == 1 and "198.51.100.60" in tg_sent[0][1]
+    assert len(mail.outbox) == 1 and mail.outbox[0].to == ["ops@example.test"]
+    for text in (tg_sent[0][1], mail.outbox[0].body):
+        assert "کد احراز هویت را اشتباه زد" not in text
+        assert PASSWORD not in text and "123456" not in text
+        if kind == "no_key":
+            assert "کلید احراز هویت تنظیم نشده است" in text
+        else:
+            assert "نتوانستیم کلید احراز هویت این حساب را بخوانیم" in text

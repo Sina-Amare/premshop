@@ -40,15 +40,15 @@ class Command(BaseCommand):
         except ImproperlyConfigured as error:
             raise CommandError(str(error)) from None
 
-        user = User.objects.filter(phone=phone).first()
-        if user is None:
-            raise CommandError(f"No user found with phone {phone}.")
-        if not user.is_staff:
-            raise CommandError("That account does not have panel access (is_staff is false).")
-        if not user.is_active:
-            raise CommandError("That account is inactive.")
-
         with transaction.atomic():
+            # Lock the user row first, matching authenticate_panel's lock order (User -> StaffTotp).
+            user = User.objects.select_for_update(no_key=True).filter(phone=phone).first()
+            if user is None:
+                raise CommandError(f"No user found with phone {phone}.")
+            if not user.is_staff:
+                raise CommandError("That account does not have panel access (is_staff is false).")
+            if not user.is_active:
+                raise CommandError("That account is inactive.")
             had_key = StaffTotp.objects.filter(user=user).exists()
             secret, backup_codes = totp.provision_for_user(user)
             user.end_sessions()
