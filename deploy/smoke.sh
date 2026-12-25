@@ -142,7 +142,10 @@ for _ in range(40):
     left.close()
 last = ask()
 last.settimeout(3)
-assert last.recv(12) == b"HTTP/1.1 429"
+answer = b""
+while b"</html>" not in answer:
+    answer += last.recv(65536)
+assert answer.startswith(b"HTTP/1.1 429") and b'lang="fa"' in answer
 EOF
 stack unpause web
 
