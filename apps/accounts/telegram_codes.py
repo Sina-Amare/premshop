@@ -69,7 +69,7 @@ def deliver_code(
         ):
             return
         chat_id = user.telegram_id
-    code = otp._new_code()
+    code, arrived = otp._new_code(), None
     try:
         message = telegram.send_message(
             chat_id,
@@ -81,8 +81,13 @@ def deliver_code(
             rich=True,
         )
     except telegram.TelegramError as error:
-        logger.error("Telegram code not sent: HTTP %s", error.status or "network")
-        return
+        outcome = "uncertain" if error.uncertain else "not sent"
+        logger.error("Telegram code %s: HTTP %s", outcome, error.status or "network")
+        if not error.uncertain:
+            return
+    else:
+        arrived = (chat_id, int(message["message_id"]))
+    # As with an SMS, a send with no clear answer is stored: its message may have arrived.
     with transaction.atomic():
         user = User.objects.select_for_update(no_key=True).filter(phone=phone).first()
         if _current(user, subject, request_id, expires_at, generation):
@@ -91,7 +96,7 @@ def deliver_code(
                 code,
                 expires_at=expires_at,
                 telegram_link=generation,
-                telegram_message=(chat_id, int(message["message_id"])),
+                telegram_message=arrived,
             )
 
 

@@ -517,6 +517,24 @@ def test_a_transport_failure_is_private_and_does_not_activate_a_code(
     assert PHONE not in caplog.text and not sms.outbox
 
 
+def test_a_code_whose_answer_was_lost_still_signs_in(
+    client, linked, queued, sent, monkeypatch, django_capture_on_commit_callbacks
+):
+    """The message arrived and only Telegram's answer did not, as over a slow relay."""
+    send = api.send_message
+
+    def cut(*args, **kwargs):
+        send(*args, **kwargs)
+        raise api.TelegramError(None, uncertain=True)
+
+    monkeypatch.setattr(api, "send_message", cut)
+    ask(client)
+    deliver(queued[0])
+    with django_capture_on_commit_callbacks(execute=True):
+        response = client.post(reverse("login-code-verify"), {"code": code_from(sent)}, **JSON)
+    assert response.json()["ok"] and client.session["_auth_user_id"] == str(linked.pk)
+
+
 def test_deletion_queue_failure_cannot_undo_login(
     client, linked, queued, sent, monkeypatch, django_capture_on_commit_callbacks
 ):
