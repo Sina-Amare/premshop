@@ -78,7 +78,7 @@ class PanelLoginForm(AuthenticationForm):
             try:
                 self.user_cache = services.authenticate_password(self.request, username, password)
             except services.RateLimited as error:
-                raise ValidationError(error.message, code="rate_limited") from None
+                raise ValidationError(_(error.message), code="rate_limited") from None
             if self.user_cache is None:
                 raise self.get_invalid_login_error()
             # The password backend, never the code's: the panel lets this session in.
@@ -176,7 +176,10 @@ class UserForm(KeepsNewerValues):
         # Not the network's tries as well: they stop guesses spread over many numbers, and this
         # number is always the operator's own.
         elif not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, str(operator.phone)):
-            self.add_error("own_password", services.TOO_MANY_ATTEMPTS)
+            self.add_error(
+                "own_password",
+                _("رمز عبور را ۱۰ بار اشتباه زدید. ۱۵ دقیقه صبر کنید و دوباره امتحان کنید."),
+            )
         elif not operator.check_password(password):
             self.add_error("own_password", _("رمز عبور درست نیست."))
         else:

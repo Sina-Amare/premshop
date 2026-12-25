@@ -9339,7 +9339,7 @@ msgid "جز %(count)s که مشتری‌ها سفارش داده‌اند"
 msgstr "Not counting %(count)s that customers have ordered"
 
 msgid "این نرخ بیشتر از ۳۰٪ با نرخ قبلی (%(old)s) فرق دارد و هنوز ذخیره نشده است. اگر درست است، دوباره «ذخیره‌ی نرخ» را بزنید."
-msgstr "This rate is not saved yet, because it is more than 30% away from the last one (%(old)s). If it is right, press “Save the rate” again."
+msgstr "This rate is not saved yet, because it is more than 30%% away from the last one (%(old)s). If it is right, press “Save the rate” again."
 
 msgid "قیمت پیشنهادها و قیمت تأمین پلن‌های متصل با این نرخ به تومان حساب می‌شود. برای پاک کردن نرخ، خالی ذخیره کنید."
 msgstr "The toman price of every offer and the cost of every plan with a supplier are worked out from this rate. Saving it empty clears it."
@@ -9460,6 +9460,15 @@ msgstr "Your own password"
 
 msgid "برای ذخیره‌ی تغییرها، رمزی را بنویسید که با آن وارد پنل می‌شوید."
 msgstr "To save the changes, type the password you sign in to the panel with."
+
+msgid "با این شماره در ۱۵ دقیقه فقط ۱۰ بار می‌توانید برای ورود تلاش کنید. تا ۱۵ دقیقه صبر کنید و دوباره امتحان کنید."
+msgstr "This number can try to sign in only 10 times in 15 minutes. Wait 15 minutes, then try again."
+
+msgid "از این شبکه بارها برای ورود تلاش شده است. یک ساعت دیگر دوباره امتحان کنید."
+msgstr "There were too many sign-in tries from this network. Try again in an hour."
+
+msgid "رمز عبور را ۱۰ بار اشتباه زدید. ۱۵ دقیقه صبر کنید و دوباره امتحان کنید."
+msgstr "That was 10 wrong passwords. Wait 15 minutes, then try again."
 
 msgid "رمز عبور خودتان را وارد کنید."
 msgstr "Enter your own password."

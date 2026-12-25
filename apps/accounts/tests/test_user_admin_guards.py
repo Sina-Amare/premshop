@@ -12,7 +12,6 @@ from django.contrib.contenttypes.models import ContentType
 from django.test import Client
 from django.urls import reverse
 
-from apps.accounts import services
 from apps.accounts.models import User
 from apps.catalog.models import Product
 from apps.core import ratelimit
@@ -86,7 +85,7 @@ def test_guesses_of_the_own_password_are_limited_and_a_right_one_leaves_no_trace
     refused = client.post(change_url(customer), {**back, **OWN})
 
     assert refused.context["adminform"].form.errors == {
-        "own_password": [services.TOO_MANY_ATTEMPTS]
+        "own_password": ["رمز عبور را ۱۰ بار اشتباه زدید. ۱۵ دقیقه صبر کنید و دوباره امتحان کنید."]
     }
 
 
