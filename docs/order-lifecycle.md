@@ -5,7 +5,7 @@ How each `OrderItem` moves from placement to delivery, claim resolution or refun
 ## Rules and concurrency
 
 - **Services own every transition.** Only functions in `apps/orders/services.py` and `apps/payments/services.py` write `OrderItem.status`.
-- **One lock order everywhere:** buyer `User`, `Cart`, existing `Order` rows, `Payment`, `Product`, `Plan`, `DiscountCode`, then `OrderItem` (and `Refund`), each group ordered by primary key; paths that start or pause delivery clocks also take one shared advisory lock after payment rows and before items. Every service re-reads state and actor permissions under the lock.
+- **One lock order everywhere:** buyer `User`, `Cart`, existing `Order` rows, `Payment`, `Product`, `Plan`, `DiscountCode`, then `OrderItem` (and `Refund`), each group ordered by primary key; paths that start or pause delivery clocks also take one shared advisory lock after payment rows and before items. Services re-read state and actor permissions under the lock.
 - **Immutable history in the same transaction.** Every transition writes an `OrderItemEvent` row (`orders_event_immutable` trigger forbids `UPDATE`/`DELETE`). Same-status annotations record moved deadlines, holiday pauses/resumes and retention wipes.
 - **Idempotent replays.** Repeated checkouts, cancellations, manual payments, deliveries, input submissions and claims either return the first committed result or refuse stale `expected_event_id` pages without double-writing.
 
@@ -32,7 +32,7 @@ stateDiagram-v2
     AWAITING_INPUT --> QUEUED: A7 information received
     QUEUED --> DELIVERED: A5 delivered
     QUEUED --> CANCELLED: A6 supply failure
-    AWAITING_INPUT --> CANCELLED: A8 supply failure or 21-day timeout
+    AWAITING_INPUT --> CANCELLED: A8 supply failure or input timeout
     DELIVERED --> REPLACEMENT_REQUESTED: A9 warranty claim
     REPLACEMENT_REQUESTED --> DELIVERED: A10a replaced or A10b rejected
     REPLACEMENT_REQUESTED --> CANCELLED: A11 warranty refund
@@ -50,7 +50,7 @@ stateDiagram-v2
 | A5 | `QUEUED` → `DELIVERED` | Encrypted credential set stored | operator |
 | A6 | `QUEUED` → `CANCELLED` | Supply failure | operator |
 | A7 | `AWAITING_INPUT` → `QUEUED` | Customer submits form input, or operator confirms receipt/resume | customer, operator |
-| A8 | `AWAITING_INPUT` → `CANCELLED` | Supply failure, or details missing at 21:00 Tehran on day 21 | operator, system |
+| A8 | `AWAITING_INPUT` → `CANCELLED` | Supply failure, or details missing on the timeout day | operator, system |
 | A9 | `DELIVERED` → `REPLACEMENT_REQUESTED` | Warranty claim, opened by the buyer or recorded by the operator | customer, operator |
 | A10a / A10b | `REPLACEMENT_REQUESTED` → `DELIVERED` | New delivery generation stored (`A10a`) or claim rejected with note (`A10b`) | operator |
 | A11 | `REPLACEMENT_REQUESTED` → `CANCELLED` | Unreplaceable covered claim | operator |
@@ -93,8 +93,8 @@ Reasons: `unpaid` (payment unverified), `paid` (never returns to pre-payment), `
 **Input-timeout ladder ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)):** Anchored to the episode's `input_requested_at` and never paused by holidays (`OrderItem.input_notice` tracks sent steps; `climb_input_ladder` acts 10:00–22:00 Tehran):
 - **+48 hours:** `input_reminder` naming the 20th Tehran day as the last day to send.
 - **>7 days:** flagged on the panel dashboard and shown in overdue tone in the queue.
-- **Day 14 Tehran:** `input_final_warning`.
-- **Day 21 Tehran from 21:00:** cancelled (`A8`) for `input_timeout`, with a system-attributed `Refund` (`created_by = NULL`), returning the unit to stock.
+- **Day 14 Tehran:** `input_final_warning`, storing `input_cancel_on`: day 21, or 7 days after a late warning.
+- **That day from 21:00:** cancelled (`A8`) for `input_timeout`, with a system-attributed `Refund` (`created_by = NULL`), returning the unit to stock.
 
 **Holiday (`orders.holiday`):** An open `Holiday` row (`holiday_one_open`) stops all running `QUEUED` clocks (`sla_paused_at`), starts newly paid/resumed clocks stopped, closes new checkouts while keeping carts intact, blocks `delay_supply`, and still permits delivery. Ending the holiday shifts stopped deadlines forward once via `resumed_deadline`.
 

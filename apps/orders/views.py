@@ -173,9 +173,7 @@ def _render_detail(
             "item": item,
             "unit": units.get(item.pk, ""),
             "can_submit": can_submit_customer_input(item),
-            "last_day": (
-                input_last_day(item.input_requested_at) if item.input_requested_at else None
-            ),
+            "last_day": input_last_day(item) if item.input_requested_at else None,
         }
         for item in items
         if item.status == OrderItem.Status.AWAITING_INPUT

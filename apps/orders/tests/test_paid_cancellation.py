@@ -181,6 +181,8 @@ def item_in(state, buyer, plan, operator):
 def test_each_reason_cancels_only_from_its_own_statuses(buyer, plan, operator, state, reason):
     item = item_in(state, buyer, plan, operator)
     status, refunds = item.status, Refund.objects.count()
+    if state == "waiting":
+        warn(item)
     with time_machine.travel(item.created_at + timedelta(days=22)):
         if (state, reason) in ALLOWED:
             cancel(item, operator, reason)
@@ -223,11 +225,20 @@ def test_a_cancellation_needs_a_note(buyer, plan, operator):
 # Missing details: 21 Tehran calendar days, and the unit goes back to stock
 
 
+def warn(item):
+    """The final warning on its own day, a week before the 21st."""
+    with time_machine.travel(item.input_requested_at + timedelta(days=14), tick=False):
+        services.advance_input_ladder(
+            item_id=item.pk, requested_at=item.input_requested_at, now=timezone.now()
+        )
+
+
 def test_missing_details_cancel_from_the_21st_tehran_day_after_the_request(buyer, plan, operator):
     with tehran(2026, 11, 3):
         _, item = queued(buyer, plan, operator, telegram=True)
+    warn(item)
     with time_machine.travel(datetime(2026, 11, 23, 23, 59, tzinfo=TEHRAN), tick=False):
-        with pytest.raises(ValidationError, match="۲۱ روز"):
+        with pytest.raises(ValidationError, match="تا پایان ۲ آذر ۱۴۰۵"):
             cancel(item, operator, "input_timeout")
     with time_machine.travel(datetime(2026, 11, 24, 0, 1, tzinfo=TEHRAN), tick=False):
         cancel(item, operator, "input_timeout")
@@ -243,6 +254,7 @@ def test_only_a_missing_details_cancellation_returns_the_unit_to_stock(
     _, item = queued(buyer, plan, operator, telegram=True)
     plan.refresh_from_db()
     assert plan.stock_quantity == 4
+    warn(item)
     with time_machine.travel(item.created_at + timedelta(days=22)):
         cancel(item, operator, reason)
     plan.refresh_from_db()

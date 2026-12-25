@@ -30,7 +30,12 @@ from apps.catalog.models import Plan, Product, ProductSection
 from apps.catalog.pricing import effective_price
 from apps.cms.models import Page
 from apps.core import events, support
-from apps.core.formatting import format_jalali, to_latin_digits, to_persian_digits
+from apps.core.formatting import (
+    format_jalali,
+    panel_jalali,
+    to_latin_digits,
+    to_persian_digits,
+)
 from apps.orders import holiday
 from apps.orders import status as order_status
 from apps.orders.clock import TEHRAN, delivery_deadline, in_support_window, resumed_deadline
@@ -511,11 +516,26 @@ PAID_CANCELLATIONS: dict[str, tuple[str, ...]] = {
     OrderItem.CancelReason.WARRANTY_REFUND: (OrderItem.Status.REPLACEMENT_REQUESTED,),
 }
 INPUT_TIMEOUT_DAYS = 21
+INPUT_FINAL_DAYS = 7  # between the final warning and the cancellation
 
 
-def input_timeout_day(requested_at: datetime) -> date:
-    """The Tehran day from which a waiting episode ends in cancellation (ADR-0009)."""
-    return timezone.localdate(requested_at) + timedelta(days=INPUT_TIMEOUT_DAYS)
+def input_timeout_day(item: OrderItem, today: date | None = None) -> date:
+    """The Tehran day from which this waiting episode ends in cancellation (ADR-0009).
+
+    The 21st day after the request, or later when the final warning goes out late: it
+    always leaves its full days. Until it goes, that is counted as if it went today.
+    """
+    if item.input_cancel_on is not None:
+        return item.input_cancel_on
+    day = timezone.localdate(item.input_requested_at) + timedelta(days=INPUT_TIMEOUT_DAYS)
+    if item.input_notice >= OrderItem.InputNotice.FINAL:
+        return day  # warned by a release that did not store the day
+    return max(day, (today or timezone.localdate()) + timedelta(days=INPUT_FINAL_DAYS))
+
+
+def input_last_day(item: OrderItem, today: date | None = None) -> datetime:
+    # The notices name the last whole day to send; cancellation starts the day after.
+    return datetime.combine(input_timeout_day(item, today), time.min, TEHRAN) - timedelta(minutes=1)
 
 
 def _refund_claim(item: OrderItem) -> tuple[OrderItemEvent, bool]:
@@ -566,10 +586,14 @@ def refund_amount(item: OrderItem, reason: str, today: date | None = None) -> De
     if item.paid_at is None or item.status not in PAID_CANCELLATIONS.get(reason, ()):
         raise ValidationError(gettext_lazy("این محصول را نمی‌توانید با این دلیل لغو کنید."))
     today = today or timezone.localdate()
-    if reason == OrderItem.CancelReason.INPUT_TIMEOUT and (
-        item.input_requested_at is None or today < input_timeout_day(item.input_requested_at)
-    ):
-        raise ValidationError(gettext_lazy("هنوز ۲۱ روز از درخواست اطلاعات نگذشته است."))
+    if reason == OrderItem.CancelReason.INPUT_TIMEOUT and today < input_timeout_day(item, today):
+        raise ValidationError(
+            gettext_lazy(
+                "مشتری تا پایان %(day)s برای فرستادن اطلاعات فرصت دارد. بعد از آن می‌توانید"
+                " خرید را با این دلیل لغو کنید."
+            ),
+            params={"day": panel_jalali(input_last_day(item, today))},
+        )
     if reason != OrderItem.CancelReason.WARRANTY_REFUND:
         return item.paid_amount
     claim, never_worked = _refund_claim(item)
@@ -1751,11 +1775,7 @@ def _input_event(
         claim_reason=claim_reason,
     )
     if notification:
-        due_at = (
-            input_last_day(item.input_requested_at)
-            if notification == "input_requested" and item.input_requested_at is not None
-            else item.due_at
-        )
+        due_at = input_last_day(item) if notification == "input_requested" else item.due_at
         events.emit(notification, event.pk, item.order_id, item_id=item.pk, due_at=due_at)
     return event
 
@@ -1780,8 +1800,17 @@ def request_input(*, order_id: int, item_id: int, actor: User, expected_event_id
     if item.due_at is not None:
         item.sla_paused_at = item.sla_paused_at or item.input_requested_at
     item.status = OrderItem.Status.AWAITING_INPUT
-    item.input_notice = OrderItem.InputNotice.NONE  # a new episode starts its ladder again
-    item.save(update_fields=["status", "input_requested_at", "sla_paused_at", "input_notice"])
+    # A new episode starts its ladder again.
+    item.input_notice, item.input_cancel_on = OrderItem.InputNotice.NONE, None
+    item.save(
+        update_fields=[
+            "status",
+            "input_requested_at",
+            "sla_paused_at",
+            "input_notice",
+            "input_cancel_on",
+        ]
+    )
     _input_event(item, account, OrderItem.Status.QUEUED, notification="input_requested")
     return item
 
@@ -1902,10 +1931,10 @@ def resume_input(*, order_id: int, item_id: int, actor: User, expected_event_id:
 
 # ADR-0009's input-timeout ladder, counted from the waiting episode's request and paused by
 # nothing: a reminder after 48 hours, the operator's flag after seven days, a final
-# warning from the 14th and the system's cancellation from the 21st.
+# warning from the 14th and the system's cancellation seven days after that warning.
 INPUT_REMINDER_AFTER = timedelta(hours=48)
 INPUT_ESCALATION_DAYS = 7
-INPUT_WARNING_DAYS = 14
+INPUT_WARNING_DAYS = INPUT_TIMEOUT_DAYS - INPUT_FINAL_DAYS
 INPUT_TIMEOUT_HOUR = support.CLOSES - 1
 INPUT_TIMEOUT_NOTE = "اطلاعات فعال‌سازی تا ۲۱ روز پس از درخواست نرسید."
 
@@ -1915,16 +1944,9 @@ def input_escalation_cutoff(now: datetime) -> datetime:
     return now - timedelta(days=INPUT_ESCALATION_DAYS)
 
 
-def input_last_day(requested_at: datetime) -> datetime:
-    # The notices name the last whole day to send; cancellation starts the day after.
-    return datetime.combine(input_timeout_day(requested_at), time.min, TEHRAN) - timedelta(
-        minutes=1
-    )
-
-
 @transaction.atomic
 def advance_input_ladder(*, item_id: int, requested_at: datetime, now: datetime) -> str:
-    """Takes a waiting item one step: the notice now due, or the 21-day cancellation.
+    """Takes a waiting item one step: the notice now due, or the cancellation.
 
     The sweep chose the item from an unlocked read. Under the locks, a receipt, a newer
     request or another sweep may already have won, and then nothing happens.
@@ -1939,13 +1961,12 @@ def advance_input_ladder(*, item_id: int, requested_at: datetime, now: datetime)
     if item.status != OrderItem.Status.AWAITING_INPUT or item.input_requested_at != requested_at:
         return ""
     today = timezone.localdate(now)
-    if today >= input_timeout_day(requested_at):
-        # Details sent late on the last day are recorded by hand during the 21st day's
+    timeout_day = input_timeout_day(item, today)
+    # Never before the final warning: unwarned, the day is still ahead, whatever today is.
+    if today >= timeout_day:
+        # Details sent late on the last day are recorded by hand during the next day's
         # support hours, so that day cancels only from its last support hour.
-        if (
-            today == input_timeout_day(requested_at)
-            and timezone.localtime(now).hour < INPUT_TIMEOUT_HOUR
-        ):
+        if today == timeout_day and timezone.localtime(now).hour < INPUT_TIMEOUT_HOUR:
             return ""
         reason = OrderItem.CancelReason.INPUT_TIMEOUT
         _cancel_paid(item, None, plans, reason, INPUT_TIMEOUT_NOTE, today)
@@ -1958,15 +1979,16 @@ def advance_input_ladder(*, item_id: int, requested_at: datetime, now: datetime)
         return ""
     if item.input_notice >= notice:
         return ""
+    last_day = input_last_day(item, today)
     item.input_notice = notice
-    item.save(update_fields=["input_notice"])
+    if notice == OrderItem.InputNotice.FINAL:
+        item.input_cancel_on = timeout_day
+    item.save(update_fields=["input_notice", "input_cancel_on"])
     request = item.events.filter(
         from_status=OrderItem.Status.QUEUED, to_status=OrderItem.Status.AWAITING_INPUT
     ).latest("pk")
     # Keyed by the episode's request, so each notice reaches the customer once an episode.
-    events.emit(
-        template, request.pk, item.order_id, item_id=item.pk, due_at=input_last_day(requested_at)
-    )
+    events.emit(template, request.pk, item.order_id, item_id=item.pk, due_at=last_day)
     return template
 
 

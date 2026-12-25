@@ -1732,8 +1732,8 @@ msgstr "Check this plan's stock."
 msgid "نوع مقصد"
 msgstr "Destination type"
 
-msgid "هنوز ۲۱ روز از درخواست اطلاعات نگذشته است."
-msgstr "21 days have not yet passed since the details were requested."
+msgid "مشتری تا پایان %(day)s برای فرستادن اطلاعات فرصت دارد. بعد از آن می‌توانید خرید را با این دلیل لغو کنید."
+msgstr "The customer has until the end of %(day)s to send the details. After that you can cancel the purchase for this reason."
 
 msgid "واریز شد"
 msgstr "Transferred"
@@ -1976,6 +1976,9 @@ msgstr "Customer's replacement request"
 
 msgid "مهلت ثبت درخواست با این دلیل تمام شده است."
 msgstr "The time to ask for a replacement for this reason has passed."
+
+msgid "روز لغو خودکار"
+msgstr "Automatic cancellation day"
 
 msgid "پایان گارانتی زمان تحویل"
 msgstr "Warranty deadline at first delivery"

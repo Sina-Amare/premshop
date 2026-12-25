@@ -96,6 +96,8 @@ def customer_orders(user: User) -> QuerySet[Order]:
                 "due_at",
                 "sla_paused_at",
                 "input_requested_at",
+                "input_notice",
+                "input_cancel_on",
                 "cancel_reason",
                 "delivered_at",
                 "expires_at",

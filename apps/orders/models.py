@@ -255,6 +255,8 @@ class OrderItem(models.Model):
     input_notice = models.PositiveSmallIntegerField(
         _("یادآوری اطلاعات"), choices=InputNotice.choices, default=0, editable=False
     )
+    # Set with the final warning: the day it promised must not move afterwards.
+    input_cancel_on = models.DateField(_("روز لغو خودکار"), null=True, editable=False)
     cancel_reason = models.CharField(  # noqa: DJ001 - no reason until cancellation
         _("دلیل لغو"), max_length=32, choices=CancelReason.choices, null=True, blank=True
     )
