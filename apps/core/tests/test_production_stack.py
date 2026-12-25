@@ -73,6 +73,12 @@ def test_one_address_can_hold_only_so_many_requests_to_web():
     ]
     assert len(proxied) == shop.count("proxy_pass $web;") > 2
     assert all(re.search(r"limit_conn visitor \d+;", block) for block in proxied)
+    # Few at a time where films come in, but a browser asks for all suppliers' pictures at once.
+    limits = dict(
+        re.findall(r"location (/\$\{ADMIN_PATH\}\S*) \{[^}]*limit_conn visitor (\d+);", shop)
+    )
+    films = "/${ADMIN_PATH}catalog/product/"
+    assert limits == {"/${ADMIN_PATH}": "30", films: "8", f"{films}supplier/": "30"}
     # Or a request that is asked for and left at once is drawn by web and never counted.
     assert "proxy_ignore_client_abort on;" in shop
     assert "error_page 429 /maintenance.html;" in shop
@@ -321,6 +327,7 @@ def test_the_panels_name_passes_only_the_panel():
         "location = /healthz",
         "location /<ADMIN_PATH>",
         "location /<ADMIN_PATH>catalog/product/",
+        "location /<ADMIN_PATH>catalog/product/supplier/",
     }
     assert panel["location /"] == {"return 302 <SITE_URL>$request_uri"}
     # Product pictures and the panel's own styles are files on its own name.

@@ -73,13 +73,13 @@ For an environment file that leaked. When the server itself was entered, build a
    ```bash
    dc up --detach --wait db redis
    dc exec -T db psql --username premshop --dbname premshop < deploy/roles.sql
-   dc up --detach --no-deps web
+   dc up --detach --no-deps web nginx
    dc up --detach --no-deps worker supplier-worker
    dc run --rm --no-deps web python manage.py reencrypt_fields
    dc run --rm --no-deps --env FIELD_ENCRYPTION_KEY_FALLBACKS= web python manage.py verify_decrypt
    ```
 
-   The last one must succeed and print a new fingerprint.
+   The last must succeed and print a new fingerprint.
 4. Empty the fallback in the file, repeat the third and fourth commands, and run `verify_decrypt` once more.
 5. Delete the old keys at the providers. Keep the old field key in escrow until the last backup made under it is gone.
 
