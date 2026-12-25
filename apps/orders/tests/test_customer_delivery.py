@@ -527,7 +527,7 @@ def test_recovery_challenge_authorizes_one_order_address_then_requires_its_email
     with time_machine.travel(timezone.now() + timedelta(seconds=61), tick=False):
         verified(order, buyer)
         assert mailoutbox[-1].to == ["recovered@gmail.com"]
-    assert reveal(order, item, buyer).lines == (LINE,)
+        assert reveal(order, item, buyer).lines == (LINE,)
     assert "delivery_code" in email_log.PROTECTED
 
 

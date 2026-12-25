@@ -230,7 +230,8 @@ def confirm_code(*, order_id: int, actor: User, session_key: str, code: str) -> 
 
 def is_confirmed(*, order: Order, session_key: str) -> bool:
     try:
-        return int(cache.get(f"{_subject(order, session_key)}:proof", 0)) > time.time()
+        ends = int(cache.get(f"{_subject(order, session_key)}:proof", 0))
+        return 0 < ends - time.time() <= TTL
     except ValidationError:
         return False
 

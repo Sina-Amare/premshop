@@ -1,6 +1,7 @@
 """A server that starts with its host's local time is hours ahead until a time server answers.
 What was written in that time must not hold the shop up once the clock is right."""
 
+import time
 from datetime import timedelta
 
 import pytest
@@ -12,9 +13,9 @@ from django.utils import timezone
 from apps.accounts import services as accounts
 from apps.catalog import supplier_feed
 from apps.catalog.tests.test_supplier_worker import _configure_primary
-from apps.orders import holiday
+from apps.orders import holiday, proof
 from apps.orders.models import Holiday
-from apps.orders.services import OrderLine
+from apps.orders.services import OrderLine, place_order
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_paid_cancellation import cancel, paid_order
 from apps.payments.tests.test_refund_execution import execute
@@ -52,6 +53,15 @@ def test_a_supplier_is_asked_again(clock, settings):
     supplier_feed.SupplierSnapshot.objects.update(refresh_token="")
     clock.shift(-AHEAD)
     assert supplier_feed.enqueue_supplier_refresh("primary").pk != job.pk
+
+
+def test_a_code_for_the_delivery_does_not_last_for_hours(clock, buyer, plan, monkeypatch):
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    end = int(time.time()) + proof.TTL
+    monkeypatch.setattr(proof.cache, "get", lambda *args: end)
+    assert proof.is_confirmed(order=order, session_key="s")
+    clock.shift(-AHEAD)
+    assert not proof.is_confirmed(order=order, session_key="s")
 
 
 def test_a_sign_in_is_not_fresh_for_hours(clock):
