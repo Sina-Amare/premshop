@@ -263,8 +263,15 @@ EOF
 [ "$other" = 200 ] || fail "a second address was refused search ($other): the limit counts nginx"
 echo "smoke: forged client headers leave the search limit at $limit a minute per visitor"
 
-[ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PREMSHOP_HTTP_PORT/")" = 301 ] \
-    || fail "plain HTTP is not redirected"
+# Plain HTTP leads to HTTPS, but for the proof a certificate authority fetches from each name.
+proof=$work/tls/webroot/.well-known/acme-challenge
+(umask 022 && mkdir -p "$proof" && echo ours >"$proof/smoke")
+for name in localhost www.localhost panel.localhost; do
+    answers "301 https://$name/" --header "Host: $name" "http://localhost:$PREMSHOP_HTTP_PORT/"
+    [ "$(curl -s --header "Host: $name" \
+        "http://localhost:$PREMSHOP_HTTP_PORT/.well-known/acme-challenge/smoke")" = ours ] \
+        || fail "no certificate could be had for $name"
+done
 
 reply=$(stack exec -T redis redis-cli ping 2>&1 || true)
 [[ $reply == *NOAUTH* ]] || fail "Redis answered without its password: $reply"

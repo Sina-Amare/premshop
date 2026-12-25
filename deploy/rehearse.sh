@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Rehearses scripts/deploy.py on the production stack with throwaway secrets, the
-# way the runbooks in docs/runbooks/ use it, and with it scripts/offsite.py and
-# scripts/alarm.py: a first deploy; a deploy of an image
+# way the runbooks in docs/runbooks/ use it, and with it scripts/certificate.py,
+# scripts/offsite.py and scripts/alarm.py: a first deploy; a deploy of an image
 # that never answers, which must end back on the first image by itself; a deploy
 # refused because its compose file changes db and redis; a deploy after a switch
 # that was cut off, carrying a changed nginx file, which must take effect; an nginx
-# that ends, which must come back; a rollback; copies to a storage that speaks S3 and
+# that ends, which must come back; a renewed certificate; a rollback; copies to a storage that speaks S3 and
 # the message that all is well; and restores into fresh volumes: the last backup, fetched
 # from that storage with the uploads, must decrypt the seeded input with the right key and
 # fail with a different one, start no worker before it is told to, with an alarm until then,
@@ -25,7 +25,7 @@ work=$(mktemp -d)
 checkout=$work/checkout
 mkdir -p "$checkout/scripts"
 cp -R "$here" "$checkout/deploy"
-cp "$here"/../scripts/{deploy,offsite,alarm}.py "$checkout/scripts/"
+cp "$here"/../scripts/{deploy,offsite,alarm,certificate}.py "$checkout/scripts/"
 broken=premshop:rehearsal-broken
 second=premshop:rehearsal-second
 # Another company's storage: outside the stack, at the machine's address. Versity S3 Gateway 1.12.0.
@@ -84,12 +84,14 @@ on() {
 # The alarm asks for the site by its names, as a visitor does.
 getent hosts panel.localhost >/dev/null || fail "add '127.0.0.1 panel.localhost' to /etc/hosts"
 mkdir "$work/tls"
+# As one bought elsewhere is put in place; it vouches for itself.
 certificate() {
     openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=localhost \
-        -addext subjectAltName=DNS:localhost,DNS:panel.localhost \
-        -keyout "$work/tls/privkey.pem" -out "$work/tls/fullchain.pem" 2>/dev/null
+        -addext subjectAltName=DNS:localhost,DNS:www.localhost,DNS:panel.localhost \
+        -keyout "$work/bought-key.pem" -out "$work/bought.pem" 2>/dev/null
+    SSL_CERT_FILE=$work/bought.pem python3 "$checkout/scripts/certificate.py" \
+        install "$work/bought.pem" "$work/bought-key.pem" || fail "the certificate was refused"
 }
-certificate
 secret() { openssl rand -hex 24; }
 key() { openssl rand -base64 32 | tr '+/' '-_'; }
 umask 077
@@ -116,6 +118,7 @@ OFFSITE_KEY_ID=rehearsal
 OFFSITE_SECRET_KEY=$(secret)
 HEARTBEAT_URL=http://127.0.0.1:9446/ping
 EOF
+certificate
 wrong=$work/wrong-key.env
 sed "s/^FIELD_ENCRYPTION_KEY=.*/FIELD_ENCRYPTION_KEY=$(key)/" "$PREMSHOP_ENV_FILE" >"$wrong"
 
@@ -210,7 +213,6 @@ on "$second" "after nginx ended by itself"
 echo "rehearse: nginx came back after it ended"
 # A renewed certificate. $SSL_CERT_FILE is the same file, so the old one is refused from here on.
 certificate
-stack kill --signal HUP nginx >/dev/null 2>&1
 for _ in $(seq 30); do
     [ "$(serving)" = "${second#premshop:}" ] && break
     sleep 1

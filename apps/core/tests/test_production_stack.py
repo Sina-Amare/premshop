@@ -345,6 +345,19 @@ def test_a_name_that_is_not_the_sites_gets_no_page():
     assert {"listen 80 default_server", "listen 443 ssl default_server"} <= unknown
 
 
+def test_a_certificate_authority_finds_its_proof_and_plain_http_nothing_else():
+    """Where scripts/certificate.py puts it, for each name of the certificate."""
+    plain = nginx_servers()["<SHOP_HOST> www.<SHOP_HOST> <PANEL_HOST> 80"]
+    assert plain.pop("") == {
+        "listen 80",
+        "server_name <SHOP_HOST> www.<SHOP_HOST> <PANEL_HOST>",
+    }
+    assert plain == {
+        "location /.well-known/acme-challenge/": {"root /etc/nginx/tls/webroot"},
+        "location /": {"return 301 https://$host$request_uri"},
+    }
+
+
 def test_the_sites_two_names_are_written_in_the_environment_file_alone():
     environment = services()["nginx"]["environment"]
     assert set(environment) == {"SITE_URL", "PANEL_URL", "ADMIN_PATH"}
