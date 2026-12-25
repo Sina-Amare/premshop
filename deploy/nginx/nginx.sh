@@ -21,7 +21,8 @@ mv "/run/premshop.$$" /run/premshop.conf
 
 if [ "${1:-}" = reload ]; then
     # From inside, and to the main process: nginx may have started this moment and not have
-    # written its pid yet.
-    exec kill -HUP 1
+    # written its pid yet. The shell's own `kill`: the image has no program of that name.
+    kill -HUP 1
+    exit
 fi
 exec nginx -c /etc/nginx/conf.d/nginx.conf "$@"

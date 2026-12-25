@@ -165,7 +165,7 @@ on "$second" "after its deploy"
     || fail "nginx did not take up the changed file"
 echo "rehearse: the deploy started what a cut-off switch left and reloaded nginx with the changed file"
 # After a crash or a reboot Docker starts only what it does not count as stopped by hand.
-stack exec -T nginx kill -QUIT 1
+stack exec -T nginx sh -c 'kill -QUIT 1'
 for _ in $(seq 30); do
     [ "$(serving)" = "${second#premshop:}" ] && break
     sleep 1

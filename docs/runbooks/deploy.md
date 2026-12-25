@@ -14,7 +14,7 @@ The script needs only the server's own `python3` and Docker. It reads these from
 | `PREMSHOP_HEALTH_URL` | the address of `/healthz` the script checks, on `SITE_URL`'s host |
 | `PREMSHOP_TLS_DIR` | the directory of `fullchain.pem` and `privkey.pem` for the shop's name, its `www.` and the panel's, as copies: certbot's `live` folder holds links out of it |
 
-After each renewal copy both files there and run `docker compose exec nginx kill -HUP 1`. Until then nginx serves the old certificate.
+After each renewal copy both files there and run `docker compose kill --signal HUP nginx`. Until then nginx serves the old certificate.
 
 After the first deploy, make the panel's first account: `manage.py createsuperuser` in `web`, with a long random password (never `--noinput`, which skips password rules). Next, run `manage.py setup_panel_totp <number>` yourself in your own terminal, never through an agent: it prints the authenticator key and ten single-use backup codes once, ends that account's sessions, and clears its spent tries. Re-run it to recover access if both phone and paper codes are lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
 

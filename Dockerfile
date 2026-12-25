@@ -24,9 +24,11 @@ ENV PATH=/app/.venv/bin:$PATH \
     DJANGO_SETTINGS_MODULE=config.settings.prod
 # The code stays root's and read-only to the process; it writes only uploads and
 # the static files it hands to nginx.
+# Nothing installs a package here, so pip goes: it carries old copies of its own libraries.
 RUN useradd --system --uid 10001 --home-dir /app premshop \
     && mkdir -p /app/media /srv/static \
-    && chown premshop:premshop /app/media /srv/static
+    && chown premshop:premshop /app/media /srv/static \
+    && pip uninstall --yes --root-user-action=ignore pip
 COPY --from=python /app/.venv /app/.venv
 COPY . .
 COPY --from=css /build/static/css/app.css static/css/app.css

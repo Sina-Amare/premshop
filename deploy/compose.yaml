@@ -95,8 +95,10 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  # redis and nginx on Debian, like postgres: those images are built again with each fix to the
+  # system in them, the ones on Alpine seldom.
   redis:
-    image: redis:7-alpine
+    image: redis:7
     command: ["sh", "-c", 'exec redis-server --requirepass "$$REDIS_PASSWORD"']
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in the environment file}
@@ -111,7 +113,7 @@ services:
     logging: *logging
 
   nginx:
-    image: nginx:1.30-alpine
+    image: nginx:1.30
     command: ["sh", "/etc/nginx/conf.d/nginx.sh", "-g", "daemon off;"]
     environment:
       SITE_URL: ${SITE_URL:?set SITE_URL in the environment file}
