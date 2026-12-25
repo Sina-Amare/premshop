@@ -9,6 +9,7 @@ Root's crontab runs it every five minutes. It asks whether
 - the workers do their work, by the same facts as the panel's first page;
 - the last backup that left the server is younger than two hours;
 - the disk is at most 80% full, and a tenth of the memory is free;
+- a time server has set the clock, by which the shop cancels and deletes;
 - the shop and the panel answer at their own addresses, over a certificate that browsers take and
   that lasts another two weeks.
 
@@ -46,6 +47,8 @@ from deploy import COMPOSE_FILE, STORES, WORKERS, Compose, read_state, setting
 
 SERVICES = ("web", *WORKERS, *STORES, "nginx")
 MEMINFO = Path("/proc/meminfo")
+# systemd-timesyncd's own folder; it holds a file `synchronized` from the first answer on.
+TIMESYNC = Path("/run/systemd/timesync")
 # Seconds for a command of Docker's, and for an answer from the network. A daemon that hangs
 # answers nothing, ever.
 DOCKER_WAIT, WAIT = 60, 10
@@ -159,6 +162,12 @@ def memory(server: Server) -> list[str]:
     return [f"only {free // 1024} MB of memory is left"]
 
 
+def clock(server: Server) -> list[str]:
+    if not TIMESYNC.is_dir() or (TIMESYNC / "synchronized").exists():
+        return []
+    return ["no time server has set the clock since the last start"]
+
+
 def address(name: str, url: str, *paths: str) -> list[str]:
     """Asked by its name, so DNS, the certificate and nginx all have to be right."""
     asked = urlsplit(url)
@@ -196,6 +205,7 @@ LOOKS: dict[str, Callable[[Server], list[str]]] = {
     "the copy off the server": last_copy,
     "the disk": disk,
     "the memory": memory,
+    "the clock": clock,
     "the shop": shop,
     "the panel": panel,
 }

@@ -147,6 +147,10 @@ def server(tmp_path, monkeypatch, serve):
     meminfo = tmp_path / "meminfo"
     meminfo.write_text("MemTotal:  4000000 kB\nMemFree:  100000 kB\nMemAvailable:  2000000 kB\n")
     monkeypatch.setattr(alarm, "MEMINFO", meminfo)
+    timesync = tmp_path / "timesync"
+    timesync.mkdir()
+    (timesync / "synchronized").touch()
+    monkeypatch.setattr(alarm, "TIMESYNC", timesync)
     state = tmp_path / "deploy.json"
     state.write_text(json.dumps({"current": IMAGE, "previous": None}))
     copied = NOW - datetime.timedelta(minutes=70)
@@ -302,6 +306,15 @@ def test_memory_that_runs_out_is_a_fault(server):
     alarm.MEMINFO.write_text("MemTotal:  4000000 kB\nMemAvailable:  300000 kB\n")
     server.run()
     assert heard(server) == "only 292 MB of memory is left"
+
+
+def test_a_clock_that_no_time_server_has_set_is_a_fault(server):
+    (alarm.TIMESYNC / "synchronized").unlink()
+    server.run()
+    assert heard(server) == "no time server has set the clock since the last start"
+    # A machine that keeps its clock in another way has no such folder.
+    alarm.TIMESYNC.rmdir()
+    assert server.run() == 0
 
 
 @pytest.mark.parametrize(
