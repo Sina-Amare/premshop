@@ -804,6 +804,7 @@ UNFOLD = {
                                     "support_lookup",
                                     "report",
                                     "reconciliation",
+                                    "unmatched",
                                     "holiday",
                                 )
                             )
@@ -1006,7 +1007,7 @@ UNFOLD = {
                         "active": lambda request: request.path.startswith(
                             tuple(
                                 str(reverse_lazy(f"admin:orders_order_{name}"))
-                                for name in ("report", "reconciliation")
+                                for name in ("report", "reconciliation", "unmatched")
                             )
                         ),
                         # The page admits view or change rights, as the order list does.

@@ -52,14 +52,14 @@ class Command(BaseCommand):
             had_key = StaffTotp.objects.filter(user=user).exists()
             secret, backup_codes = totp.provision_for_user(user)
             user.end_sessions()
+            ratelimit.reset(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone)
+            ratelimit.reset(ratelimit.PANEL_CODE_ATTEMPTS_PER_USER, str(user.pk))
+            # Shown before the commit: a failure anywhere above, or of the terminal itself, then
+            # leaves the old key and its sessions as they were.
+            self._show("Replaced" if had_key else "Created", user, secret, backup_codes)
 
-        ratelimit.reset(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone)
-        ratelimit.reset(ratelimit.PANEL_CODE_ATTEMPTS_PER_USER, str(user.pk))
-
-        action = "Replaced" if had_key else "Created"
+    def _show(self, action: str, user: User, secret: str, backup_codes: list[str]) -> None:
         label = user.get_username()
-        uri = totp.provisioning_uri(secret, label)
-
         self.stdout.write(f"{action} panel authenticator key for {label}.")
         self.stdout.write("Existing sessions were ended and spent sign-in tries were cleared.")
         self.stdout.write("")
@@ -67,8 +67,9 @@ class Command(BaseCommand):
         self.stdout.write(f"  Account:   PremShop ({label})")
         self.stdout.write(f"  Key:       {totp.format_secret(secret)}")
         self.stdout.write("  Type:      Time-based (TOTP), 6 digits, 30 seconds, SHA1")
-        self.stdout.write(f"  URI:       {uri}")
+        self.stdout.write(f"  URI:       {totp.provisioning_uri(secret, label)}")
         self.stdout.write("")
         self.stdout.write("Single-use backup codes (write on paper, shown once):")
         for code in backup_codes:
             self.stdout.write(f"  {code}")
+        self.stdout.flush()

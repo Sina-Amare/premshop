@@ -1,0 +1,10 @@
+{% load fa order_tones %}PremShop
+پرداخت این سفارش را اشتباهی ثبت کرده بودیم
+{% include "email/_payment_undone.txt" %}
+اگر پول این سفارش را فرستاده‌اید، شماره‌ی سفارش را در تلگرام برای {{ support.telegram }} بفرستید.
+شماره‌ی سفارش: {{ order_number|fa_digits }}
+{% if pill_state %}وضعیت: {{ pill_state|state_label }}
+{% endif %}مشاهده‌ی سفارش:
+{{ order_url }}
+
+پشتیبانی در تلگرام: {{ support.telegram }}

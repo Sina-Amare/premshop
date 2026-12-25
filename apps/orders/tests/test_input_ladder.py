@@ -418,7 +418,7 @@ def test_only_the_systems_21_day_cancellation_may_owe_a_refund_without_a_person(
 def test_a_system_refund_keeps_its_attribution_and_is_paid_by_a_person(buyer, plan, operator):
     item = _cancelled_by_hand(buyer, plan, operator, "input_timeout")
     refund = Refund.objects.create(order_item=item, amount=Decimal("1000"), created_by=None)
-    with pytest.raises(DatabaseError, match="never changes"), transaction.atomic():
+    with pytest.raises(DatabaseError, match="only becomes executed"), transaction.atomic():
         Refund.objects.filter(pk=refund.pk).update(created_by=operator)
     execute_refunds(
         order_id=item.order_id,

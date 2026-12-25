@@ -1372,6 +1372,84 @@ msgstr "Not completed"
 msgid "ثبت پرداخت خارج از درگاه"
 msgstr "Record payment outside the gateway"
 
+msgid "لغو ثبت پرداخت"
+msgstr "Undo payment"
+
+msgid "برگشت واریز بازپرداخت"
+msgstr "Refund returned by the bank"
+
+msgid "این کار فقط برای وقتی است که پول برای سفارش دیگری بوده یا اصلاً نرسیده است."
+msgstr "Only for when the money was for another order, or never arrived."
+
+msgid "سفارش از لحظه‌ی لغو تا ۲۴ ساعت منتظر پرداخت می‌ماند."
+msgstr "The order then waits for payment for 24 hours."
+
+msgid "سفارش دوباره بسته می‌شود، چون پیش از ثبت این پرداخت لغو شده بود."
+msgstr "The order closes again, because it had been cancelled before this payment was recorded."
+
+msgid "اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم. لغو برگشت ندارد."
+msgstr "If the customer has an email or a linked Telegram, we notify them. Undoing cannot be reversed."
+
+msgid "دلیل لغو ثبت"
+msgstr "Reason for undoing"
+
+msgid "بنویسید چرا ثبت این پرداخت را لغو می‌کنید."
+msgstr "Say why you are undoing this payment."
+
+msgid "ثبت پرداخت لغو شد. اگر پول به حساب رسیده است، آن را برای سفارش خودش یا در پول‌های بلاتکلیف ثبت کنید."
+msgstr "Payment undone. If the money reached the account, record it on its own order or under unmatched money."
+
+msgid "ثبت پرداخت لغو شد"
+msgstr "Payment undone"
+
+msgid "ثبت این پرداخت قبلاً لغو شده است."
+msgstr "This payment has already been undone."
+
+msgid "یکی از محصولات این سفارش لغو شده است، پس ثبت پرداخت را نمی‌توانید لغو کنید."
+msgstr "One of this order's products has been cancelled, so its payment cannot be undone."
+
+msgid "یکی از محصولات این سفارش تحویل داده شده است، پس ثبت پرداخت را نمی‌توانید لغو کنید."
+msgstr "One of this order's products has been delivered, so its payment cannot be undone."
+
+msgid "ثبت اشتباه"
+msgstr "Recorded by mistake"
+
+msgid "لغوکننده‌ی ثبت"
+msgstr "Undone by"
+
+msgid "زمان لغو ثبت"
+msgstr "Undone at"
+
+msgid "لغو سفارش"
+msgstr "Cancel the order"
+
+msgid "مهلت پرداخت"
+msgstr "Payment deadline"
+
+msgid "اگر مشتری پول را خارج از درگاه فرستاده است، لغو نکنید و پرداخت را ثبت کنید."
+msgstr "If the customer sent the money outside the gateway, do not cancel. Record the payment."
+
+msgid "لغو برگشت ندارد و دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید. اگر بعداً پولی برایش رسید، آن را در پول‌های بلاتکلیف ثبت کنید. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم."
+msgstr "Cancelling cannot be undone, and no payment can be recorded on this order after it. If money for it arrives later, record it under unmatched money. If the customer has an email or a linked Telegram, they are notified."
+
+msgid "دلیل لغو را بنویسید."
+msgstr "Write the cancellation reason."
+
+msgid "سفارش لغو شد."
+msgstr "The order was cancelled."
+
+msgid "این سفارش قبلاً لغو شده است."
+msgstr "This order was already cancelled."
+
+msgid "از این بخش فقط سفارش‌های منتظر پرداخت را می‌توان لغو کرد."
+msgstr "Only an order waiting for payment can be cancelled here."
+
+msgid "برای لغو این سفارش باید موجودی بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+msgstr "The stock needs a check before this order can be cancelled. Message support on Telegram."
+
+msgid "برای لغو این سفارش باید کد تخفیف بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+msgstr "The discount code needs a check before this order can be cancelled. Message support on Telegram."
+
 msgid "پرداخت‌نشده"
 msgstr "Unpaid"
 
@@ -1797,6 +1875,289 @@ msgstr "Daily reconciliation"
 
 msgid "ثبت واریز بازپرداخت"
 msgstr "Record refund transfer"
+
+msgid "ثبت برگشت واریز"
+msgstr "Record returned transfer"
+
+msgid "این کار فقط برای وقتی است که در گردش حساب بانکی می‌بینید پول به حساب فروشگاه برگشته است."
+msgstr "Do this only once the bank statement shows the money back in the shop's account."
+
+msgid "اگر آن هم با همین واریز رفته بود، برگشتش را در همان سفارش هم ثبت کنید."
+msgstr "If its refund went out in this same transfer, record the return on that order too."
+
+msgid "مبلغ واریز"
+msgstr "Amount transferred"
+
+msgid "ثبت برگشت را نمی‌توانید لغو کنید. این مبلغ دوباره بدهی فروشگاه به مشتری می‌شود و واریز قبلی در تاریخچه‌ی سفارش می‌ماند. اگر ایمیل یا تلگرام مشتری را داشته باشیم، شماره‌ی کارت یا شبای درست را از او می‌خواهیم."
+msgstr "You cannot undo a recorded return. The shop owes the customer this amount again, and the earlier transfer stays in the order's history. If we have the customer's email or Telegram, we ask them for the right card or Sheba number."
+
+msgid "تاریخ برگشت پول (شمسی)"
+msgstr "Date the money came back (Jalali)"
+
+msgid "روزی که در گردش حساب بانکی کنار این پول نوشته شده است."
+msgstr "The day the bank statement gives for this money."
+
+msgid "این روز هنوز نرسیده است. روزی را بنویسید که پول به حساب فروشگاه برگشته است."
+msgstr "This day has not come yet. Enter the day the money came back to the shop's account."
+
+msgid "این واریز در %(day)s انجام شده است و پول نمی‌تواند پیش از آن برگشته باشد."
+msgstr "This transfer was made on %(day)s, so the money cannot have come back before then."
+
+msgid "برگشت این واریز قبلاً ثبت شده است."
+msgstr "The return of this transfer is already recorded."
+
+msgid "برگشت واریز ثبت شد. این مبلغ دوباره در انتظار واریز است."
+msgstr "Return recorded. This amount is waiting to be transferred again."
+
+msgid "پول‌های بلاتکلیف"
+msgstr "Unmatched money"
+
+msgid "پول بلاتکلیف"
+msgstr "unmatched money"
+
+msgid "بلاتکلیف"
+msgstr "Unmatched"
+
+msgid "استفاده‌شده برای سفارش"
+msgstr "Used for an order"
+
+msgid "برگردانده‌شده"
+msgstr "Returned"
+
+msgid "تاریخ رسیدن پول"
+msgstr "Arrived on"
+
+msgid "زمان تعیین تکلیف"
+msgstr "Settled at"
+
+msgid "تعیین‌تکلیف‌کننده"
+msgstr "Settled by"
+
+msgid "تاریخ واریز"
+msgstr "Transferred on"
+
+msgid "شماره‌ی پیگیری واریز"
+msgstr "Transfer reference"
+
+msgid "ثبت پول بلاتکلیف"
+msgstr "Record unmatched money"
+
+msgid "ثبت پولی که پرداخت هیچ سفارشی نیست"
+msgstr "Record money that is no order's payment"
+
+msgid "تعیین تکلیف"
+msgstr "Settle"
+
+msgid "تعیین تکلیف پول"
+msgstr "Settle this money"
+
+msgid "پولی که به حساب فروشگاه رسیده ولی پرداخت هیچ سفارشی نیست، یا بیشتر از مبلغ سفارش است. تا وقتی تکلیفش را مشخص نکنید، بدهی فروشگاه حساب می‌شود."
+msgstr "Money that reached the shop's account but is no order's payment, or came on top of an order's total. Until you settle it, it counts as money the shop owes."
+
+msgid "پولی که پرداخت هیچ سفارشی نیست، یا بیشتر از مبلغ سفارش است. تا وقتی تکلیفش مشخص نشود، در همه‌ی روزها اینجا می‌ماند."
+msgstr "Money that is no order's payment, or came on top of an order's total. It stays here on every day until it is settled."
+
+msgid "پول بلاتکلیفی در حساب نیست."
+msgstr "No unmatched money in the account."
+
+msgid "مشخصات را از روی گردش حساب بانکی بنویسید."
+msgstr "Copy the details from the bank statement."
+
+msgid "مبلغ (تومان)"
+msgstr "Amount (toman)"
+
+msgid "اگر مشتری بیشتر از مبلغ سفارش فرستاده است، فقط اضافه‌اش را بنویسید."
+msgstr "If the customer sent more than the order's total, enter only the extra."
+
+msgid "اگر بیشتر از جمع سفارش رسیده است، اضافه‌اش را در پول‌های بلاتکلیف ثبت کنید."
+msgstr "If more than the order's total arrived, record the extra under unmatched money."
+
+msgid "تاریخ رسیدن پول (شمسی)"
+msgstr "Date the money arrived (Jalali)"
+
+msgid "شماره‌ی سفارش (اختیاری)"
+msgstr "Order number (optional)"
+
+msgid "یادداشت (اختیاری)"
+msgstr "Note (optional)"
+
+msgid "سفارشی با این شماره پیدا نکردیم."
+msgstr "We couldn't find an order with this number."
+
+msgid "شماره‌ی کامل کارت یا شبا را اینجا ننویسید."
+msgstr "Don't enter a full card or Sheba number here."
+
+msgid "شماره‌ی کامل کارت یا شبا را اینجا ننویسید. چهار رقم آخر کافی است."
+msgstr "Don't enter a full card or Sheba number here. The last four digits are enough."
+
+msgid "بعد از ثبت نمی‌توانید مشخصات این پول را عوض یا حذف کنید. ردیف اشتباه را فقط مدیر فروشگاه می‌تواند ببندد."
+msgstr "Once recorded, these details can't be changed or deleted. Only the shop's owner can close a wrong entry."
+
+msgid "ثبت در فهرست"
+msgstr "Add to the list"
+
+msgid "%(count)s مورد، جمعاً %(total)s"
+msgid_plural "%(count)s مورد، جمعاً %(total)s"
+msgstr[0] "%(count)s entry, %(total)s in total"
+msgstr[1] "%(count)s entries, %(total)s in total"
+
+msgid "پول بلاتکلیف در حساب"
+msgid_plural "پول بلاتکلیف در حساب"
+msgstr[0] "amount of unmatched money in the account"
+msgstr[1] "amounts of unmatched money in the account"
+
+msgid "ثبت"
+msgstr "Record"
+
+msgid "پول در فهرست ثبت شد."
+msgstr "Money added to the list."
+
+msgid "همین پول قبلاً در پول‌های بلاتکلیف ثبت شده است."
+msgstr "This money is already recorded under unmatched money."
+
+msgid "این شماره‌ی پیگیری در همین فهرست برای %(amounts)s هم ثبت شده است."
+msgstr "This tracking number is already on this list for %(amounts)s."
+
+msgid "اگر اضافه‌ی همان واریز است، شماره‌ی آن سفارش را هم بنویسید."
+msgstr "If this is the extra from that same transfer, enter that order's number too."
+
+msgid "این روز هنوز نرسیده است. روزی را بنویسید که پول به حساب رسیده است."
+msgstr "This day has not come yet. Enter the day the money reached the account."
+
+msgid "پول‌های تعیین تکلیف‌شده"
+msgstr "Settled money"
+
+msgid "سفارش و یادداشت"
+msgstr "Order and note"
+
+msgid "در این روز به حساب رسید"
+msgstr "Reached the account that day"
+
+msgid "در پرداخت‌های این روز هم حساب شده است"
+msgstr "Also counted in that day's payments"
+
+msgid "در این روز برگردانده شد"
+msgstr "Returned that day"
+
+msgid "فقط %(shown)s مورد آخر را می‌بینید."
+msgstr "Only the last %(shown)s are shown."
+
+msgid "با این پول چه شد؟"
+msgstr "What happened to this money?"
+
+msgid "برای سفارش بود"
+msgstr "It was for an order"
+
+msgid "برگرداندیم"
+msgstr "We returned it"
+
+msgid "ثبت اشتباه بود"
+msgstr "It was a mistake"
+
+msgid "اول پرداخت را در صفحه‌ی همان سفارش ثبت کنید. بعد شماره‌ی سفارش را اینجا بنویسید تا این پول دو بار حساب نشود."
+msgstr "First record the payment on that order's page. Then enter the order number here, so the money is not counted twice."
+
+msgid "اگر مطمئنید این پول بخشی از همان پرداخت است، «ثبت با همین مشخصات» را بزنید."
+msgstr "If you are sure this money is part of that payment, press “Record with these details”."
+
+msgid "پرداخت این سفارش هنوز ثبت نشده است. اول آن را در صفحه‌ی سفارش ثبت کنید."
+msgstr "This order's payment is not recorded yet. Record it on the order's page first."
+
+msgid "پرداخت این سفارش %(amount)s با شماره‌ی پیگیری %(reference)s ثبت شده است. اگر مشتری این پول را اضافه یا دوباره فرستاده است، باید آن را برگردانید."
+msgstr "This order's payment is recorded as %(amount)s with tracking number %(reference)s. If the customer sent this money on top of it or a second time, you need to return it."
+
+msgid "این پول بعد از ثبت پرداخت این سفارش رسیده است، پس در آن پرداخت حساب نشده است."
+msgstr "This money arrived after this order's payment was recorded, so that payment does not include it."
+
+msgid "این پول از پرداخت سفارش بیشتر است (%(left)s). مدیر فروشگاه باید این ردیف را «ثبت اشتباه» کند و پول را در دو ردیف دوباره بنویسد."
+msgstr "This is more than the order's payment (%(left)s). The shop's owner has to close this entry as a mistake and enter the money again as two entries."
+
+msgid "اول پول را به فرستنده برگردانید. بعد این مشخصات را از روی رسید بانک بنویسید."
+msgstr "First send the money back. Then copy these details from the bank receipt."
+
+msgid "این پول در %(day)s رسیده است و نمی‌توانید پیش از آن برگردانده باشید."
+msgstr "This money arrived on %(day)s, so you cannot have returned it before then."
+
+msgid "این روز هنوز نرسیده است. روزی را بنویسید که پول را واریز کرده‌اید."
+msgstr "This day has not come yet. Enter the day you made the transfer."
+
+msgid "این گزینه برای وقتی است که چنین پولی به حساب نرسیده یا مشخصاتش را اشتباه نوشته‌اید."
+msgstr "Use this when no such money reached the account, or its details were entered wrongly."
+
+msgid "بنویسید چرا این ردیف اشتباه است."
+msgstr "Say why this entry is a mistake."
+
+msgid "بعد از ثبت نمی‌توانید آن را عوض کنید و این پول دیگر بدهی فروشگاه حساب نمی‌شود."
+msgstr "Once recorded this can't be changed, and the money no longer counts as owed by the shop."
+
+msgid "تکلیف این پول مشخص شد."
+msgstr "This money is settled."
+
+msgid "تکلیف این پول قبلاً مشخص شده است."
+msgstr "This money is already settled."
+
+msgid "اگر پولی برای این سفارش به حساب رسیده است، آن را در پول‌های بلاتکلیف ثبت کنید."
+msgstr "If money for this order reached the account, record it under unmatched money."
+
+msgid "همین شماره‌ی پیگیری در پول‌های بلاتکلیف هم باز است. اگر همان پول است، بنویسید که برای این سفارش بوده است."
+msgstr "This tracking number is also open under unmatched money. If it is the same money, record that it was for this order."
+
+msgid "پول جدا از پرداخت"
+msgstr "Money outside the payment"
+
+msgid "پول‌های بلاتکلیف رسیده"
+msgstr "Unmatched money that arrived"
+
+msgid "پرداخت‌شده با پول‌های بلاتکلیف"
+msgstr "Payments made with unmatched money"
+
+msgid "پول‌های بلاتکلیف برگردانده‌شده"
+msgstr "Unmatched money returned"
+
+msgid "جمع واریزها به حساب فروشگاه"
+msgstr "Total into the shop's account"
+
+msgid "جمع برداشت‌ها از حساب فروشگاه"
+msgstr "Total out of the shop's account"
+
+msgid "پول بلاتکلیف رسیده، %(count)s مورد"
+msgstr "Unmatched money that arrived, %(count)s"
+
+msgid "پرداخت‌شده با پول بلاتکلیف، %(count)s مورد"
+msgstr "Payments made with unmatched money, %(count)s"
+
+msgid "پول بلاتکلیف برگردانده‌شده، %(count)s مورد"
+msgstr "Unmatched money returned, %(count)s"
+
+msgid "خالص، پول رسیده منهای پول برگردانده‌شده"
+msgstr "Net, money received minus money sent back"
+
+msgid "بدهی تا امروز، %(count)s بازپرداخت و %(others)s پول بلاتکلیف"
+msgstr "Owed as of today, %(count)s refunds and %(others)s unmatched"
+
+msgid "جمعاً %(total)s"
+msgstr "%(total)s in total"
+
+msgid "بانک واریزی را که همین شماره‌ی پیگیری را داشت به حساب فروشگاه برگردانده است."
+msgstr "The bank has already returned a transfer with this tracking number."
+
+msgid "برگشته از بانک"
+msgstr "Returned by the bank"
+
+msgid "تاریخ برگشت پول"
+msgstr "Money came back on"
+
+msgid "ثبت‌کننده‌ی برگشت"
+msgstr "Return recorded by"
+
+msgid "بانک پول را به حساب فروشگاه برگرداند"
+msgstr "The bank returned the money to the shop's account"
+
+msgid "واریز برگشتی"
+msgstr "returned transfer"
+
+msgid "واریزهای برگشتی"
+msgstr "returned transfers"
 
 msgid "روز (شمسی)"
 msgstr "Day (Jalali)"
@@ -2232,6 +2593,15 @@ msgstr "New refund obligations"
 msgid "بازپرداخت‌های واریزشده"
 msgstr "Refunds transferred"
 
+msgid "بازپرداخت‌های برگشته از بانک"
+msgstr "Refunds returned by the bank"
+
+msgid "بانک در این روز برگرداند"
+msgstr "Returned by the bank that day"
+
+msgid "بازپرداخت برگشته از بانک، %(count)s مورد"
+msgstr "Refunds returned by the bank, %(count)s"
+
 msgid "هر ردیف برای یک محصول است. شاید پول چند محصول یک سفارش را یک‌جا واریز کرده باشید."
 msgstr "Each row is for one item. One transfer can cover several items from the same order."
 
@@ -2243,9 +2613,6 @@ msgstr "Transfer made"
 
 msgid "در این روز نه بدهی جدیدی ثبت شد، نه بازپرداختی واریز شد."
 msgstr "No new refund obligations or refund transfers on this day."
-
-msgid "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است. در گردش حساب بانکی ببینید پول هر دو سفارش آمده است یا نه."
-msgstr "Another order has the same reference. Check the transaction in your bank account."
 
 msgid "مبلغ دریافتی باید با جمع نهایی سفارش برابر باشد."
 msgstr "The amount received must match the order total."
@@ -2259,8 +2626,26 @@ msgstr "A transfer is already recorded for one of the selected refunds. No new t
 msgid "مبلغ واریز باید با جمع بازپرداخت‌های انتخاب‌شده یکی باشد."
 msgstr "The transfer amount must match the sum of the selected refunds."
 
-msgid "زمان واریز نمی‌تواند پیش از لغو خرید باشد."
-msgstr "The transfer cannot predate the refund obligation."
+msgid "طبق این تاریخ و ساعت، پول پیش از ثبت لغو خرید (%(moment)s) واریز شده است."
+msgstr "By this date and time, the money was sent before the cancellation was recorded (%(moment)s)."
+
+msgid "این زمان پیش از ثبت سفارش است. تاریخ و ساعت رسید بانک را بنویسید."
+msgstr "This is before the order was placed. Enter the date and time on the bank receipt."
+
+msgid "اگر در گردش حساب بانکی هم همین را می‌بینید، «ثبت با همین مشخصات» را بزنید."
+msgstr "If the bank statement shows the same, press “Record with these details”."
+
+msgid "ثبت با همین مشخصات"
+msgstr "Record with these details"
+
+msgid "این شماره‌ی پیگیری برای سفارش %(numbers)s هم ثبت شده است."
+msgstr "This bank reference is also recorded on order %(numbers)s."
+
+msgid "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است."
+msgstr "This bank reference is also recorded on another order."
+
+msgid "مبلغ این واریز باید به اندازه‌ی همه‌ی این سفارش‌ها باشد."
+msgstr "The transfer must be large enough for all of these orders."
 
 msgid "برای «درصدی» عدد درصد را بنویسید و برای «مبلغ ثابت» مبلغ را به تومان."
 msgstr "Percent for percentage discounts, toman for fixed discounts."
@@ -2475,8 +2860,8 @@ msgstr "If the product is taken off the site, it cannot be published again until
 msgid "با «درخواست اطلاعات از مشتری»، مهلت تحویل متوقف می‌شود و اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او پیام می‌دهیم. اگر تا ۲۱ روز دریافت اطلاعات ثبت نشود، خرید خودکار لغو می‌شود. رمز یا کد ورودی را که مشتری در تلگرام می‌فرستد، در پنل ننویسید."
 msgstr "“Ask the customer for details” stops the delivery deadline and, if the customer has an email or a linked Telegram, messages them. If receipt of the details is not recorded within 21 days, the purchase is cancelled automatically. Never write a password or sign-in code the customer sends on Telegram into the panel."
 
-msgid "وقتی ثبت کنید، پرداخت این سفارش تأیید می‌شود و دیگر نمی‌توانید تأیید را لغو کنید. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم."
-msgstr "Recording confirms the order's payment and, if the customer has an email or a linked Telegram, notifies them. It cannot be undone."
+msgid "وقتی ثبت کنید، پرداخت این سفارش تأیید می‌شود. ثبت اشتباه را فقط مدیر فروشگاه می‌تواند لغو کند، آن هم پیش از تحویل. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم."
+msgstr "Recording confirms the order's payment and, if the customer has an email or a linked Telegram, notifies them. Only the shop owner can undo a mistake, and only before delivery."
 
 msgid "بخش‌های محصولی که انتخاب می‌کنید به انتهای محتوای این محصولات اضافه می‌شوند. «پیش از خرید» فقط به محصولی اضافه می‌شود که آن را ندارد:"
 msgstr "The sections of the product you choose are added to the end of these products' content. “Before you buy” is added only to a product that does not have one:"
@@ -2819,9 +3204,6 @@ msgstr "Support identifier lookup"
 
 msgid "حساب"
 msgstr "Account"
-
-msgid "خالص، دریافتی منهای بازپرداخت"
-msgstr "Net, received minus refunds"
 
 msgid "در این دوره سفارشی در این دسته نیست."
 msgstr "No orders in this group for this period."
@@ -8815,8 +9197,8 @@ msgstr "A category is shown in the shop's menu once it has a published product."
 msgid "وقتی نمی‌توانید سفارش تحویل بدهید، فروش را اینجا می‌بندید. برای باز کردنش، «پایان تعطیلی» را بزنید."
 msgstr "Stop sales here when you cannot deliver orders. They stay stopped until you press “End the holiday”."
 
-msgid "پرداخت‌ها و بازپرداخت‌های یک روز را با گردش حساب بانکی همان روز مقایسه کنید. هر پولی که خارج از درگاه به حساب آمده باید در فهرست پرداخت‌های این صفحه باشد، و هر بازپرداختی که واریز کرده‌اید باید یک برداشت در حساب داشته باشد. کنار شماره‌ی پیگیری تکراری هشدار می‌بینید."
-msgstr "Payments and refunds recorded for one day. Compare them with the bank account's statement for that day: every deposit outside the gateway should have a payment here, and every refund transferred that day a withdrawal from the account. A repeated tracking number is flagged."
+msgid "پرداخت‌ها و بازپرداخت‌های یک روز را با گردش حساب بانکی همان روز مقایسه کنید. هر پولی که خارج از درگاه به حساب آمده باید در فهرست پرداخت‌ها یا پول‌های بلاتکلیف این صفحه باشد، و هر بازپرداختی که واریز کرده‌اید باید یک برداشت در حساب داشته باشد. کنار شماره‌ی پیگیری تکراری هشدار می‌بینید."
+msgstr "Payments and refunds recorded for one day. Compare them with the bank account's statement for that day: every deposit outside the gateway should be here as a payment or as unmatched money, and every refund transferred that day a withdrawal from the account. A repeated tracking number is flagged."
 
 msgid "پلن‌های نیازمند بررسی"
 msgstr "Plans that need review"

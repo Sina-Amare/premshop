@@ -11,6 +11,7 @@ class Notification(models.Model):
     class Template(models.TextChoices):
         PURCHASE = "purchase_confirmation", _("ثبت سفارش")
         PAYMENT = "payment_confirmed", _("تأیید پرداخت")
+        PAYMENT_UNDONE = "payment_undone", _("لغو ثبت پرداخت")
         INPUT = "input_requested", _("درخواست اطلاعات")
         INPUT_REMINDER = "input_reminder", _("یادآوری اطلاعات")
         INPUT_FINAL = "input_final_warning", _("آخرین یادآوری اطلاعات")
@@ -19,6 +20,7 @@ class Notification(models.Model):
         DELAY = "supply_delayed", _("تغییر مهلت تحویل")
         CANCELLATION = "item_cancelled", _("لغو خرید")
         REFUND = "item_refunded", _("واریز بازپرداخت")
+        REFUND_RETURNED = "refund_returned", _("برگشت واریز بازپرداخت")
         CLAIM = "customer_claim", _("درخواست تعویض مشتری")
         RENEWAL = "renewal_reminder", _("یادآوری تمدید")
 
@@ -82,6 +84,7 @@ class Notification(models.Model):
                     template_name__in=[
                         "purchase_confirmation",
                         "payment_confirmed",
+                        "payment_undone",
                         "input_requested",
                         "input_reminder",
                         "input_final_warning",
@@ -90,6 +93,7 @@ class Notification(models.Model):
                         "supply_delayed",
                         "item_cancelled",
                         "item_refunded",
+                        "refund_returned",
                         "customer_claim",
                         "renewal_reminder",
                     ]

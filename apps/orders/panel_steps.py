@@ -309,6 +309,20 @@ def refund_action(order_id: int, back: str, *, primary: bool = False) -> Action:
     )
 
 
+def undo_payment_action(order_id: int, payment_id: int, back: str) -> Action:
+    return Action(
+        gettext("لغو ثبت پرداخت"),
+        _url("undo_payment", order_id, payment_id, back=back),
+        danger=True,
+    )
+
+
+def return_transfer_action(order_id: int, refund_id: int, back: str) -> Action:
+    return Action(
+        gettext("ثبت برگشت واریز"), _url("return_transfer", order_id, refund_id, back=back)
+    )
+
+
 def _payment_action(order_id: int, back: str, *, primary: bool = False) -> Action:
     return Action(
         gettext("ثبت پرداخت خارج از درگاه"),
@@ -454,7 +468,12 @@ def step_panel(
             "فعلاً نمی‌توانید پرداخت ثبت کنید. یا پرداخت دیگری در جریان است، یا "
             "اطلاعات فعال‌سازی کامل نیست."
         )
-    return Panel(gettext("منتظر پرداخت مشتری"), text, line, [*actions, *chat])
+    closing = (
+        [Action(gettext("لغو سفارش"), _url("cancel_unpaid", order_id, back=back), danger=True)]
+        if rights.act
+        else []
+    )
+    return Panel(gettext("منتظر پرداخت مشتری"), text, line, [*actions, *chat, *closing])
 
 
 def receive_action(

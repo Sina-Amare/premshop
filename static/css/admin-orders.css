@@ -161,7 +161,8 @@ html body .order-facts a:hover{text-decoration:underline;text-underline-offset:4
 /* A pill leaves its line as tall as the one beside it. */
 .order-ledger dt:has(>.order-status){display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .order-ledger dt>.order-status{margin:0}
-.order-ledger dd:nth-of-type(2){grid-column:1/-1}
+.order-ledger dd:nth-of-type(n+2){grid-column:1/-1}
+.order-ledger dd.order-actions{margin-block-start:8px}
 .order-ledger small{display:block;font-size:12px;line-height:1.8;color:var(--panel-text)}
 .order-ledger__total{font-weight:600}
 /* What was bought, and what was paid for it: a surface each. */

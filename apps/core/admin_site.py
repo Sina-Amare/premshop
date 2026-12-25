@@ -114,7 +114,10 @@ PROMISES_THE_PROGRAM = {
     "orders_order_deliver",
     "orders_order_item_action",
     "orders_order_execute_refunds",
+    "orders_order_return_transfer",
     "orders_order_record_manual_payment",
+    "orders_order_undo_payment",
+    "orders_order_cancel_unpaid",
     "notifications_notification_changelist",
     "core_mailattempt_changelist",
 }

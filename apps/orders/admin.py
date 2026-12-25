@@ -90,6 +90,7 @@ from apps.orders.services import (
     DeliveryContent,
     DeliveryLine,
     cancel_paid_item,
+    cancel_unpaid_order,
     delay_supply,
     deliver_item,
     delivery_content,
@@ -108,8 +109,9 @@ from apps.orders.services import (
     reveal_claim_detail,
     reveal_customer_input,
     reveal_delivery,
+    unpaid_cancellation_refusal,
 )
-from apps.orders.work import expiry_check, order_jobs, stopped_jobs
+from apps.orders.work import expiry_check, order_jobs, stopped_jobs, unmatched_job
 from apps.payments.models import Payment, Refund
 from apps.payments.selectors import reference_search
 
@@ -560,6 +562,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
     def get_urls(self) -> Any:
         return [
             path(
+                "<int:order_id>/cancel/",
+                self.admin_site.admin_view(self.cancel_unpaid_view),
+                name="orders_order_cancel_unpaid",
+            ),
+            path(
                 "<int:order_id>/support/match/",
                 self.admin_site.admin_view(self.support_match_view),
                 name="orders_order_support_match",
@@ -688,6 +695,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         start = order_report.period_start(key, timezone.now())
         orders = self.get_queryset(request)
         sees_money = user.has_perms(["payments.view_payment", "payments.view_refund"])
+        unmatched = unmatched_job() if self.panel_rights(request).record_payment else None
         context: dict[str, Any] = {
             **self.admin_site.each_context(request),
             "opts": self.opts,
@@ -698,6 +706,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             "jobs": [
                 *stopped_jobs(user, expiry_check(timezone.now())),
                 *order_jobs(queue_overview(user)),
+                *([unmatched] if unmatched else []),
             ],
             "money": order_report.money(start, orders) if sees_money else None,
             "groups": order_report.grouped_orders(start, orders),
@@ -989,6 +998,79 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         if action in ("reject", "cancel"):
             return self._to_order(request, order_id)
         return redirect(panel_steps.deliver_url(item, read_return_to(request)))
+
+    @method_decorator(sensitive_post_parameters("note"))
+    def cancel_unpaid_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
+        if not self.panel_rights(request).act:
+            raise PermissionDenied
+        if request.method not in ("GET", "POST"):
+            return HttpResponseNotAllowed(["GET", "POST"])
+        order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
+        return self._reason_page(
+            request,
+            order,
+            lambda note: cancel_unpaid_order(
+                order_id=order.pk, actor=cast(User, request.user), note=note
+            ),
+            title=_("لغو سفارش"),
+            text=_("اگر مشتری پول را خارج از درگاه فرستاده است، لغو نکنید و پرداخت را ثبت کنید."),
+            closed=unpaid_cancellation_refusal(order.items.all()),
+            facts=[
+                (_("جمع نهایی سفارش"), panel_toman(order.total_amount)),
+                (_("مهلت پرداخت"), panel_moment(order.unpaid_expires_at)),
+            ],
+            label=_("دلیل لغو"),
+            missing=_("دلیل لغو را بنویسید."),
+            effects=_(
+                "لغو برگشت ندارد و دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید. اگر بعداً پولی"
+                " برایش رسید، آن را در پول‌های بلاتکلیف ثبت کنید. اگر ایمیل یا تلگرام مشتری را داشته"
+                " باشیم، به او خبر می‌دهیم."
+            ),
+            done=_("سفارش لغو شد."),
+        )
+
+    def _reason_page(
+        self,
+        request: HttpRequest,
+        order: Order,
+        run: Callable[[str], Any],
+        *,
+        closed: Any,
+        missing: Any,
+        done: Any,
+        **page: Any,
+    ) -> HttpResponse:
+        """A step on the whole order that asks why: first which order it is and what the press
+        does, then the reason, which stays in the order's history."""
+        said: dict[str, Any] = {}
+        if request.method == "POST":
+            note = request.POST.get("note", "")
+            said = {"note": note, "focus": "note", "wrong": {}}
+            try:
+                if not note.strip() and not closed:
+                    said["wrong"] = {"note": missing}
+                else:
+                    run(note)
+                    self.message_user(request, done, messages.SUCCESS)
+                    return self._to_order(request, order.pk)
+            except ValidationError as error:
+                said["message"] = " ".join(error.messages)
+        return render(
+            request,
+            "admin/orders/reason.html",
+            {
+                **self.admin_site.each_context(request),
+                **self._ways(request, order.pk),
+                "opts": self.opts,
+                "order": order,
+                "said": said,
+                "closed": closed,
+                **page,
+            },
+            status=400 if said else 200,
+        )
 
     def _say_it_is_still_sold(self, request: HttpRequest, plan_id: int) -> None:
         """A supplier that could not deliver may still say it can, and the next customer orders."""
@@ -1826,7 +1908,20 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                             ),
                         ),
                     ),
-                    " · ".join(filter(None, (event.get_claim_reason_display(), event.note))),
+                    # Each in its own direction: a note is Persian in an English panel too.
+                    format_html_join(
+                        " · ",
+                        "<bdi>{}</bdi>",
+                        (
+                            (words,)
+                            for words in (
+                                event.get_claim_reason_display(),
+                                _correction_words(event),
+                                event.note,
+                            )
+                            if words
+                        ),
+                    ),
                 )
                 for event in events
             ),
@@ -1834,6 +1929,18 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         if not rows:
             return str(_("برای این سفارش هنوز چیزی ثبت نشده است."))
         return format_html('<ol class="order-timeline">{}</ol>', rows)
+
+
+def _correction_words(event: OrderItemEvent) -> str:
+    """What turned an order back: its two statuses alone do not say it."""
+    if event.from_status and event.to_status == OrderItem.Status.PENDING_PAYMENT:
+        return gettext("ثبت پرداخت لغو شد")
+    if (event.from_status, event.to_status) == (
+        OrderItem.Status.REFUNDED,
+        OrderItem.Status.CANCELLED,
+    ):
+        return gettext("بانک پول را به حساب فروشگاه برگرداند")
+    return ""
 
 
 _SUPPORT_HINT_RE = re.compile(r"^[23456789A-HJ-NP-Za-hj-np-z\s-]{8,20}$")

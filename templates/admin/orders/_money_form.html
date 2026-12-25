@@ -1,0 +1,14 @@
+{% load i18n %}
+{% comment %}What the bank's receipt says, box by box, for every form that records money. What is unusual is asked about once (`cautions`), and right before the button stands what the press does for good (`effects`).{% endcomment %}
+<div class="panel-box"><form method="post" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} novalidate>
+  {% csrf_token %}{% include "admin/orders/_back.html" %}{% for field in form.hidden_fields %}{{ field }}{% endfor %}
+  {% if form.errors %}<div role="alert" class="delivery-error" tabindex="-1"{% if form.non_field_errors %} data-focus-on-load{% endif %}>{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
+  {% if lead %}<p class="delivery-help">{{ lead }}</p>{% endif %}
+  {% for field in form.visible_fields %}
+    {% if field.name == 'refund_ids' %}<fieldset><legend data-required>{{ field.label }}</legend>{{ field }}{{ field.errors }}</fieldset>
+    {% else %}<div class="order-half"><label for="{{ field.id_for_label }}"{% if field.field.required %} data-required{% endif %}>{{ field.label }}</label>{{ field }}{{ field.errors }}{% if field.help_text %}<p class="delivery-help">{{ field.help_text }}</p>{% endif %}</div>{% endif %}
+  {% endfor %}
+  {% if cautions %}<div class="order-final" data-panel-notice="warning" role="alert" tabindex="-1" data-focus-on-load>{% include "admin/notice_cue.html" with tone="warning" only %}<div class="panel-notice__body">{% for key, said in cautions.items %}<p><strong>{{ said }}</strong></p><input type="hidden" name="told" value="{{ key }}">{% endfor %}<p>{% if proceed %}{{ proceed }}{% else %}{% translate "اگر در گردش حساب بانکی هم همین را می‌بینید، «ثبت با همین مشخصات» را بزنید." %}{% endif %}</p></div></div>{% endif %}
+  <div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<p class="panel-notice__body">{{ effects }}</p></div>
+  <button type="submit" class="order-input-action order-input-primary">{% if cautions %}{% translate "ثبت با همین مشخصات" %}{% else %}{{ button }}{% endif %}</button>
+</form></div>

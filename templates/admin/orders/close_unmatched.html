@@ -1,0 +1,31 @@
+{% extends "admin/orders/_page.html" %}{% load i18n fa %}
+{% comment %}What became of money that is no order's payment: which money it is, then the one thing that was done with it.{% endcomment %}
+{% block extrahead %}{{ block.super }}{{ form.media }}{% endblock %}
+{% block way %}{% include "admin/orders/_place_back.html" %}{% endblock %}
+{% block page %}
+<section class="order-now" aria-labelledby="money-title"{% if request.method == "POST" %} data-posted{% endif %}>
+  <h2 id="money-title">{{ title }}</h2>
+  {% if closed %}<p role="status" class="order-now__text">{{ closed }}</p>{% endif %}
+  <dl class="order-facts">
+    <div><dt>{% translate "مبلغ" %}</dt><dd><strong>{{ money.amount|panel_toman }}</strong></dd></div>
+    <div><dt>{% translate "تاریخ رسیدن پول" %}</dt><dd>{{ money.arrived_on|panel_jalali }}</dd></div>
+    <div><dt>{% translate "شماره‌ی پیگیری بانک" %}</dt><dd><bdi dir="ltr" class="order-bank-reference">{{ money.bank_ref }}</bdi></dd></div>
+    {% if money.order_id in money_orders %}<div><dt>{% translate "سفارش" %}</dt><dd><a href="{% url 'admin:orders_order_change' money.order_id %}?return_to={{ here|urlencode:'' }}">{{ money.order.order_number|panel_digits }}</a></dd></div>{% endif %}
+    {% if money.note %}<div><dt>{% translate "یادداشت" %}</dt><dd dir="auto">{{ money.note|linebreaksbr }}</dd></div>{% endif %}
+    {% if closed %}<div><dt>{% translate "وضعیت" %}</dt><dd>{{ money.get_status_display }}</dd></div>{% endif %}
+    <div><dt>{% translate "ثبت‌کننده" %}</dt><dd><bdi dir="ltr">{{ money.created_by|panel_name }}</bdi></dd></div>
+  </dl>
+</section>
+{% if not closed %}
+<section class="panel-section" aria-labelledby="money-way-title">
+  <h2 id="money-way-title">{% translate "با این پول چه شد؟" %}</h2>
+  <nav class="order-queue-tabs" aria-labelledby="money-way-title">{% for key, label, url in ways %}<a href="{{ url }}"{% if key == way %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+  {% if way == "used" %}{% translate "اول پرداخت را در صفحه‌ی همان سفارش ثبت کنید. بعد شماره‌ی سفارش را اینجا بنویسید تا این پول دو بار حساب نشود." as lead %}{% translate "اگر مطمئنید این پول بخشی از همان پرداخت است، «ثبت با همین مشخصات» را بزنید." as proceed %}
+  {% elif way == "returned" %}{% translate "اول پول را به فرستنده برگردانید. بعد این مشخصات را از روی رسید بانک بنویسید." as lead %}
+  {% else %}{% translate "این گزینه برای وقتی است که چنین پولی به حساب نرسیده یا مشخصاتش را اشتباه نوشته‌اید." as lead %}{% endif %}
+  {% translate "بعد از ثبت نمی‌توانید آن را عوض کنید و این پول دیگر بدهی فروشگاه حساب نمی‌شود." as effects %}
+  {% translate "ثبت" as button %}
+  {% include "admin/orders/_money_form.html" %}
+</section>
+{% endif %}
+{% endblock %}

@@ -8,7 +8,7 @@ import logging
 import re
 import uuid
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -52,6 +52,7 @@ from apps.orders.models import (
     OrderItem,
     OrderItemEvent,
     OrderSupportIdentifier,
+    unpaid_deadline,
 )
 from apps.orders.models import (
     support_token as new_support_token,
@@ -719,6 +720,15 @@ def mark_item_refunded(*, item: OrderItem, refund: Refund, actor: User) -> None:
     _input_event(item, actor, OrderItem.Status.CANCELLED, notification="item_refunded")
 
 
+def mark_item_owed_again(*, item: OrderItem, actor: User) -> OrderItemEvent:
+    """A15, A12 taken back; return_transfer holds the order, item and refund locks."""
+    if item.status != OrderItem.Status.REFUNDED:
+        raise ValidationError(gettext_lazy("این محصول بازپرداخت واریزشده ندارد."))
+    item.status = OrderItem.Status.CANCELLED
+    item.save(update_fields=["status"])
+    return _input_event(item, actor, OrderItem.Status.REFUNDED)
+
+
 NO_OPEN_CLAIM = gettext_lazy("برای این محصول درخواست تعویضی باز نیست.")
 MAX_DELAY_HOURS = 72
 
@@ -834,15 +844,18 @@ def _details_due(item: OrderItem, today: date) -> bool:
         ).exists()
     if item.status not in (OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED):
         return False
-    cancelled_at = (
+    moved = (
         item.events.filter(to_status=OrderItem.Status.CANCELLED)
+        # A refund the bank sent back ends nothing anew.
+        .exclude(from_status=OrderItem.Status.REFUNDED)
         .order_by("-pk")
-        .values_list("created_at", flat=True)
+        .values_list("created_at", "order_item__order__cancelled_at")
         .first()
     )
+    # An undone payment closes an order again as of the day it was first closed.
     return (
-        cancelled_at is not None
-        and timezone.localdate(cancelled_at) + timedelta(days=RETENTION_DAYS) <= today
+        moved is not None
+        and timezone.localdate(min(filter(None, moved))) + timedelta(days=RETENTION_DAYS) <= today
     )
 
 
@@ -1725,6 +1738,94 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
             )
 
 
+def undo_payment_refusal(items: Iterable[OrderItem]) -> Any | None:
+    """Why the payment of these items must stay: every one of them has to be waiting still."""
+    statuses = {item.status for item in items}
+    if statuses & {OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED}:
+        return gettext_lazy(
+            "یکی از محصولات این سفارش لغو شده است، پس ثبت پرداخت را نمی‌توانید لغو کنید."
+        )
+    if statuses - {OrderItem.Status.QUEUED, OrderItem.Status.AWAITING_INPUT}:
+        return gettext_lazy(
+            "یکی از محصولات این سفارش تحویل داده شده است، پس ثبت پرداخت را نمی‌توانید لغو کنید."
+        )
+    return None
+
+
+def reopened_by_payment(order: Order) -> bool:
+    """Whether the order was closed when its latest payment found it."""
+    return (
+        OrderItemEvent.objects.filter(
+            order_item__order=order,
+            from_status__in=[OrderItem.Status.PENDING_PAYMENT, OrderItem.Status.CANCELLED],
+            to_status=OrderItem.Status.QUEUED,
+        )
+        .latest("pk")
+        .from_status
+        == OrderItem.Status.CANCELLED
+    )
+
+
+def mark_order_unpaid(*, order: Order, actor: User, note: str) -> None:
+    """`mark_order_paid` taken back; undo_payment holds the buyer, order and payment locks. The
+    order returns to where the payment found it: waiting for payment, or closed."""
+    reopened = reopened_by_payment(order)
+    plans: dict[int, Plan] = {}
+    code: DiscountCode | None = None
+    if reopened:
+        plans = _plans(list(order.items.values_list("plan_id", flat=True)), lock=True)
+        if order.discount_code_id is not None:
+            codes = DiscountCode.objects.select_for_update()
+            code = codes.filter(pk=order.discount_code_id).first()
+    items = list(order.items.select_for_update().defer("customer_input").order_by("pk"))
+    if refusal := undo_payment_refusal(items):
+        raise ValidationError(refusal)
+    undone = []
+    for item in items:
+        before, item.status = item.status, OrderItem.Status.PENDING_PAYMENT
+        item.paid_at = item.due_at = item.sla_paused_at = item.input_requested_at = None
+        item.input_notice = OrderItem.InputNotice.NONE
+        if item.product_snapshot["telegram_required"]:
+            item.input_received_at = None  # asked for only once an order is paid
+        item.save(
+            update_fields=[
+                "status",
+                "paid_at",
+                "due_at",
+                "sla_paused_at",
+                "input_requested_at",
+                "input_notice",
+                "input_received_at",
+            ]
+        )
+        undone.append(_input_event(item, actor, before, note))
+    if not reopened:
+        # A whole day whatever was left: the shop had told this customer they had paid.
+        order.unpaid_expires_at = unpaid_deadline()
+        order.save(update_fields=["unpaid_expires_at"])
+        events.emit("payment_undone", undone[0].pk, order.pk, due_at=order.unpaid_expires_at)
+        return
+    # A payment is taken only after one of two endings, and the history says whose it was.
+    closed = OrderItemEvent.objects.filter(
+        order_item__order=order,
+        from_status=OrderItem.Status.PENDING_PAYMENT,
+        to_status=OrderItem.Status.CANCELLED,
+    ).earliest("pk")
+    _release(
+        order,
+        items,
+        plans,
+        code,
+        at=closed.created_at,
+        reason=(
+            OrderItem.CancelReason.EXPIRED_UNPAID
+            if closed.actor == OrderItemEvent.Actor.SYSTEM
+            else OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT
+        ),
+        notice="payment_undone",
+    )
+
+
 def _take_from_suppliers(items: Sequence[OrderItem], plans: dict[int, Plan]) -> None:
     """The check of the supply counts a paid order from the next minute on. Until then nobody
     else buys its units."""
@@ -2081,6 +2182,20 @@ def run_input_ladder() -> int:
     return stepped
 
 
+_NOT_UNPAID = gettext_lazy("از این بخش فقط سفارش‌های منتظر پرداخت را می‌توان لغو کرد.")
+
+
+def unpaid_cancellation_refusal(items: Iterable[OrderItem]) -> Any | None:
+    """Why the shop cannot cancel these items as an unpaid order. One its customer or the sweep
+    has closed keeps that reason: a payment can still reach it, unlike what the shop cancelled."""
+    statuses = {item.status for item in items}
+    if statuses == {OrderItem.Status.CANCELLED}:
+        return gettext_lazy("این سفارش قبلاً لغو شده است.")
+    if not statuses or statuses - {OrderItem.Status.PENDING_PAYMENT, OrderItem.Status.CANCELLED}:
+        return _NOT_UNPAID
+    return None
+
+
 def _release(
     order: Order,
     items: Sequence[OrderItem],
@@ -2091,6 +2206,7 @@ def _release(
     reason: str,
     actor: User | None = None,
     note: str = "",
+    notice: str = "item_cancelled",
 ) -> bool:
     if items and all(item.status == OrderItem.Status.CANCELLED for item in items):
         return False
@@ -2098,7 +2214,7 @@ def _release(
         item.status not in (OrderItem.Status.PENDING_PAYMENT, OrderItem.Status.CANCELLED)
         for item in items
     ):
-        raise ValidationError("از این بخش فقط سفارش‌های منتظر پرداخت را می‌توان لغو کرد.")
+        raise ValidationError(_NOT_UNPAID)
     # Legacy orders may already contain individually cancelled units.
     pending = [item for item in items if item.status == OrderItem.Status.PENDING_PAYMENT]
     quantities = Counter(item.plan_id for item in pending if item.stock_debited)
@@ -2108,7 +2224,10 @@ def _release(
             quantity = plan.stock_quantity + quantities[plan_id]
             if quantity > 2147483647:
                 raise ValidationError(
-                    "برای لغو این سفارش باید موجودی بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+                    gettext_lazy(
+                        "برای لغو این سفارش باید موجودی بررسی شود. در تلگرام به پشتیبانی پیام"
+                        " بدهید."
+                    )
                 )
             plan.stock_quantity = quantity
             Plan.objects.filter(pk=plan_id).update(stock_quantity=quantity)
@@ -2135,7 +2254,7 @@ def _release(
         )
         released.append(event.pk)
     # One cancellation, one message for the whole order, keyed by its first history row.
-    events.emit("item_cancelled", released[0], order.pk)
+    events.emit(notice, released[0], order.pk)
     order.cancelled_at = at
     order.save(update_fields=["cancelled_at"])
     return True
@@ -2148,7 +2267,9 @@ def _release_redemption(order: Order, code: DiscountCode | None, at: datetime) -
         return
     if code is None or code.used_count < 1:
         raise ValidationError(
-            "برای لغو این سفارش باید کد تخفیف بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+            gettext_lazy(
+                "برای لغو این سفارش باید کد تخفیف بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+            )
         )
     redemption.released_at = at
     redemption.save(update_fields=["released_at"])
@@ -2161,7 +2282,8 @@ def _cancel(
     *, order_id: int, actor: User | None = None, note: str = "", due_at: datetime | None = None
 ) -> Order | None:
     if not isinstance(note, str) or len(note) > 2000:
-        raise ValidationError("دلیل لغو معتبر نیست.")
+        raise ValidationError(gettext_lazy("متن یادداشت را کوتاه‌تر کنید."))
+    note = note.strip()
     account = User.objects.filter(pk=actor.pk, is_active=True).first() if actor else None
     if actor and account is None:
         raise PermissionDenied
@@ -2175,11 +2297,14 @@ def _cancel(
     order = query.select_for_update(of=("self",)).get()
     if due_at is not None and order.unpaid_expires_at > due_at:
         return None
-    operator = (
-        account is not None and account.is_staff and (account.pk != owner_id or bool(note.strip()))
-    )
-    if operator and not note.strip():
-        raise ValidationError("دلیل لغو را بنویسید.")
+    # A member of staff cancels an order of their own as its customer, unless they give a reason.
+    operator = account is not None and account.is_staff and (account.pk != owner_id or bool(note))
+    if operator and not cast(User, account).has_perms(
+        ["orders.change_order", "orders.change_orderitem"]
+    ):
+        raise PermissionDenied
+    if operator and not note:
+        raise ValidationError(gettext_lazy("دلیل لغو را بنویسید."))
     plans = _plans(list(order.items.values_list("plan_id", flat=True)), lock=True)
     code = (
         DiscountCode.objects.select_for_update().filter(pk=order.discount_code_id).first()
@@ -2193,6 +2318,8 @@ def _cancel(
             for item in items
         ):
             return None
+    if operator and (refusal := unpaid_cancellation_refusal(items)) is not None:
+        raise ValidationError(refusal)
     _release(
         order,
         items,

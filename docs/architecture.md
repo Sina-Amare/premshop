@@ -51,8 +51,8 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 | `cms` | Five legal and information pages with protected draft previews ([ADR-0030](decisions/0030-legal-page-drafts.md)). |
 | `cart` | Guest (30-day session) and account carts, sign-in merge and plan availability endpoint. |
 | `orders` | Orders, items and their history, deliveries, customer input, warranty claims, reviews, renewals, holidays, discount codes, support identifiers, delivery-proof codes, order/invoice/tracking pages and the Telegram order panel. |
-| `payments` | Checkout coordination, `Payment` and `Refund` ledgers, operator manual payment confirmation, manual refund execution and daily Tehran reconciliation. The online gateway is not built yet. |
-| `notifications` | Durable email/Telegram outbox, purchase-confirmation and claim discovery, Telegram-first customer routing with 15-minute email fallback, and renewal reminders. |
+| `payments` | Checkout coordination, `Payment` and `Refund` ledgers, manual payments and refund transfers, unmatched money and daily Tehran reconciliation. The online gateway is not built yet. |
+| `notifications` | Durable email/Telegram outbox, its discovery and routing, and renewal reminders. |
 
 `orders.services.place_order` accepts plain `OrderLine` values bridged from the cart by `payments.services.checkout` ([ADR-0018](decisions/0018-shopping-cart-and-guest-checkout.md)), while `cart` and `orders` link renewals (`CartItem.renews`, `cart.services.renewable`). Some earlier apps also read later ones: `accounts` and `catalog` read `orders`, and `orders` reads `payments.models`.
 
@@ -110,7 +110,7 @@ Each email is a trio in `templates/email/` (`<name>.{subject.txt,txt,html}`) reg
 ## Security and database invariants
 
 - **Object-level authorization and privacy:** every customer query filters by owner in SQL; services check model permissions again; private pages are `no-store`; logs and error reports lose tracking and bot tokens.
-- **Encryption and audit triggers:** `customer_input`, `DeliveryField.value`, `Delivery.note`, `ClaimDetail.text` and `OrderSupportIdentifier.support_token` use Fernet (`FIELD_ENCRYPTION_KEY` + rotation fallbacks); every reveal writes `CredentialAccessLog` before decrypting. Trigger `orders_event_immutable` blocks `UPDATE`/`DELETE` on `OrderItemEvent`, and `payments_refund` triggers block deleting refunds, editing executed refunds, exceeding verified payment totals or setting `REFUNDED` without an executed `Refund` row.
+- **Encryption and audit triggers:** `customer_input`, `DeliveryField.value`, `Delivery.note`, `ClaimDetail.text` and `OrderSupportIdentifier.support_token` use Fernet (`FIELD_ENCRYPTION_KEY` + rotation fallbacks); every reveal writes `CredentialAccessLog` before decrypting. PostgreSQL triggers keep every `OrderItemEvent` and money row, let refunds never exceed the verified payment, and allow `REFUNDED` only with an executed `Refund`.
 - **Content Security Policy and the panel's preview:** `core.middleware.ContentSecurityPolicy` lets every shop answer, error pages included, load only this host's files, `data:` images and style attributes; the panel, `/styleguide/` and `/dev/emails/` go without. The panel's live preview runs in a frame sandboxed to `allow-scripts`, so static files answer with `Access-Control-Allow-Origin: *` for its fonts.
 - **Safe HTML, uploads and startup checks:** `test_safe_markup.py` restricts `mark_safe` to three audited helpers; `ReencodedImageField` and banner uploads decode with Pillow and write fresh images under random names; `RejectNul` 404s NUL bytes early; `config/settings/prod.py` refuses startup without valid hosts, HTTPS `SITE_URL`, SMTP settings and distinct encryption keys.
 

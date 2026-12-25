@@ -1,0 +1,10 @@
+{% extends "email/base.html" %}{% load fa %}
+{% block title %}واریز بازگشت وجه انجام نشد{% endblock %}
+{% block preheader %}{% include "email/_refund_returned.txt" %}{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">واریز بازگشت وجه انجام نشد</h1>
+<p>{% include "email/_refund_returned.txt" %}</p>
+<p>برای واریز دوباره، شماره‌ی کارت یا شبای درست را همراه شماره‌ی سفارش در تلگرام برای پشتیبانی بفرستید. حساب باید به نام خودتان باشد.</p>
+<p>پشتیبانی فقط با آیدی <bdi dir="ltr">{{ support.telegram }}</bdi> پیام می‌دهد و هیچ‌وقت رمز کارت یا رمز پویا را از شما نمی‌خواهد.</p>
+{% include "email/_order_notice.html" %}
+{% endblock %}

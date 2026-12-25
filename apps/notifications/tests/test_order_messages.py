@@ -682,8 +682,8 @@ def test_every_message_projects_only_safe_facts(buyer, plan, operator, settings)
             parts = row.subject + row.text_body + row.html_body
             assert "SECRET-INPUT" not in parts and "SECRET-PRODUCT-NOTE" not in parts
             continue
-        if template == "purchase_confirmation":
-            continue
+        if template in ("purchase_confirmation", "refund_returned"):
+            continue  # Each has its own event: a refund that came back is in test_returned_transfer.
         row = services.enqueue_event(
             template,
             900000 + index,

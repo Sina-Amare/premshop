@@ -17,6 +17,9 @@
       {% if original.verified_at %}<div><dt>{% translate "زمان تأیید" %}</dt><dd>{{ original.verified_at|panel_moment }}</dd></div>{% endif %}
       {# A member of staff is an account too, so the same right shows them. #}
       {% if account_href and original.matched_by %}<div><dt>{% translate "ثبت‌کننده" %}</dt><dd><bdi dir="ltr">{{ original.matched_by|panel_name }}</bdi></dd></div>{% endif %}
+      {% if original.undone_at %}<div><dt>{% translate "زمان لغو ثبت" %}</dt><dd>{{ original.undone_at|panel_moment }}</dd></div>
+      {% if account_href %}<div><dt>{% translate "لغوکننده‌ی ثبت" %}</dt><dd><bdi dir="ltr">{{ original.undone_by|panel_name }}</bdi></dd></div>{% endif %}
+      <div><dt>{% translate "دلیل لغو ثبت" %}</dt><dd><bdi>{{ original.undo_reason }}</bdi></dd></div>{% endif %}
     </dl>
   </section>
 </div>

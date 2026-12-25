@@ -73,12 +73,14 @@ def test_a_subject_prints_its_numbers_in_persian_digits(name):
     "name",
     [
         "payment_confirmed",
+        "payment_undone",
         "input_requested",
         "delivery_completed",
         "replacement_rejected",
         "supply_delayed",
         "item_cancelled",
         "item_refunded",
+        "refund_returned",
     ],
 )
 def test_an_order_notice_names_its_state(name):
@@ -106,6 +108,10 @@ EMAIL_VARIANTS: dict[str, tuple[str, dict[str, object]]] = {
     "telegram_changed_moved": (
         "telegram_changed",
         {**EMAIL_PREVIEWS["telegram_changed"], "state": "moved"},
+    ),
+    "payment_undone_closed_again": (
+        "payment_undone",
+        {**EMAIL_PREVIEWS["payment_undone"], "due_at": None, "pill_state": "expired"},
     ),
     "item_cancelled_unpaid_customer": (
         "item_cancelled",

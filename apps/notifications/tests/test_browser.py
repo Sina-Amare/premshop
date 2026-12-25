@@ -71,12 +71,14 @@ def test_order_email_previews(browser, live_server, settings, monkeypatch, width
     page = context.new_page()
     headings = {
         "payment_confirmed": "پرداخت تأیید شد",
+        "payment_undone": "پرداخت این سفارش را اشتباهی ثبت کرده بودیم",
         "input_requested": "برای فعال‌سازی به اطلاعات شما نیاز داریم",
         "delivery_completed": "محصول تحویل شد",
         "replacement_rejected": "درخواست تعویض رد شد",
         "supply_delayed": "زمان تحویل تغییر کرد",
         "item_cancelled": "خرید لغو شد",
         "item_refunded": "بازگشت وجه انجام شد",
+        "refund_returned": "واریز بازگشت وجه انجام نشد",
     }
     try:
         for name, heading in headings.items():

@@ -174,7 +174,7 @@ def test_other_customer_and_forged_operator_cannot_cancel(buyer, plan):
 
 def test_operator_needs_reason_and_no_paid_state_can_be_cancelled(buyer, plan):
     item = place_order(user=buyer, lines=[OrderLine(plan, 1)]).items.get()
-    staff = User.objects.create_user("staff@example.test", is_staff=True)
+    staff = User.objects.create_superuser("staff@example.test")
     with pytest.raises(ValidationError):
         cancel_unpaid_item(item_id=item.pk, actor=staff)
     cancel_unpaid_item(item_id=item.pk, actor=staff, note="درخواست مشتری")

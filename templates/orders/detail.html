@@ -19,6 +19,7 @@
 {% elif state == 'refund_owed' %}
 <h2 id="order-next-title">{{ card.refund|price_html }} را به شما برمی‌گردانیم</h2>
 {% include "orders/_paid_cancel_reason.html" %}
+{% if card.returned %}<p>بانک واریز قبلی را به ما برگرداند. پیش از فرستادن، درستی شماره‌ی کارت یا شبا را بررسی کنید.</p>{% endif %}
 <p data-support-instructions>برای واریز، شماره‌ی کارت یا شبای حسابی به نام خودتان{% if support_identifier %}، شماره‌ی سفارش و شناسه‌ی پشتیبانی{% else %} و شماره‌ی سفارش{% endif %} را در تلگرام برای پشتیبانی بفرستید. پس از دریافت شماره‌ی کارت یا شبا، مبلغ را تا یک روز کاری واریز می‌کنیم.</p>
 {% elif state == 'late' %}
 <h2 id="order-next-title">زمان تحویل {% include "orders/_product_names.html" with names=card.products %} گذشته است</h2>
