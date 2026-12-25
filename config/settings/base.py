@@ -1070,6 +1070,17 @@ UNFOLD = {
                             "accounts.view_panelsigninevent"
                         ),
                     },
+                    {
+                        "title": _("تاریخچه‌ی دیدن اطلاعات محرمانه"),
+                        "icon": "visibility",
+                        "link": reverse_lazy("admin:orders_credentialaccesslog_changelist"),
+                        "about": _(
+                            "هر بار که همکاری اطلاعات فعال‌سازی یا تحویل یک مشتری را باز کرده است، با زمان، سفارش و نشانی شبکه."
+                        ),
+                        "permission": lambda request: request.user.has_perm(
+                            "orders.view_credentialaccesslog"
+                        ),
+                    },
                 ],
             },
         ],

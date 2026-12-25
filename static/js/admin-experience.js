@@ -239,6 +239,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const from = (part) => part.getBoundingClientRect().top - top;
     if (from(row) + row.offsetHeight <= list.clientHeight - 32) return;
     list.scrollTop += from(row) - (list.clientHeight - row.offsetHeight) / 2;
+    // At the list's own end the last rows come first: a whole row on top would push them back down.
+    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 1) return;
     const first = [...list.querySelectorAll('h2, li')].find((part) => from(part) + part.offsetHeight > 0);
     list.scrollTop += from(first);
   });

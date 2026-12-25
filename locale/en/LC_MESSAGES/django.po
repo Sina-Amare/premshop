@@ -9580,3 +9580,40 @@ msgstr "Panel sign-in attempts for staff accounts and their outcomes."
 
 msgid "هشدار ورود به پنل"
 msgstr "Panel sign-in alert"
+
+msgid "تاریخچه‌ی دیدن اطلاعات محرمانه"
+msgstr "Who opened confidential details"
+
+msgid "دیدن اطلاعات محرمانه"
+msgstr "Opening of confidential details"
+
+msgid "هر بار که همکاری اطلاعات فعال‌سازی یا تحویل یک مشتری را باز کرده است، با زمان، سفارش و نشانی شبکه."
+msgstr "Every time a colleague opened a customer's activation or delivery details, with the time, the order and the network address."
+
+msgid "اگر خود مشتری اطلاعاتش را باز کرده باشد، در صفحه‌ی همان سفارش نوشته شده است. هر ردیف یک سال می‌ماند."
+msgstr "When customers open their own details, the page of that order says so. Each row is kept for a year."
+
+msgid "هنوز همکاری این اطلاعات را باز نکرده است"
+msgstr "No colleague has opened these details yet"
+
+msgid "هر بار که همکاری اطلاعات فعال‌سازی یا تحویل یک مشتری را باز کند، اینجا ثبت می‌شود."
+msgstr "Every time a colleague opens a customer's activation or delivery details, it is recorded here."
+
+msgid "همکار"
+msgstr "Colleague"
+
+msgctxt "a date"
+msgid "روز"
+msgstr "Day"
+
+msgid "بار"
+msgstr "openings"
+
+msgid "زمان باز کردن"
+msgstr "Opened at"
+
+msgid "چه چیزی"
+msgstr "What"
+
+msgid "دیدن اطلاعات سفارش %(number)s"
+msgstr "Details of order %(number)s opened"

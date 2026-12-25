@@ -68,6 +68,7 @@ from apps.core.templatetags.fa import panel_name
 from apps.orders import holiday, panel_steps, supply
 from apps.orders import report as order_report
 from apps.orders import status as order_status
+from apps.orders.access_log_admin import AccessLogAdmin
 from apps.orders.discount_admin import DiscountAdmin
 from apps.orders.models import (
     ClaimDetail,
@@ -114,6 +115,7 @@ from apps.payments.selectors import reference_search
 
 admin.site.register(Review, ReviewAdmin)
 admin.site.register(DiscountCode, DiscountAdmin)
+admin.site.register(CredentialAccessLog, AccessLogAdmin)
 
 # Which product and plan an item row is about, read from the purchase record in
 # the same query. An annotation, so no OrderItem is built and the encrypted

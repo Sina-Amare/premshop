@@ -407,6 +407,8 @@ class CredentialAccessLog(models.Model):
 
     class Meta:
         ordering = ["created_at", "pk"]
+        verbose_name = _("دیدن اطلاعات محرمانه")
+        verbose_name_plural = _("تاریخچه‌ی دیدن اطلاعات محرمانه")
         constraints = [
             models.CheckConstraint(
                 condition=Q(target__in=["customer_input", "delivery", "claim_detail"]),

@@ -30,6 +30,11 @@ def owner(client) -> User:
         ("core_mailattempt", "هنوز ایمیلی فرستاده نشده است", "هر ایمیلی که فروشگاه بفرستد"),
         ("core_smsattempt", "هنوز پیامکی فرستاده نشده است", "هر پیامکی که فروشگاه بفرستد"),
         ("notifications_notification", "هنوز پیامی فرستاده نشده است", "پیام‌های هر سفارش"),
+        (
+            "orders_credentialaccesslog",
+            "هنوز همکاری این اطلاعات را باز نکرده است",
+            "هر بار که همکاری اطلاعات فعال‌سازی یا تحویل یک مشتری را باز کند",
+        ),
     ],
 )
 def test_an_empty_log_says_what_will_appear_in_it(client, owner, name, title, explains):
