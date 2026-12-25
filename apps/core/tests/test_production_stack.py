@@ -161,6 +161,46 @@ def test_no_service_gets_a_secret_value_inline():
                 assert password is None or REFERENCE.fullmatch(password), (name, key)
 
 
+def other_images() -> set[str]:
+    return {one["image"] for one in services().values() if "PREMSHOP_IMAGE" not in one["image"]}
+
+
+def test_the_archive_for_the_server_holds_every_image_of_the_stack():
+    """`deploy/pack.sh` reads their names line by line, and the server can pull none."""
+    lines = (DEPLOY / "compose.yaml").read_text(encoding="utf-8").splitlines()
+    found = {line.partition("image: ")[2] for line in lines if re.match(r" *image: ", line)}
+    assert {name for name in found if "PREMSHOP_IMAGE" not in name} == other_images()
+
+
+def workflow(name: str) -> dict:
+    return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+
+
+def test_only_main_leaves_an_archive_and_only_after_every_check_of_the_image():
+    ci = workflow("ci.yml")
+    # YAML reads the key `on` as true.
+    assert ci[True]["push"] == {"branches": ["main"]}
+    steps = ci["jobs"]["image"]["steps"]
+    [upload] = [step for step in steps if "upload-artifact" in step.get("uses", "")]
+    assert upload["if"] == "github.event_name == 'push'"
+    assert steps[-1] is upload
+    commands = [step.get("run", "") for step in steps[:-1]]
+    [packed] = [i for i, command in enumerate(commands) if "deploy/pack.sh" in command]
+    [rehearsed] = [i for i, command in enumerate(commands) if "deploy/rehearse.sh" in command]
+    archive = "premshop-${{ github.sha }}.tar.gz"
+    assert packed < rehearsed and archive in commands[packed] and archive in commands[rehearsed]
+    assert upload["with"]["path"].endswith(archive)
+
+
+@pytest.mark.parametrize("name", ["ci.yml"])
+def test_every_action_is_one_that_cannot_be_changed_under_its_name(name):
+    text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+    used = re.findall(r"uses: ([^\s#]+)", text)
+    assert used
+    for action in used:
+        assert action.startswith("./") or re.search(r"@[0-9a-f]{40}$", action), action
+
+
 def dockerignored(path: str) -> bool:
     """Docker's rule: the last pattern matching the path or a parent directory wins."""
     patterns = [
