@@ -34,7 +34,7 @@ COPY --from=css /build/static/css/app.css static/css/app.css
 # this command's environment, and collectstatic opens no connection with them.
 # input.css is Tailwind's source, which no page loads: its @import names an npm
 # package that manifest storage cannot hash.
-RUN SECRET_KEY=collectstatic ALLOWED_HOSTS=localhost SITE_URL=https://localhost \
+RUN SECRET_KEY=collectstatic SITE_URL=https://localhost PANEL_URL=https://panel.localhost \
     DATABASE_URL=postgres://collectstatic@localhost/collectstatic \
     EMAIL_HOST_USER=collectstatic EMAIL_HOST_PASSWORD=collectstatic ADMIN_PATH=collectstatic/ \
     FIELD_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \

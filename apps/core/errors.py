@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from django.contrib import admin
 from django.contrib.auth.models import AnonymousUser
+from django.core.exceptions import DisallowedHost
 from django.http import (
     HttpRequest,
     HttpResponse,
@@ -37,7 +38,8 @@ PANEL_ERRORS = {
 
 
 def _in_panel(request: HttpRequest) -> bool:
-    return request.path.startswith(reverse("admin:index"))
+    # The routed address: HostPerSide sends a panel address on the shop's host to nowhere.
+    return request.path_info.startswith(reverse("admin:index"))
 
 
 def _panel_error(request: HttpRequest, kind: str, status: int) -> HttpResponse:
@@ -82,7 +84,10 @@ def server_error(request: HttpRequest) -> HttpResponse:
 
 def bad_request(request: HttpRequest, exception: Exception) -> HttpResponse:
     """400.html without a request context, like the 500: a refused Host header or a
-    malformed request must not reach `get_host()` or a table on its way to an answer."""
+    malformed request must not reach `get_host()` or a table on its way to an answer.
+    The panel's own page is for a host that was accepted."""
+    if _in_panel(request) and not isinstance(exception, DisallowedHost):
+        return _panel_error(request, "form" if request.method == "POST" else "missing", 400)
     return HttpResponseBadRequest(render_to_string("400.html", {"support": support.details()}))
 
 
