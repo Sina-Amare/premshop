@@ -55,3 +55,15 @@ One transaction creates and verifies the manual Payment through `confirm_payment
 Orders the customer or the operator cancelled are still refused: the customer places a new order and the payment is recorded there. `can_pay_order` therefore no longer checks the deadline, so starting a gateway payment must check it itself.
 
 **Amendment — 2026-12-24: money for an order its customer cancelled.** Checkout asks for the open order to be paid or cancelled before another is placed, so a customer whose transfer is not confirmed yet may cancel it. By the owner's decision the operator can record that payment too, by the same path and with the same warnings as one that arrives after the deadline. The cancel box and the checkout notice tell a customer who has sent the money to wait. This replaces the refusal above for the customer's own cancellation; what the operator cancelled stays closed.
+
+**Amendment — 2026-12-25.** Four corrections of the manual route, each made from the order's page with a reason or a confirmation.
+
+*An unpaid order* can be cancelled by staff who may change orders. It then closes for good: a payment recorded later is refused, as for every order the operator cancelled.
+
+*A payment on the wrong order* can be undone, by the shop's owner alone and only while every item still waits. Once something was delivered or cancelled, the money has already had an effect that undoing cannot take back, and a cancellation has its own refund. The payment is neither deleted nor reused: it becomes `undone`, a status of its own beside who recorded it, who undid it, when and why, and a trigger keeps it. It is no money anywhere, so totals, reference warnings and refunds pass over it, and the one-verified-payment rule leaves room for the real one. The order returns to where that payment found it. An unpaid order gets a new 24 hours whatever was left, because its customer had been told that it was paid; an order the payment had opened again closes again as of its first closing, so its details are kept no longer than they would have been. The customer gets one message, and a payment message not yet sent is dropped.
+
+*A refund transferred before its cancellation was entered* was refused, although the money had left the account. The form now names the moment the refund became owed and records the bank's own time after a second press. A transfer dated before the order itself stays refused.
+
+*A bank reference already on another order* is named before a payment or a refund is saved, and a second press records it. One transfer may pay for several orders, so it stays a warning.
+
+Rejected: deleting the wrong payment, which loses who recorded it, and marking it `failed`, which says a payment was attempted.
