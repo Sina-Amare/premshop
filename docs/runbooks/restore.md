@@ -1,16 +1,16 @@
 # Restore
 
-`scripts/deploy.py restore` loads a `pg_dump` archive into an empty database, applies missing migrations, and verifies every encrypted field with `manage.py verify_decrypt`. Only when every value decrypts does it start `web` and nginx and wait for `/healthz`. A restore that cannot decrypt fails closed (ADR-0007), so nothing new is written under a wrong key. The workers wait for `start-workers`: the copy knows nothing that happened after it was made, and a worker would cancel every order paid since and tell its customer.
+`scripts/deploy.py restore` loads a `pg_dump` archive into an empty database, applies missing migrations, and verifies every encrypted field with `manage.py verify_decrypt`. Only when every value decrypts do `web` and nginx start (ADR-0007): nothing new is written under a wrong key. The workers wait for `start-workers`: the copy knows nothing that happened after it was made, and a worker would cancel every order paid since and tell its customer.
 
 ## What you need
 
-1. The backup: a `premshop-<time>.dump` from `PREMSHOP_BACKUP_DIR`. It holds no product pictures or films: those are in the `premshop_media` volume. On a new machine `deploy/server/setup.sh` ([deploy.md](deploy.md)), `docker load --input <archive>`, then `python3 scripts/offsite.py fetch`, brings the last backup and the uploads.
+1. The backup: a `premshop-<time>.dump` from `PREMSHOP_BACKUP_DIR`. It holds no product pictures or films: those are in the `premshop_media` volume. A new machine needs `deploy/server/setup.sh`, the escrow's lines (2), both names leading to it, the certificate ([deploy.md](deploy.md)) and `docker load --input <archive>`; then `python3 scripts/offsite.py fetch` brings the last backup and the uploads. Never deploy there first: the next copy, which `fetch` would take, is then of an empty shop.
 2. The environment file with the key that wrote the data: `FIELD_ENCRYPTION_KEY`, and in `FIELD_ENCRYPTION_KEY_FALLBACKS` any older key the backup still holds values under. On a new machine these replace the ones its setup made; they come from the offline escrow copy (ADR-0007), which has the current key's fingerprint and the storage's four lines beside it.
 3. The image to run: the one the state file records as current, or the latest green `main`.
 
 ## Steps
 
-1. Give the restore an empty database. On a new machine there is nothing to do. On the server, first take the provider's snapshot and `python3 scripts/deploy.py backup`, with the settings in [deploy.md](deploy.md). While the old database answers, also print what the older copy lacks ("What the copy does not know"). Then `docker compose down` (with the flags in [deploy.md](deploy.md)) and `docker volume rm premshop_db`, which deletes the database for good: never skip the copy.
+1. Give the restore an empty database. On a new machine there is nothing to do. On the server, first take `python3 scripts/deploy.py backup`, with the settings in [deploy.md](deploy.md). While the old database answers, also print what the older copy lacks ("What the copy does not know"). Then `docker compose down` (with the flags in [deploy.md](deploy.md)) and `docker volume rm premshop_db`, which deletes the database for good: never skip the copy.
 2. Run `python3 scripts/deploy.py restore <dump> premshop:<commit>`, adding `--load <archive>` when the image came as a file.
 3. Read the check: first `Field encryption key fingerprint: <fingerprint>`, then one line per encrypted column, such as `orders.OrderItem.customer_input: 12 decrypted, 0 failed`, then `All 12 encrypted values decrypt.`
 4. It ends with `restored premshop-<time>.dump; premshop:<commit> is running and healthy`, then how old the copy is, and status 0. New orders get numbers above every one given before.

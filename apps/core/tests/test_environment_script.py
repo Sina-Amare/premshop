@@ -6,6 +6,7 @@ import importlib.util
 import re
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -129,6 +130,15 @@ def test_a_value_that_compose_would_alter_is_named(path, capsys, value, named):
     write(path, EMAIL_HOST_PASSWORD=value)
     assert check(path) == int(named)
     assert ("single quotes:\n  EMAIL_HOST_PASSWORD" in capsys.readouterr().out) is named
+
+
+@pytest.mark.parametrize(("days", "named"), [(1, True), (0, False), (-40, False), (None, True)])
+def test_the_mail_counts_first_day_is_past_and_a_date(path, capsys, days, named):
+    """SMTP2GO shows the next reset beside it: with that one all mail about orders stops."""
+    day = "12/10/2026" if days is None else datetime.now(UTC).date() + timedelta(days=days)
+    write(path, EMAIL_QUOTA_RESET_DATE=str(day))
+    assert check(path) == int(named)
+    assert ("EMAIL_QUOTA_RESET_DATE" in capsys.readouterr().out) is named
 
 
 def test_both_templates_do_without_a_line_number(path):

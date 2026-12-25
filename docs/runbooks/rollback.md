@@ -2,7 +2,7 @@
 
 `scripts/deploy.py rollback` checks that the encryption key reads the stored values, switches back to the recorded prior image, stops `supplier-worker` if that image predates it, and waits for `/healthz`. The database stays untouched, which holds while every migration follows [deploy.md](deploy.md), "Migrations the previous image survives".
 
-A deploy that fails its health check returns by itself. This is for a release that passed and then misbehaved.
+This is for a release that passed its health check and then misbehaved; one that fails it returns by itself.
 
 ## Steps
 
@@ -24,4 +24,4 @@ A deploy that fails its health check returns by itself. This is for a release th
 2. `docker compose logs --tail 100 web db redis`: the first error usually names the cause.
 3. Fix that cause. The image the script went back to is already running, so `/healthz` then answers `"status": "ok"` with its commit.
 
-When data has to go back as well, restore the backup the deploy took ([restore.md](restore.md)). That loses every order written since the backup, so it is a last resort, never part of a rollback.
+When data has to go back as well, restore the backup the deploy took ([restore.md](restore.md)). That loses every order since: a last resort.

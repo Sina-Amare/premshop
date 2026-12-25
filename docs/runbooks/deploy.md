@@ -11,7 +11,7 @@
 3. `python3 scripts/environment.py check` names what the file still lacks; `paper` compares the escrow's copy.
 4. Once the shop's name, its `www.` and the panel's lead to the server: `python3 scripts/certificate.py issue --dry-run`, then without `--dry-run`. Its `--help` says what to do when Let's Encrypt cannot be reached.
 5. `docker load < <archive>`, `python3 scripts/environment.py check premshop:<commit>`, and the first deploy, as below.
-6. Make the panel's first account: `docker exec -it premshop-web-1 python manage.py createsuperuser`, with a long random password (never `--noinput`, which skips password rules). Then run `manage.py setup_panel_totp <number>` the same way, yourself, in your own terminal, never through an agent: it prints the authenticator key and ten single-use backup codes once, ends that account's sessions, and clears its spent tries. Re-run it to recover access if both phone and paper codes are lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
+6. Make the panel's first account: `docker exec -it premshop-web-1 python manage.py createsuperuser`, with a long random password (never `--noinput`, which skips password rules). Then run `manage.py setup_panel_totp <number>` the same way, yourself, in your own terminal, never through an agent: it prints the authenticator key and ten single-use backup codes once, ends that account's sessions, and clears its spent tries. Re-run it when phone and paper codes are both lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
 7. `--help` of `offsite.py` and `alarm.py` says what each needs before its first run.
 
 `/etc/cron.d/premshop` then runs the backup and its copy every hour, the alarm every five minutes and the certificate once a day; `journalctl -t premshop-backup`, `-t premshop-alarm` and `-t premshop-certificate` show what they said. Until the first deploy the first two fail, which is right.
@@ -30,12 +30,11 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 
 ## Each deploy
 
-1. Take the provider's snapshot.
-2. Find the commit: a green run of `main` in CI. Its image is `premshop:<commit>`, with the full hash that `/healthz` reports. For a server that reaches no registry, download the run's artifact (kept 30 days; a change of docs alone has none), unpack it and copy the archive there.
-3. Put the checkout on that commit, so the compose file and nginx configuration match the image: `git fetch` then `git checkout <commit>`. A changed file in `deploy/nginx/` is tested first and takes effect with the switch.
-4. Run `nohup python3 scripts/deploy.py deploy premshop:<commit> > deploy.log 2>&1 &`, so a lost connection cannot cut it off, and follow it with `tail -f deploy.log`. Add `--load <archive>` when there is one.
-5. Read the lines starting `deploy:`. A deploy that worked names its backup and ends with `premshop:<commit> is running and healthy` and status 0.
-6. Send that backup off the server: `python3 scripts/offsite.py copy`.
+1. Find the commit: a green run of `main` in CI. Its image is `premshop:<commit>`, with the full hash that `/healthz` reports. For a server that reaches no registry, download the run's artifact (kept 30 days; a change of docs alone has none), unpack it and copy the archive there.
+2. Put the checkout on that commit, so the compose file and nginx configuration match the image: `git fetch` then `git checkout <commit>`. A changed file in `deploy/nginx/` is tested first and takes effect with the switch.
+3. Run `nohup python3 scripts/deploy.py deploy premshop:<commit> > deploy.log 2>&1 &`, so a lost connection cannot cut it off, and follow it with `tail -f deploy.log`. Add `--load <archive>` when there is one.
+4. Read the lines starting `deploy:`. A deploy that worked names its backup and ends with `premshop:<commit> is running and healthy` and status 0.
+5. Send that backup off the server: `python3 scripts/offsite.py copy`.
 
 ## When it stops
 
@@ -55,13 +54,17 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 
 A new Postgres version or setting in `deploy/compose.yaml`, or a newer image from an archive, is applied by hand, because the recreated database may not start on its old data directory:
 
-1. Take the provider's snapshot and a backup ([restore.md](restore.md), step 1).
+1. Take a backup ([restore.md](restore.md), step 1).
 2. A new major version of Postgres cannot read the old data directory: restore that backup into a new volume with the new compose file ([restore.md](restore.md)).
 3. Any other change: `docker compose up --detach --wait db redis` recreates both on their volumes. Once `/healthz` answers, run the deploy.
 
+## After a change in the environment file
+
+A running container keeps the values it was made with, through a `restart` too. Run `python3 scripts/environment.py check premshop:<commit>`, then `dc up --detach --no-deps web worker supplier-worker nginx`. `dc` stands for `docker compose` with the flags at the end of this page.
+
 ## Replacing secrets
 
-For an environment file that leaked. When the server itself was entered, build a new one instead. `dc` stands for `docker compose` with the flags at the end of this page.
+For an environment file that leaked. When the server itself was entered, build a new one instead.
 
 1. Take a backup. Make new SMS, mail and supplier keys beside the old ones.
 2. Write the new values in the file, the old field key in `FIELD_ENCRYPTION_KEY_FALLBACKS`, and test them with `dc run --rm --no-deps web python manage.py check`.
@@ -76,7 +79,7 @@ For an environment file that leaked. When the server itself was entered, build a
    dc run --rm --no-deps --env FIELD_ENCRYPTION_KEY_FALLBACKS= web python manage.py verify_decrypt
    ```
 
-   The last one must succeed and print a new fingerprint. Never use `restart` or `exec` here: those containers keep the old file.
+   The last one must succeed and print a new fingerprint.
 4. Empty the fallback in the file, repeat the third and fourth commands, and run `verify_decrypt` once more.
 5. Delete the old keys at the providers. Keep the old field key in escrow until the last backup made under it is gone.
 
@@ -84,4 +87,4 @@ Everyone signs in again, and the message logs no longer find older messages by n
 
 ## Compose by hand
 
-Every `docker compose` command by hand needs the same flags the script passes: `docker compose --env-file "$PREMSHOP_ENV_FILE" --file deploy/compose.yaml`, with `PREMSHOP_IMAGE` set to the image recorded as current.
+Each command needs the script's flags: `docker compose --env-file "$PREMSHOP_ENV_FILE" --file deploy/compose.yaml`, with `PREMSHOP_IMAGE` set to the image recorded as current.

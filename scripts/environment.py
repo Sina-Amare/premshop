@@ -27,6 +27,7 @@ import secrets
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import UTC, date, datetime
 from getpass import getpass
 from pathlib import Path
 
@@ -112,6 +113,13 @@ def altered(path: str) -> list[str]:
     return [name for name, value in found if "$" in value or (value[:1] != '"' and " #" in value)]
 
 
+def began(day: str) -> bool:
+    try:
+        return date.fromisoformat(day) <= datetime.now(UTC).date()
+    except ValueError:
+        return False
+
+
 def tell(title: str, lines: dict[str, str]) -> None:
     if lines:
         say(f"{title}:")
@@ -134,6 +142,12 @@ def check(options: argparse.Namespace, run: Callable) -> int:
     tell("the shop does not start without", faults)
     changed = dict.fromkeys(altered(options.env_file), "")
     tell("Compose would alter these; put each value in single quotes", changed)
+    misread = {}
+    if "EMAIL_QUOTA_RESET_DATE" in filled and not began(values["EMAIL_QUOTA_RESET_DATE"]):
+        misread["EMAIL_QUOTA_RESET_DATE"] = (
+            "SMTP2GO's last reset, already past, as YYYY-MM-DD: any other stops all mail about orders"
+        )
+    tell("this is not what the line asks for", misread)
     tell(
         "the shop starts without these, but",
         {name: why for name, why in missed.items() if name not in filled},
@@ -142,7 +156,7 @@ def check(options: argparse.Namespace, run: Callable) -> int:
     shared = os.name == "posix" and Path(options.env_file).stat().st_mode & 0o077
     if shared:
         say(f"others can read this file: chmod 600 {options.env_file}")
-    if faults or changed or shared:
+    if faults or changed or misread or shared:
         return 1
     if options.image:
         asked = ["run", "--rm", "--no-deps", "-T", "web", "python", "manage.py", "check"]
