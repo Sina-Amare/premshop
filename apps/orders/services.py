@@ -827,7 +827,7 @@ def delete_expired_details(today: date | None = None) -> int:
         .defer("customer_input")
     )
     deleted = 0
-    for item in candidates:
+    for item in candidates.iterator(chunk_size=500):
         try:
             if _details_due(item, today):
                 deleted += _forget(item.pk, today)
