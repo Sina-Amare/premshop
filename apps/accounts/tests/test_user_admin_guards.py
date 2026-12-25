@@ -90,6 +90,17 @@ def test_guesses_of_the_own_password_are_limited_and_a_right_one_leaves_no_trace
     }
 
 
+def test_saving_many_accounts_does_not_spend_the_networks_sign_in_tries(client, helper):
+    customer = User.objects.create_user(phone="09124445566")
+    # As if other people behind the same address had typed wrong passwords.
+    for _ in range(ratelimit.LOGIN_ATTEMPTS_PER_IP.times - 1):
+        ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_IP, "127.0.0.1")
+    for number in ("09124445567", "09124445568"):
+        data = {"phone": number, "is_active": "on", **OWN}
+        assert client.post(change_url(customer), data).status_code == 302
+    assert ratelimit.remaining(ratelimit.LOGIN_ATTEMPTS_PER_IP, "127.0.0.1") == 1
+
+
 def test_the_history_keeps_the_old_and_the_new_number(client, helper):
     """«شماره‌ی موبایل» alone did not say which number to give back after a slip."""
     customer = User.objects.create_user(phone="09121112233")

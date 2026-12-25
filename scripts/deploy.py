@@ -331,8 +331,8 @@ def check_key(stack: Stack, image: str, options: argparse.Namespace) -> None:
     unread = stack.manage(image, "verify_decrypt", "--allow-empty", check=False).returncode
     if unread and not options.accept_unreadable:
         raise Failed(
-            "the encryption key does not read every stored value, so nothing was switched; "
-            "read what manage.py verify_decrypt printed above"
+            "the encryption key does not read every stored value, or the check could not run, "
+            "so nothing was switched; read what manage.py verify_decrypt printed above"
         )
 
 
