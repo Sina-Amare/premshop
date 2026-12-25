@@ -5,7 +5,7 @@ How each `OrderItem` moves from placement to delivery, claim resolution or refun
 ## Rules and concurrency
 
 - **Services own every transition.** Only `apps/orders/services.py` and `apps/payments/services.py` write `OrderItem.status`.
-- **One lock order everywhere:** buyer `User`, `Cart`, existing `Order` rows, `Payment`, `Product`, `Plan`, `DiscountCode`, then `OrderItem` (and `Refund`), then `UnmatchedMoney`, each group ordered by primary key; paths that start or pause delivery clocks also take one shared advisory lock after payment rows and before items. Every service re-reads state and actor permissions under the lock.
+- **One lock order everywhere:** buyer `User`, `Cart`, existing `Order` rows, `Payment`, `Product`, `Plan`, `DiscountCode`, then `OrderItem` (and `Refund`), then `UnmatchedMoney`, each group ordered by primary key; paths that start or pause delivery clocks also take one shared advisory lock after payment rows and before items. Every service re-reads state and permissions under the lock.
 - **Immutable history in the same transaction.** Every transition writes an `OrderItemEvent` row (`orders_event_immutable` trigger forbids `UPDATE`/`DELETE`). Same-status annotations record moved deadlines, holiday pauses/resumes and retention wipes.
 - **Idempotent replays.** A repeated request returns the first committed result or is refused for a stale `expected_event_id`.
 
@@ -81,7 +81,7 @@ Reasons: `unpaid` (payment unverified), `paid` (its payment stays once delivered
 
 ## Placement, unpaid cancellation and expiry
 
-`payments.services.checkout` locks buyer and cart and calls `orders.services.place_order`. In one transaction it honours `checkout_id` + `submission_digest` replays, refuses new orders during a holiday, expires the buyer's overdue unpaid orders, refuses a second live one or an eleventh order in 24 hours (cancelled ones count), re-prices plans via `effective_price`, checks each `renews` item (delivered, ended under 30 days ago), claims finite stock and `DiscountRedemption`, freezes product/policy/discount snapshots, encrypts `customer_input` and `OrderSupportIdentifier`, and clears the cart.
+`payments.services.checkout` locks buyer and cart and calls `orders.services.place_order`. In one transaction it honours `checkout_id` + `submission_digest` replays, refuses new orders during a holiday, expires the buyer's overdue unpaid orders, refuses a second live one or an eleventh order in 24 hours (cancelled ones count), re-prices plans via `effective_price`, checks each `renews` item (ended under 30 days ago), claims finite stock and `DiscountRedemption`, freezes product/policy/discount snapshots, encrypts `customer_input` and `OrderSupportIdentifier`, and clears the cart.
 
 `cancel_unpaid_order` and the minute `expire_unpaid_orders` sweep release tracked stock and mark `DiscountRedemption.released_at`; paid items stay. A payment recorded afterwards (`A13`) takes back the stock still left and the code's use, even past its limit.
 
@@ -121,11 +121,11 @@ Reasons: `unpaid` (payment unverified), `paid` (its payment stays once delivered
 
 `UnmatchedMoney` lists money beyond or without an order's payment: owed, and on the panel's first page and every daily check, until closed once as used for a payment (undoing it reopens the row), returned, or (owner only) a mistake.
 
-Daily Tehran reconciliation and the order report count each movement once, on its bank day. A bank reference on another order warns there and before saving.
+Daily Tehran reconciliation and the order report count each movement once, on its bank day. A bank reference on another order warns.
 
 ## Support ownership matching
 
-Each order stores an encrypted 12-character `OrderSupportIdentifier`, shown to its signed-in buyer, who alone can rotate it. Staff compare a customer's code in a form that answers only match, mismatch or key-unavailable.
+Each order stores an encrypted 12-character `OrderSupportIdentifier`, shown to its buyer, who alone can rotate it. Staff compare a customer's code in a form that answers only match, mismatch or key-unavailable.
 
 ## History, notifications and customer delivery access
 
