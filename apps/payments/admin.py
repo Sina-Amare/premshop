@@ -1,5 +1,5 @@
 import re
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -11,8 +11,9 @@ from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q, QuerySet
-from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed
-from django.shortcuts import get_object_or_404, render
+from django.forms import Form
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotAllowed
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -25,7 +26,7 @@ from apps.accounts.models import User
 from apps.accounts.validators import phone_search_term
 from apps.core.admin import NOTHING
 from apps.core.admin_lists import ListPageMixin
-from apps.core.admin_return import MissingRecordMixin
+from apps.core.admin_return import MissingRecordMixin, place_name
 from apps.core.admin_site import PanelSearchResult
 from apps.core.formatting import (
     input_jalali,
@@ -52,12 +53,18 @@ from apps.orders.services import (
 from apps.orders.templatetags.order_tones import payment_tone
 from apps.payments.forms import (
     ManualPaymentForm,
+    MistakenMoneyForm,
+    OrderNumberForm,
     ReconciliationForm,
     RefundTransferForm,
     ReturnedTransferForm,
+    ReturnMoneyForm,
+    UnmatchedMoneyForm,
 )
-from apps.payments.models import Payment, Refund, ReturnedTransfer
+from apps.payments.models import Payment, Refund, ReturnedTransfer, UnmatchedMoney
 from apps.payments.selectors import (
+    listed_with,
+    orders_of,
     reconciliation,
     reference_key,
     reference_matches,
@@ -65,15 +72,23 @@ from apps.payments.selectors import (
     sent_together,
 )
 from apps.payments.services import (
+    MONEY_CLOSED,
     PAYMENT_UNDONE,
     SENT_EARLY,
     TRANSFER_RETURNED,
+    drop_unmatched_money,
     execute_refunds,
+    list_unmatched_money,
     record_manual_payment,
     return_transfer,
+    return_unmatched_money,
     sent_early,
     undo_payment,
+    use_unmatched_money,
 )
+
+# The closed rows shown under the open ones.
+CLOSED_MONEY_ROWS = 50
 
 # Keep the payment presentation downstream of orders, like its services.
 admin.site.unregister(Order)
@@ -87,6 +102,16 @@ class PaymentOrderAdmin(OrderAdmin):
                 "reconciliation/",
                 self.admin_site.admin_view(self.reconciliation_view),
                 name="orders_order_reconciliation",
+            ),
+            path(
+                "unmatched/",
+                self.admin_site.admin_view(self.unmatched_view),
+                name="orders_order_unmatched",
+            ),
+            path(
+                "unmatched/<int:money_id>/",
+                self.admin_site.admin_view(self.close_unmatched_view),
+                name="orders_order_close_unmatched",
             ),
             path(
                 "<int:order_id>/refund/",
@@ -166,29 +191,20 @@ class PaymentOrderAdmin(OrderAdmin):
         cautions: dict[str, Any] = {}
         if form.is_bound and form.is_valid():
             cautions = self.reference_caution(request, form.cleaned_data["bank_ref"], order.pk)
-            told = _told(request, cautions)
-            try:
-                with transaction.atomic():
-                    record_manual_payment(
-                        order_id=order.pk,
-                        actor=cast(User, request.user),
-                        amount=form.cleaned_data["amount"],
-                        bank_ref=form.cleaned_data["bank_ref"],
-                    )
-                    if not told:
-                        # Only a trial: what is wrong is said before what is merely unusual.
-                        transaction.set_rollback(True)
-            except ValidationError as error:
-                form.add_error(_box_of(error), error)
-                cautions = {}
-            else:
-                if told:
-                    self.message_user(request, _("پرداخت ثبت شد."), messages.SUCCESS)
-                    # Said again: the form may have been open since before the units were given
-                    # back.
-                    for note in short:
-                        self.message_user(request, note, messages.WARNING)
-                    return self._to_order(request, order.pk)
+            record = partial(
+                record_manual_payment,
+                order_id=order.pk,
+                actor=cast(User, request.user),
+                amount=form.cleaned_data["amount"],
+                bank_ref=form.cleaned_data["bank_ref"],
+            )
+            if _recorded(request, form, cautions, record):
+                self.message_user(request, _("پرداخت ثبت شد."), messages.SUCCESS)
+                # Said again: the form may have been open since before the units were given back.
+                for note in short:
+                    self.message_user(request, note, messages.WARNING)
+                self._say_it_is_still_listed(request, order, form.cleaned_data["bank_ref"])
+                return self._to_order(request, order.pk)
         return render(
             request,
             "admin/orders/manual_payment.html",
@@ -269,7 +285,8 @@ class PaymentOrderAdmin(OrderAdmin):
             missing=_("بنویسید چرا ثبت این پرداخت را لغو می‌کنید."),
             effects=format_html("{} {}", after, told),
             done=_(
-                "ثبت پرداخت لغو شد. اگر پول برای سفارش دیگری بود، پرداخت را برای همان ثبت کنید."
+                "ثبت پرداخت لغو شد. اگر پول به حساب رسیده است، آن را برای سفارش خودش یا در پول‌های"
+                " بلاتکلیف ثبت کنید."
             ),
         )
 
@@ -342,34 +359,26 @@ class PaymentOrderAdmin(OrderAdmin):
                 )
             if early := sent_early(chosen, sent):
                 cautions[f"sent {sent.isoformat()}"] = SENT_EARLY % early
-            told = _told(request, cautions)
-            try:
-                with transaction.atomic():
-                    execute_refunds(
-                        order_id=order.pk,
-                        actor=cast(User, request.user),
-                        early=early is not None,
-                        **{
-                            key: form.cleaned_data[key]
-                            for key in (
-                                "refund_ids",
-                                "amount",
-                                "destination_kind",
-                                "destination_last4",
-                                "bank_ref",
-                                "executed_at",
-                            )
-                        },
+            record = partial(
+                execute_refunds,
+                order_id=order.pk,
+                actor=cast(User, request.user),
+                early=early is not None,
+                **{
+                    key: form.cleaned_data[key]
+                    for key in (
+                        "refund_ids",
+                        "amount",
+                        "destination_kind",
+                        "destination_last4",
+                        "bank_ref",
+                        "executed_at",
                     )
-                    if not told:
-                        transaction.set_rollback(True)  # As for a payment.
-            except ValidationError as error:
-                form.add_error(_box_of(error), error)
-                cautions = {}
-            else:
-                if told:
-                    self.message_user(request, _("واریز بازپرداخت ثبت شد."), messages.SUCCESS)
-                    return self._to_order(request, order.pk)
+                },
+            )
+            if _recorded(request, form, cautions, record):
+                self.message_user(request, _("واریز بازپرداخت ثبت شد."), messages.SUCCESS)
+                return self._to_order(request, order.pk)
         return render(
             request,
             "admin/orders/manual_payment.html",
@@ -413,11 +422,10 @@ class PaymentOrderAdmin(OrderAdmin):
             initial={"expected_event_id": latest.pk},
         )
         if form.is_bound and form.is_valid():
-            try:
-                return_transfer(refund_id=refund.pk, actor=request.user, **form.cleaned_data)
-            except ValidationError as error:
-                form.add_error(_box_of(error), error)
-            else:
+            record = partial(
+                return_transfer, refund_id=refund.pk, actor=request.user, **form.cleaned_data
+            )
+            if _recorded(request, form, {}, record):
                 self.message_user(
                     request,
                     _("برگشت واریز ثبت شد. این مبلغ دوباره در انتظار واریز است."),
@@ -439,6 +447,192 @@ class PaymentOrderAdmin(OrderAdmin):
                 "products": [row.order_item.product_snapshot["name"] for row in together],
                 "elsewhere": self.reference_elsewhere(request, refund.bank_ref, order.pk),
                 "closed": "" if refund.status == Refund.Status.EXECUTED else TRANSFER_RETURNED,
+            },
+            status=400 if form.is_bound else 200,
+        )
+
+    def _say_it_is_still_listed(self, request: HttpRequest, order: Order, reference: str) -> None:
+        """This payment may be money of the list, which would then be counted twice."""
+        for row in listed_with(reference):
+            # What came beyond this order's total stays on the list by right.
+            extra = row.order_id == order.pk and row.amount != order.total_amount
+            if row.status == UnmatchedMoney.Status.OPEN and not extra:
+                url = reverse("admin:orders_order_close_unmatched", args=[row.pk])
+                self.message_user(
+                    request,
+                    format_html(
+                        '{} <a href="{}?as=used&amp;order={}">{}</a>',
+                        _(
+                            "همین شماره‌ی پیگیری در پول‌های بلاتکلیف هم باز است. اگر همان پول است،"
+                            " بنویسید که برای این سفارش بوده است."
+                        ),
+                        url,
+                        order.order_number,
+                        _("تعیین تکلیف پول"),
+                    ),
+                    messages.WARNING,
+                )
+
+    @method_decorator(sensitive_post_parameters())
+    @method_decorator(sensitive_variables())
+    def unmatched_view(self, request: HttpRequest) -> HttpResponse:
+        """Money in the account that is no order's payment: what is open, and the form for more."""
+        if not self.can_record_payment(request):
+            raise PermissionDenied
+        if request.method not in ("GET", "POST"):
+            return HttpResponseNotAllowed(["GET", "POST"])
+        viewable = partial(self.viewable_orders, request)
+        form = UnmatchedMoneyForm(
+            request.POST if request.method == "POST" else None,
+            viewable=viewable,
+            initial={"arrived_on": request.GET.get("day"), "order": request.GET.get("order")},
+        )
+        cautions: dict[str, Any] = {}
+        if form.is_bound and form.is_valid():
+            facts = dict(form.cleaned_data)
+            order = facts.pop("order")
+            cautions = self._money_cautions(request, facts["bank_ref"], order)
+            record = partial(
+                list_unmatched_money,
+                actor=cast(User, request.user),
+                order_id=order.pk if order else None,
+                **facts,
+            )
+            if _recorded(request, form, cautions, record):
+                self.message_user(request, _("پول در فهرست ثبت شد."), messages.SUCCESS)
+                return redirect(with_return_to(request.path, read_return_to(request)))
+        rows = UnmatchedMoney.objects.select_related(
+            "order", "payment__order", "created_by", "closed_by"
+        )
+        waiting = list(rows.filter(status=UnmatchedMoney.Status.OPEN))
+        closed = list(
+            rows.exclude(status=UnmatchedMoney.Status.OPEN).order_by("-closed_at", "-pk")[
+                :CLOSED_MONEY_ROWS
+            ]
+        )
+        return render(
+            request,
+            "admin/orders/unmatched.html",
+            {
+                **self.admin_site.each_context(request),
+                **self._money_way_back(request, "report"),
+                "opts": self.opts,
+                "title": _("پول‌های بلاتکلیف"),
+                "form": form,
+                "cautions": cautions,
+                "waiting": [{"money": row} for row in waiting],
+                "waiting_total": sum(row.amount for row in waiting),
+                "closed": [{"money": row} for row in closed],
+                "row_limit": CLOSED_MONEY_ROWS,
+                "money_orders": viewable(orders_of([*waiting, *closed])),
+                "closes_money": True,
+                "here": page_address(request),
+            },
+            status=400 if form.is_bound else 200,
+        )
+
+    def _money_cautions(
+        self, request: HttpRequest, reference: str, order: Order | None
+    ) -> dict[str, Any]:
+        key, cautions = reference_key(reference), {}
+        if rows := listed_with(reference):
+            cautions[f"listed {key}"] = gettext(
+                "این شماره‌ی پیگیری در همین فهرست برای %(amounts)s هم ثبت شده است."
+            ) % {"amounts": panel_join([panel_toman(row.amount) for row in rows])}
+        # The order it came with has this reference by right: one transfer, more than its total.
+        elsewhere = self.reference_elsewhere(request, reference, order.pk if order else 0)
+        if elsewhere:
+            advice = (
+                ""
+                if order
+                else gettext("اگر اضافه‌ی همان واریز است، شماره‌ی آن سفارش را هم بنویسید.")
+            )
+            cautions[f"reference {key}"] = f"{elsewhere} {advice}".strip()
+        return cautions
+
+    def _money_way_back(self, request: HttpRequest, page: str) -> dict[str, Any]:
+        """Back to where the operator came from, or to the page this one hangs off."""
+        back = read_return_to(request)
+        address = back or reverse(f"admin:orders_order_{page}")
+        return {"return_to": back, "back_href": address, "back_label": place_name(address)}
+
+    @method_decorator(sensitive_post_parameters())
+    @method_decorator(sensitive_variables())
+    def close_unmatched_view(self, request: HttpRequest, money_id: int) -> HttpResponse:
+        """What became of one row: used for an order, sent back, or entered by mistake."""
+        if not self.can_record_payment(request):
+            raise PermissionDenied
+        if request.method not in ("GET", "POST"):
+            return HttpResponseNotAllowed(["GET", "POST"])
+        money = get_object_or_404(
+            UnmatchedMoney.objects.select_related(
+                "order", "payment__order", "created_by", "closed_by"
+            ),
+            pk=money_id,
+        )
+        actor = cast(User, request.user)
+        viewable = partial(self.viewable_orders, request)
+        way = request.GET.get("as") or ("returned" if money.order_id else "used")
+        data = request.POST if request.method == "POST" else None
+        cautions: dict[str, Any] = {}
+        form: Form
+        if way == "used":
+            typed = request.GET.get("order") or (money.order and money.order.order_number)
+            form = OrderNumberForm(data, viewable=viewable, initial={"order": typed})
+        elif way == "returned":
+            form = ReturnMoneyForm(data)
+        elif way == "mistake":
+            if not request.user.is_superuser:
+                raise PermissionDenied
+            form = MistakenMoneyForm(data)
+        else:
+            raise Http404
+        if form.is_bound and form.is_valid():
+            facts = form.cleaned_data
+            record: Callable[[], Any]
+            if way == "used":
+                cautions = _not_the_same_payment(money, facts["order"])
+                record = partial(
+                    use_unmatched_money,
+                    money_id=money.pk,
+                    actor=actor,
+                    order_id=facts["order"].pk,
+                )
+            elif way == "returned":
+                record = partial(return_unmatched_money, money_id=money.pk, actor=actor, **facts)
+            else:
+                record = partial(
+                    drop_unmatched_money, money_id=money.pk, actor=actor, reason=facts["note"]
+                )
+            if _recorded(request, form, cautions, record):
+                self.message_user(request, _("تکلیف این پول مشخص شد."), messages.SUCCESS)
+                return redirect(read_return_to(request) or reverse("admin:orders_order_unmatched"))
+        ways = [("used", _("برای سفارش بود")), ("returned", _("برگرداندیم"))]
+        if request.user.is_superuser:
+            ways.append(("mistake", _("ثبت اشتباه بود")))
+        return render(
+            request,
+            "admin/orders/close_unmatched.html",
+            {
+                **self.admin_site.each_context(request),
+                **self._money_way_back(request, "unmatched"),
+                "opts": self.opts,
+                "title": _("تعیین تکلیف پول"),
+                "money": money,
+                "money_orders": viewable(orders_of([money])),
+                "way": way,
+                "ways": [
+                    (
+                        key,
+                        label,
+                        with_return_to(f"{request.path}?as={key}", read_return_to(request)),
+                    )
+                    for key, label in ways
+                ],
+                "form": form,
+                "cautions": cautions,
+                "closed": "" if money.status == UnmatchedMoney.Status.OPEN else MONEY_CLOSED,
+                "here": page_address(request),
             },
             status=400 if form.is_bound else 200,
         )
@@ -472,6 +666,7 @@ class PaymentOrderAdmin(OrderAdmin):
                 "form": form,
                 # An order opened from this day leads back to this day.
                 "here": page_address(request),
+                "closes_money": self.can_record_payment(request),
                 **report,
             },
             status=400 if form.errors else 200,
@@ -513,6 +708,12 @@ class PaymentOrderAdmin(OrderAdmin):
             context["can_record_payment"] = self.can_record_payment(request) and can_pay_order(obj)
             if request.user.has_perm("payments.view_payment"):
                 context["payment_history"] = obj.payments.select_related("matched_by", "undone_by")
+                context["unmatched_money"] = (
+                    UnmatchedMoney.objects.exclude(status=UnmatchedMoney.Status.MISTAKE)
+                    .filter(Q(order=obj) | Q(payment__order=obj))
+                    .select_related("created_by")
+                )
+                context["closes_money"] = self.can_record_payment(request)
             verified = obj.payments.filter(
                 method=Payment.Method.MANUAL, status=Payment.Status.VERIFIED
             ).first()
@@ -526,22 +727,54 @@ class PaymentOrderAdmin(OrderAdmin):
 
 def _box_of(error: ValidationError) -> str | None:
     """The box a refusal of the service is about, so that box says it itself."""
+    code = getattr(error, "code", None) or ""
+    if code in ("amount", "arrived_on", "order", "note", "returned_on"):
+        return code
     return {
         "amount_mismatch": "amount",
         "before_debt": "bank_time",
         "before_order": "bank_time",
-        "returned_on": "returned_on",
-    }.get(getattr(error, "code", None) or "")
+    }.get(code)
+
+
+def _not_the_same_payment(money: UnmatchedMoney, order: Order) -> dict[str, Any]:
+    """The payment this money is said to be, when it does not look like it: money that came beyond
+    the total, or a second time, is owed back and is no part of that payment."""
+    paid = order.payments.filter(status=Payment.Status.VERIFIED).first()
+    if paid is None or (
+        paid.amount == money.amount
+        and reference_key(paid.bank_ref) == reference_key(money.bank_ref)
+    ):
+        return {}
+    facts = {"amount": panel_toman(paid.amount), "reference": f"\u2066{paid.bank_ref}\u2069"}
+    said = _(
+        "پرداخت این سفارش %(amount)s با شماره‌ی پیگیری %(reference)s ثبت شده است. اگر مشتری این پول"
+        " را اضافه یا دوباره فرستاده است، باید آن را برگردانید."
+    )
+    return {f"payment {paid.pk}": said % facts}
 
 
 def _returned(order: Order) -> QuerySet[ReturnedTransfer]:
     return ReturnedTransfer.objects.filter(refund__order_item__order=order)
 
 
-def _told(request: HttpRequest, cautions: dict[str, Any]) -> bool:
-    """Whether the page this form came from had already said all of these. Each is named by the
-    value it is about, so a value changed since is asked about again."""
-    return cautions.keys() <= set(request.POST.getlist("told"))
+def _recorded(
+    request: HttpRequest, form: Form, cautions: dict[str, Any], record: Callable[[], Any]
+) -> bool:
+    """Records it once the page this form came from has said every caution. Before that it is only
+    a trial, since what is wrong is said before what is merely unusual. Each caution is named by
+    the value it is about, so a value changed since is asked about again."""
+    told = cautions.keys() <= set(request.POST.getlist("told"))
+    try:
+        with transaction.atomic():
+            record()
+            if not told:
+                transaction.set_rollback(True)
+    except ValidationError as error:
+        form.add_error(_box_of(error), error)
+        cautions.clear()
+        return False
+    return told
 
 
 def _day_links(day: date) -> list[dict[str, Any]]:

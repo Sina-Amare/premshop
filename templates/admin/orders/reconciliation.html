@@ -6,7 +6,7 @@
 <section aria-labelledby="reconciliation-title">
   <p class="panel-back"><a href="{% url 'admin:orders_order_report' %}">{% translate "بازگشت به گزارش سفارش‌ها" %}</a></p>
   <h2 id="reconciliation-title" class="sr-only">{% translate "مقایسه‌ی یک روز با حساب بانکی" %}</h2>
-  <p class="report-lead">{% translate "پرداخت‌ها و بازپرداخت‌های یک روز را با گردش حساب بانکی همان روز مقایسه کنید. هر پولی که خارج از درگاه به حساب آمده باید در فهرست پرداخت‌های این صفحه باشد، و هر بازپرداختی که واریز کرده‌اید باید یک برداشت در حساب داشته باشد. کنار شماره‌ی پیگیری تکراری هشدار می‌بینید." %}</p>
+  <p class="report-lead">{% translate "پرداخت‌ها و بازپرداخت‌های یک روز را با گردش حساب بانکی همان روز مقایسه کنید. هر پولی که خارج از درگاه به حساب آمده باید در فهرست پرداخت‌ها یا پول‌های بلاتکلیف این صفحه باشد، و هر بازپرداختی که واریز کرده‌اید باید یک برداشت در حساب داشته باشد. کنار شماره‌ی پیگیری تکراری هشدار می‌بینید." %}</p>
   <div class="reconciliation-choice">
     <form method="get" class="order-payment-form reconciliation-form" novalidate>
       <div><label for="{{ form.day.id_for_label }}">{{ form.day.label }}</label>{{ form.day }}{{ form.day.errors }}</div>
@@ -24,6 +24,11 @@
     <div><dt>{% translate "بدهی جدید به مشتری‌ها" %}</dt><dd>{{ owed_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
     <div><dt>{% translate "بازپرداخت‌های واریزشده" %}</dt><dd>{{ sent_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>
     {% if returned_total %}<div><dt>{% translate "بازپرداخت‌های برگشته از بانک" %}</dt><dd>{{ returned_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>{% endif %}
+    {% if arrived_total %}<div><dt>{% translate "پول‌های بلاتکلیف رسیده" %}</dt><dd>{{ arrived_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>{% endif %}
+    {% if used_total %}<div><dt>{% translate "پرداخت‌شده با پول‌های بلاتکلیف" %}</dt><dd>{{ used_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>{% endif %}
+    {% if sent_back_total %}<div><dt>{% translate "پول‌های بلاتکلیف برگردانده‌شده" %}</dt><dd>{{ sent_back_total|panel_toman_plain }} {% translate "تومان" %}</dd></div>{% endif %}
+    {% if returned_total or arrived_total or used_total or sent_back_total %}<div><dt>{% translate "جمع واریزها به حساب فروشگاه" %}</dt><dd>{{ bank_in|panel_toman_plain }} {% translate "تومان" %}</dd></div>
+    <div><dt>{% translate "جمع برداشت‌ها از حساب فروشگاه" %}</dt><dd>{{ bank_out|panel_toman_plain }} {% translate "تومان" %}</dd></div>{% endif %}
   </dl></div>
   {% if repeated %}{% include "admin/orders/reference_warning.html" %}{% endif %}
 </section>
@@ -54,6 +59,12 @@
     </tr>{% endwith %}{% endfor %}</tbody>
   </table></div>
   {% else %}<p class="work-empty">{% translate "در این روز نه بدهی جدیدی ثبت شد، نه بازپرداختی واریز شد." %}</p>{% endif %}
+</section>
+<section class="panel-section" aria-labelledby="reconciliation-unmatched">
+  <header class="panel-section__head"><h2 id="reconciliation-unmatched">{% translate "پول‌های بلاتکلیف" %}</h2>{% if closes_money %}<a class="order-input-action" href="{% url 'admin:orders_order_unmatched' %}?day={{ form.day.value|urlencode:'' }}&amp;return_to={{ here|urlencode:'' }}#unmatched-add-title">{% translate "ثبت پول بلاتکلیف" %}</a>{% endif %}</header>
+  <p class="panel-section__lead">{% translate "پولی که پرداخت هیچ سفارشی نیست، یا بیشتر از مبلغ سفارش است. تا وقتی تکلیفش مشخص نشود، در همه‌ی روزها اینجا می‌ماند." %}</p>
+  {% if unmatched %}{% include "admin/orders/_unmatched_rows.html" with rows=unmatched day_flags=True %}
+  {% else %}<p class="work-empty">{% translate "پول بلاتکلیفی در حساب نیست." %}</p>{% endif %}
 </section>
 {% endif %}
 </div>

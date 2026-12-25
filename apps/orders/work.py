@@ -12,14 +12,15 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from django.db.models import Exists, Min, OuterRef
+from django.db.models import Count, Exists, Min, OuterRef, Sum
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import ngettext
 
 from apps.core import workers
-from apps.core.formatting import panel_moment, to_panel_digits
+from apps.core.formatting import panel_moment, panel_toman, to_panel_digits
 from apps.orders.models import Order, OrderItem, UnpaidExpirySweep
+from apps.payments.models import UnmatchedMoney
 
 # The check runs every minute, so three missed runs are no longer a slow one.
 EXPIRY_CHECK_LIMIT = timedelta(minutes=3)
@@ -142,6 +143,24 @@ def stopped_jobs(user: Any, expiry: ExpiryCheck, *, suppliers_off: bool = False)
             )
         )
     return jobs
+
+
+def unmatched_job() -> Job | None:
+    """Money in the account that is no order's payment: the shop owes it to someone."""
+    waiting = UnmatchedMoney.objects.filter(status=UnmatchedMoney.Status.OPEN).aggregate(
+        count=Count("pk"), total=Sum("amount")
+    )
+    if not waiting["count"]:
+        return None
+    return Job(
+        key="unmatched",
+        count=waiting["count"],
+        text=ngettext("پول بلاتکلیف در حساب", "پول بلاتکلیف در حساب", waiting["count"]),
+        action=_("تعیین تکلیف"),
+        url=reverse("admin:orders_order_unmatched"),
+        tone="attention",
+        note=_("جمعاً %(total)s") % {"total": panel_toman(waiting["total"])},
+    )
 
 
 def order_jobs(tiles: Iterable[Mapping[str, Any]]) -> list[Job]:

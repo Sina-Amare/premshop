@@ -517,7 +517,7 @@ html:not([dir="rtl"]) .guide-steps li::before{content:counter(step)}
 .report-page .panel-section__head{justify-content:flex-start;align-items:baseline;column-gap:12px}
 .report-page .panel-section__head>.panel-pill{margin-block:-4px}
 .report-lead,.report-note{margin-block:12px;color:var(--panel-text);line-height:1.9;max-inline-size:62rem}
-.report-note a,.report-table a{color:var(--panel-accent);text-decoration:underline}
+.report-note a,.report-table a:not(.order-input-action){color:var(--panel-accent);text-decoration:underline}
 .report-result{margin-block:16px;padding:12px 16px;border:1px solid var(--panel-line);border-radius:8px;font-weight:600;line-height:1.9}
 .report-result[data-tone=problem]{border-color:var(--panel-problem-line);background:var(--panel-problem-bg);color:var(--panel-problem-text)}
 .report-result[data-tone=attention]{border-color:var(--panel-attention-line);background:var(--panel-attention-bg);color:var(--panel-attention-text)}
@@ -601,6 +601,8 @@ html body .status-section__all{color:var(--panel-accent);font-size:13px;font-wei
   .report-orders td{overflow-wrap:anywhere}
 }
 .report-page .reconciliation-table td{vertical-align:baseline}
+.reconciliation-table td:nth-child(2){white-space:nowrap}
+.report-table td>.order-input-action{display:flex;inline-size:fit-content;margin-block-start:8px;white-space:nowrap}
 /* One line for the day: the field, its button and the days beside it. */
 .reconciliation-choice,.reconciliation-form,.reconciliation-choice>nav{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px}
 .reconciliation-choice{gap:12px 32px;margin-block:16px}

@@ -111,7 +111,7 @@ from apps.orders.services import (
     reveal_delivery,
     unpaid_cancellation_refusal,
 )
-from apps.orders.work import expiry_check, order_jobs, stopped_jobs
+from apps.orders.work import expiry_check, order_jobs, stopped_jobs, unmatched_job
 from apps.payments.models import Payment, Refund
 from apps.payments.selectors import reference_search
 
@@ -694,6 +694,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         start = order_report.period_start(key, timezone.now())
         orders = self.get_queryset(request)
         sees_money = user.has_perms(["payments.view_payment", "payments.view_refund"])
+        unmatched = unmatched_job() if self.panel_rights(request).record_payment else None
         context: dict[str, Any] = {
             **self.admin_site.each_context(request),
             "opts": self.opts,
@@ -704,6 +705,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             "jobs": [
                 *stopped_jobs(user, expiry_check(timezone.now())),
                 *order_jobs(queue_overview(user)),
+                *([unmatched] if unmatched else []),
             ],
             "money": order_report.money(start, orders) if sees_money else None,
             "groups": order_report.grouped_orders(start, orders),
@@ -1021,8 +1023,9 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             label=_("دلیل لغو"),
             missing=_("دلیل لغو را بنویسید."),
             effects=_(
-                "لغو برگشت ندارد و دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید. اگر ایمیل یا"
-                " تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم."
+                "لغو برگشت ندارد و دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید. اگر بعداً پولی"
+                " برایش رسید، آن را در پول‌های بلاتکلیف ثبت کنید. اگر ایمیل یا تلگرام مشتری را داشته"
+                " باشیم، به او خبر می‌دهیم."
             ),
             done=_("سفارش لغو شد."),
         )

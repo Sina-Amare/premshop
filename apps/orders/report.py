@@ -15,7 +15,7 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.orders import status as order_status
 from apps.orders.models import Order, OrderItem
-from apps.payments.models import Payment, Refund, ReturnedTransfer
+from apps.payments.models import Payment, Refund, ReturnedTransfer, UnmatchedMoney
 
 TEHRAN = ZoneInfo("Asia/Tehran")
 # The period's key, its tab label, and how many Tehran days it covers (None: since the start).
@@ -52,17 +52,23 @@ def period_start(key: str, now: datetime) -> datetime | None:
 
 
 def money(start: datetime | None, orders: QuerySet[Order]) -> dict[str, Any]:
-    """Payments verified, refunds sent and those the bank sent back in the period, and the
-    refunds still owed now."""
+    """What came in and went out in the period, as the daily bank check counts it, and what the
+    shop still owes now."""
     payments = Payment.objects.filter(status=Payment.Status.VERIFIED, order__in=orders)
     sent = Refund.objects.filter(status=Refund.Status.EXECUTED, order_item__order__in=orders)
     first_sent = ReturnedTransfer.objects.filter(refund__order_item__order__in=orders)
     returned = first_sent
+    listed = UnmatchedMoney.objects.exclude(status=UnmatchedMoney.Status.MISTAKE)
+    used = listed.filter(payment__order__in=orders)
+    arrived, sent_back = listed, listed.filter(status=UnmatchedMoney.Status.RETURNED)
     if start is not None:
         payments = payments.filter(verified_at__gte=start)
         sent = sent.filter(executed_at__gte=start)
         first_sent = first_sent.filter(executed_at__gte=start)
         returned = returned.filter(returned_on__gte=start.date())
+        arrived = arrived.filter(arrived_on__gte=start.date())
+        used = used.filter(payment__verified_at__gte=start)
+        sent_back = sent_back.filter(returned_on__gte=start.date())
     owed = Refund.objects.filter(status=Refund.Status.OWED, order_item__order__in=orders)
 
     def figure(*parts: QuerySet[Any]) -> dict[str, Any]:
@@ -72,16 +78,23 @@ def money(start: datetime | None, orders: QuerySet[Order]) -> dict[str, Any]:
             "count": sum(row["count"] for row in rows),
         }
 
-    figures = {
+    figures: dict[str, Any] = {
         "received": figure(payments),
         # A transfer that came back went out all the same.
         "sent": figure(sent, first_sent),
         "returned": figure(returned),
+        "arrived": figure(arrived),
+        # Counted by its payment as well, on that payment's day.
+        "used": figure(used),
+        "sent_back": figure(sent_back),
         "owed": figure(owed),
+        "unmatched": figure(listed.filter(status=UnmatchedMoney.Status.OPEN)),
     }
-    figures["net"] = (
-        figures["received"]["total"] - figures["sent"]["total"] + figures["returned"]["total"]
+    into, out = ("received", "returned", "arrived"), ("sent", "used", "sent_back")
+    figures["net"] = sum((figures[name]["total"] for name in into), Decimal(0)) - sum(
+        (figures[name]["total"] for name in out), Decimal(0)
     )
+    figures["debt"] = figures["owed"]["total"] + figures["unmatched"]["total"]
     return figures
 
 

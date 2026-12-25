@@ -13,11 +13,12 @@ from typing import Any, cast
 from django.conf import settings
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_variables
+from psycopg.errors import UniqueViolation
 
 from apps.accounts.models import User
 from apps.accounts.otp import normalize_digits, normalize_email
@@ -43,7 +44,7 @@ from apps.orders.services import (
     replay_checkout,
     undo_payment_refusal,
 )
-from apps.payments.models import Payment, Refund, ReturnedTransfer
+from apps.payments.models import Payment, Refund, ReturnedTransfer, UnmatchedMoney
 from apps.payments.selectors import sent_together
 
 QUOTE_SALT = "payments.quote"
@@ -88,6 +89,28 @@ def _bank_reference(bank_ref: str) -> str:
             _("شماره‌ی پیگیری بانک را وارد کنید. این شماره حداکثر ۶۴ کاراکتر دارد.")
         )
     return to_latin_digits(bank_ref.strip())
+
+
+def _destination(kind: str, last4: str) -> str:
+    """The last four digits of where money was sent; no more of the number is ever kept."""
+    if isinstance(last4, str):
+        last4 = last4.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    if (
+        kind not in Refund.Destination.values
+        or not isinstance(last4, str)
+        or not re.fullmatch(r"[0-9]{4}", last4)
+    ):
+        raise ValidationError(_("کارت یا شبا را انتخاب کنید و چهار رقم آخر شماره‌اش را وارد کنید."))
+    return last4
+
+
+def _whole_toman(amount: Decimal) -> bool:
+    return (
+        isinstance(amount, Decimal)
+        and amount.is_finite()
+        and amount > 0
+        and amount == amount.to_integral_value()
+    )
 
 
 @sensitive_variables()
@@ -167,6 +190,10 @@ def undo_payment(*, payment_id: int, actor: User, reason: str) -> Payment:
     payment.status, payment.undone_by = Payment.Status.UNDONE, account
     payment.undone_at, payment.undo_reason = timezone.now(), reason
     payment.save(update_fields=["status", "undone_by", "undone_at", "undo_reason"])
+    # Money of the list that this payment counted is in the account all the same.
+    payment.unmatched_money.update(
+        status=UnmatchedMoney.Status.OPEN, payment=None, closed_by=None, closed_at=None
+    )
     mark_order_unpaid(order=order, actor=account, note=reason)
     return payment
 
@@ -208,16 +235,7 @@ def execute_refunds(
     ):
         raise ValidationError(_("انتخاب کنید کدام بازپرداخت‌ها را واریز کرده‌اید."))
     bank_ref = _bank_reference(bank_ref)
-    if isinstance(destination_last4, str):
-        destination_last4 = destination_last4.translate(
-            str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
-        )
-    if (
-        destination_kind not in Refund.Destination.values
-        or not isinstance(destination_last4, str)
-        or not re.fullmatch(r"[0-9]{4}", destination_last4)
-    ):
-        raise ValidationError(_("کارت یا شبا را انتخاب کنید و چهار رقم آخر شماره‌اش را وارد کنید."))
+    destination_last4 = _destination(destination_kind, destination_last4)
     if (
         not isinstance(executed_at, datetime)
         or timezone.is_naive(executed_at)
@@ -252,12 +270,7 @@ def execute_refunds(
         )
     if any(items[refund.order_item_id].status != OrderItem.Status.CANCELLED for refund in refunds):
         raise ValidationError(_("یکی از محصولات انتخابی در انتظار بازپرداخت نیست."))
-    if (
-        not isinstance(amount, Decimal)
-        or not amount.is_finite()
-        or amount <= 0
-        or amount != amount.to_integral_value()
-    ):
+    if not _whole_toman(amount):
         raise ValidationError(_("مبلغ واریز باید با جمع بازپرداخت‌های انتخاب‌شده یکی باشد."))
     total = sum(refund.amount for refund in refunds)
     if amount != total:
@@ -362,6 +375,158 @@ def return_transfer(
     # One transfer, one message, whatever it carried.
     events.emit("refund_returned", moves[0].pk, order.pk)
     return together
+
+
+MONEY_LISTED = _("همین پول قبلاً در پول‌های بلاتکلیف ثبت شده است.")
+MONEY_CLOSED = _("تکلیف این پول قبلاً مشخص شده است.")
+
+
+@sensitive_variables()
+@transaction.atomic
+def list_unmatched_money(
+    *,
+    actor: User,
+    amount: Decimal,
+    bank_ref: str,
+    arrived_on: date,
+    order_id: int | None = None,
+    note: str = "",
+) -> UnmatchedMoney:
+    """Money that reached the account and is no order's payment, or is more than its order costs."""
+    account = _payment_operator(actor)
+    bank_ref = _bank_reference(bank_ref)
+    if not _whole_toman(amount):
+        raise ValidationError(_("مبلغ را به تومان و بدون اعشار وارد کنید."), code="amount")
+    if arrived_on > timezone.localdate():
+        raise ValidationError(
+            _("این روز هنوز نرسیده است. روزی را بنویسید که پول به حساب رسیده است."),
+            code="arrived_on",
+        )
+    note = _short_note(note)
+    try:
+        with transaction.atomic():
+            return UnmatchedMoney.objects.create(
+                amount=amount,
+                bank_ref=bank_ref,
+                arrived_on=arrived_on,
+                order_id=order_id,
+                note=note,
+                created_by=account,
+            )
+    except IntegrityError as error:
+        # The same line of the bank's list, or two presses at once.
+        if not isinstance(error.__cause__, UniqueViolation):
+            raise
+        raise ValidationError(MONEY_LISTED) from error
+
+
+def _short_note(note: str) -> str:
+    note = note.strip()
+    if len(note) > 2000:
+        raise ValidationError(_("متن یادداشت را کوتاه‌تر کنید."), code="note")
+    if re.search(r"\d{16}", re.sub(r"[\s-]", "", note)):
+        raise ValidationError(
+            _("شماره‌ی کامل کارت یا شبا را اینجا ننویسید. چهار رقم آخر کافی است."), code="note"
+        )
+    return note
+
+
+def _open_money(money_id: int) -> UnmatchedMoney:
+    """The row, held until it is closed. The last lock, after an order's and its payment's."""
+    row = UnmatchedMoney.objects.select_for_update().get(pk=money_id)
+    if row.status != UnmatchedMoney.Status.OPEN:
+        raise ValidationError(MONEY_CLOSED)
+    return row
+
+
+def _close_money(row: UnmatchedMoney, account: User, status: str, **facts: Any) -> UnmatchedMoney:
+    facts = {**facts, "status": status, "closed_by": account, "closed_at": timezone.now()}
+    for name, value in facts.items():
+        setattr(row, name, value)
+    row.save(update_fields=list(facts))
+    return row
+
+
+@transaction.atomic
+def use_unmatched_money(*, money_id: int, actor: User, order_id: int) -> UnmatchedMoney:
+    """The money was for this order, whose payment now counts it."""
+    account = _payment_operator(actor)
+    order = _payment_order(order_id)
+    payment = order.payments.select_for_update().filter(status=Payment.Status.VERIFIED).first()
+    if payment is None:
+        raise ValidationError(
+            _("پرداخت این سفارش هنوز ثبت نشده است. اول آن را در صفحه‌ی سفارش ثبت کنید."),
+            code="order",
+        )
+    row = _open_money(money_id)
+    if row.arrived_on > timezone.localdate(cast(datetime, payment.verified_at)):
+        raise ValidationError(
+            _("این پول بعد از ثبت پرداخت این سفارش رسیده است، پس در آن پرداخت حساب نشده است."),
+            code="order",
+        )
+    left = payment.amount - sum(payment.unmatched_money.values_list("amount", flat=True))
+    if row.amount > left:
+        # shortcut: a row is used whole, so the owner enters it again as two; split it here if
+        # that comes up often.
+        raise ValidationError(
+            _(
+                "این پول از پرداخت سفارش بیشتر است (%(left)s). مدیر فروشگاه باید این ردیف را «ثبت"
+                " اشتباه» کند و پول را در دو ردیف دوباره بنویسد."
+            ),
+            code="order",
+            params={"left": panel_toman(left)},
+        )
+    return _close_money(row, account, UnmatchedMoney.Status.USED, payment=payment)
+
+
+@sensitive_variables()
+@transaction.atomic
+def return_unmatched_money(
+    *,
+    money_id: int,
+    actor: User,
+    returned_on: date,
+    destination_kind: str,
+    destination_last4: str,
+    bank_ref: str,
+) -> UnmatchedMoney:
+    """The shop sent the money back to whoever it came from."""
+    account = _payment_operator(actor)
+    bank_ref = _bank_reference(bank_ref)
+    destination_last4 = _destination(destination_kind, destination_last4)
+    row = _open_money(money_id)
+    if returned_on < row.arrived_on:
+        raise ValidationError(
+            _("این پول در %(day)s رسیده است و نمی‌توانید پیش از آن برگردانده باشید."),
+            code="returned_on",
+            params={"day": panel_jalali(row.arrived_on)},
+        )
+    if returned_on > timezone.localdate():
+        raise ValidationError(
+            _("این روز هنوز نرسیده است. روزی را بنویسید که پول را واریز کرده‌اید."),
+            code="returned_on",
+        )
+    return _close_money(
+        row,
+        account,
+        UnmatchedMoney.Status.RETURNED,
+        returned_on=returned_on,
+        destination_kind=destination_kind,
+        destination_last4=destination_last4,
+        return_ref=bank_ref,
+    )
+
+
+@transaction.atomic
+def drop_unmatched_money(*, money_id: int, actor: User, reason: str) -> UnmatchedMoney:
+    """It never came, or was entered wrongly, so the shop owes it to nobody."""
+    account = _owner(actor)
+    reason = _short_note(reason)
+    if not reason:
+        raise ValidationError(_("بنویسید چرا این ردیف اشتباه است."), code="note")
+    return _close_money(
+        _open_money(money_id), account, UnmatchedMoney.Status.MISTAKE, reason=reason
+    )
 
 
 @dataclass(frozen=True)

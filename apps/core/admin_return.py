@@ -41,6 +41,7 @@ PLACES: dict[str, Any] = {
     "orders_order_change": _("سفارش"),
     "orders_order_report": _("گزارش سفارش‌ها"),
     "orders_order_reconciliation": _("مقایسه‌ی یک روز با حساب بانکی"),
+    "orders_order_unmatched": _("پول‌های بلاتکلیف"),
     "orders_review_change": _("نظر مشتری"),
     "payments_payment_changelist": _("پرداخت‌ها"),
     "accounts_user_change": _("مشتری"),

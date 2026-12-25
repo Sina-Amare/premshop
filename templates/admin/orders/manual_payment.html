@@ -5,6 +5,8 @@
 <section class="order-now" aria-labelledby="manual-payment-title"{% if request.method == "POST" %} data-posted{% endif %}>
   <h2 id="manual-payment-title">{{ title }}</h2>
   {% if closed %}<p role="status" class="order-now__text">{{ closed }}</p>
+  {% if not refund_transfer %}<p class="order-now__text">{% translate "اگر پولی برای این سفارش به حساب رسیده است، آن را در پول‌های بلاتکلیف ثبت کنید." %}</p>
+  <div class="order-actions"><a class="order-input-action" href="{% url 'admin:orders_order_unmatched' %}?order={{ order.order_number }}#unmatched-add-title">{% translate "ثبت پول بلاتکلیف" %}</a></div>{% endif %}
   {% elif refund_transfer %}
   <p class="order-now__text">{% translate "مشتری شماره‌ی کارت یا شبا و شناسه‌ی پشتیبانی‌اش را در تلگرام می‌فرستد. پیش از واریز، مطمئن شوید شناسه برای همین سفارش است." %}</p>
   <div class="order-actions"><a class="order-input-action" href="{{ order_href }}#support-token">{% translate "بررسی شناسه‌ی پشتیبانی" %}</a></div>

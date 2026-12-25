@@ -51,7 +51,7 @@ def test_the_page_says_which_payment_and_what_happens_then_the_press_does_it(ord
     answer = client.post(url(payment), {"note": REASON}, follow=True)
     assert answer.redirect_chain[0][0].startswith(page(order))
     body = answer.content.decode()
-    assert "اگر پول برای سفارش دیگری بود، پرداخت را برای همان ثبت کنید." in body
+    assert "آن را برای سفارش خودش یا در پول‌های بلاتکلیف ثبت کنید." in body
     # The order's page: the payment that was undone and by whom, why in the history of each
     # product, and the way to a real one.
     assert "ثبت اشتباه" in body and "لغوکننده‌ی ثبت" in body
