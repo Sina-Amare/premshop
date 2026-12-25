@@ -1,6 +1,6 @@
 # Deploy
 
-`scripts/deploy.py deploy` backs up the database, migrates with the new image, checks that the encryption key reads the stored values, switches the workers and then `web`, waits for `/healthz` and the first page, and checks that each worker runs cleanly. On failure it returns to the prior image and exits 1. CI rehearses this via `deploy/rehearse.sh`.
+`scripts/deploy.py deploy` backs up the database, migrates with the new image, checks that the encryption key reads the stored values, switches the workers and then `web`, waits for `/healthz` and the first page, and checks that each worker runs cleanly. On failure it returns to the prior image and exits 1. CI rehearses this and a restore (`deploy/rehearse.sh`).
 
 ## Once per server
 
@@ -14,7 +14,7 @@ The script needs only the server's own `python3` and Docker. It reads these from
 | `PREMSHOP_HEALTH_URL` | the address of `/healthz` the script checks, on a host `ALLOWED_HOSTS` accepts |
 | `PREMSHOP_TLS_DIR` | the directory of `fullchain.pem` and `privkey.pem`, as copies: certbot's `live` folder holds links that lead out of it |
 
-After each renewal copy both files there and run `docker compose exec nginx kill -HUP 1`. Until then nginx serves the old certificate, and once that expires every deploy and rollback fails its health check.
+After each renewal copy both files there and run `docker compose exec nginx kill -HUP 1`. Until then nginx serves the old certificate.
 
 After the first deploy, make the panel's first account: `manage.py createsuperuser` in the `web` service, with a long random password and never with `--noinput`, which skips the password rules. `manage.py changepassword <number>` replaces a forgotten one and ends that account's sign-ins. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists the accounts that enter the panel.
 
@@ -50,7 +50,7 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 ## When it stops
 
 - **`another command holds`**: nothing changed. A deploy, backup, rollback or restore is running: wait for it to end.
-- **`workers still wait`**: nothing changed. The shop was restored: finish [restore.md](restore.md) first.
+- **`workers still wait`**: nothing changed. Finish [restore.md](restore.md) first.
 - **`changes the db or redis service`**: nothing changed. A deploy never recreates either: see "Changing db or redis" below, or "Replacing secrets" after a new password.
 - **`only ... MB free on the disk`**: nothing changed. A deploy needs 1 GB. Remove old images by name, never one the state file names.
 - **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. The database container is down or refused `pg_dump`, or the disk is full: `docker compose ps db`, then its logs, and `df -h`.

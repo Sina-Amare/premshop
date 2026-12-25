@@ -81,6 +81,8 @@ class Docker:
         elif "pg_restore" in args and "/dev/null" in args:
             returncode = 0 if stdin.read() == DUMP else 1
         elif "pg_restore" in args and "--list" in args:
+            # What it says against an archive, a newer Postgres for one, is for the operator.
+            assert not kwargs.get("capture_output")
             output = (
                 f";\n; Archive created at {self.copied:%Y-%m-%d %H:%M:%S} UTC\n;     dbname: x\n"
             )
@@ -573,7 +575,7 @@ def test_a_restore_that_cannot_decrypt_fails_and_the_site_stays_closed(paths):
     assert main(docker, paths, "restore", str(paths["dump"]), NEW) != 0
     assert "switch" not in docker.steps()
     assert docker.running is None
-    assert not paths["state"].exists()
+    assert recorded(paths)["current"] is None
 
 
 def test_a_restore_accepts_a_backup_with_no_encrypted_value_only_when_asked(paths):
@@ -675,13 +677,47 @@ def test_a_restore_starts_no_worker_until_the_operator_says_so(paths, capsys):
     assert last_up[-2:] == ["worker", "supplier-worker"]
 
 
+@pytest.mark.parametrize("before", [None, OLD], ids=["new machine", "old server"])
+def test_the_workers_wait_also_when_the_shop_opened_but_its_address_does_not_answer(paths, before):
+    if before:
+        record(paths, before)
+    paths["dump"].write_bytes(DUMP)
+    docker = Docker(broken={NEW})
+    assert main(docker, paths, "restore", str(paths["dump"]), NEW) == 1
+    assert docker.running == NEW, "the shop is left open"
+    docker.broken.clear()
+    assert main(docker, paths, "deploy", "premshop:cccc333") != 0
+    assert not any("up" in args and "worker" in args for args in docker.calls)
+    assert main(docker, paths, "start-workers") == 0
+
+
+@pytest.mark.parametrize("step", ["--single-transaction", "migrate", "verify_decrypt", "static"])
+def test_a_restore_that_was_cut_off_is_not_finished_by_a_deploy(paths, step):
+    record(paths, OLD)
+    paths["dump"].write_bytes(DUMP)
+    docker = Docker()
+    docker.failing = {step}
+    assert main(docker, paths, "restore", str(paths["dump"]), NEW) != 0
+    docker.failing.clear()
+    assert main(docker, paths, "deploy", NEW) != 0
+    assert not any("up" in args and "worker" in args for args in docker.calls)
+
+
+def test_a_backup_with_a_damaged_value_can_be_restored_once_that_is_accepted(paths):
+    paths["dump"].write_bytes(DUMP)
+    docker = Docker(decrypts=False)
+    restore = ("restore", str(paths["dump"]), NEW, "--accept-unreadable")
+    assert main(docker, paths, *restore) == 0
+    assert docker.running == NEW and recorded(paths)["workers_wait"]
+
+
 def test_nothing_else_starts_the_workers_of_a_restored_shop(paths, capsys):
     paths["dump"].write_bytes(DUMP)
     docker = Docker()
     assert main(docker, paths, "restore", str(paths["dump"]), OLD) == 0
     before = len(docker.calls)
     assert main(docker, paths, "deploy", NEW) != 0
-    assert len(docker.calls) == before and "run start-workers first" in capsys.readouterr().out
+    assert len(docker.calls) == before and "workers still wait" in capsys.readouterr().out
     assert main(docker, paths, "start-workers") == 0
     assert main(docker, paths, "deploy", NEW) == 0
     # Asked for on a shop that runs, it keeps the image a rollback returns to.

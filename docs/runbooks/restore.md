@@ -12,10 +12,10 @@
 
 1. Give the restore an empty database. On a new machine there is nothing to do. On the server, first take the provider's snapshot and `python3 scripts/deploy.py backup`, with the settings in [deploy.md](deploy.md). While the old database answers, also print what the older copy lacks ("What the copy does not know"). Then `docker compose down` (with the flags in [deploy.md](deploy.md)) and `docker volume rm premshop_db`, which deletes the database for good: never skip the copy.
 2. Run `python3 scripts/deploy.py restore <dump> premshop:<commit>`, adding `--load <archive>` when the image came as a file.
-3. Read the check: first `Field encryption key fingerprint: <fingerprint>`, eight characters that name the key without revealing it, then one line per encrypted column, such as `orders.OrderItem.customer_input: 12 decrypted, 0 failed`, then `All 12 encrypted values decrypt.`
-4. A restore that worked prints `restored premshop-<time>.dump; premshop:<commit> is running and healthy`, then how old the copy is, and ends with status 0. New orders get numbers above every one given before.
+3. Read the check: first `Field encryption key fingerprint: <fingerprint>`, then one line per encrypted column, such as `orders.OrderItem.customer_input: 12 decrypted, 0 failed`, then `All 12 encrypted values decrypt.`
+4. It ends with `restored premshop-<time>.dump; premshop:<commit> is running and healthy`, then how old the copy is, and status 0. New orders get numbers above every one given before.
 5. Sign in (a backup keeps nobody signed in) as a customer whose order the backup holds, and open that order.
-6. After a real loss, go through the next section, then run `python3 scripts/deploy.py start-workers`. A drill ends before it.
+6. After a real loss, go through the next section, then run `python3 scripts/deploy.py start-workers`.
 
 ## What the copy does not know
 
@@ -47,11 +47,13 @@ Otherwise use the bank statement, the mail and SMS services' lists of sent messa
 ## When it stops
 
 - **`the database already holds tables`**: nothing was restored. Go back to step 1.
-- **`N decrypted, M failed`** then **`a failed restore`**: the key in the environment file did not write those values, and the site stays closed. Put the right key from the escrow there, run `docker compose down`, remove the database volume again (it holds only this attempt's copy) and rerun.
-- **`nothing proves the key`** then **`a failed restore`**: the backup holds no encrypted value, and the site stays closed. A backup from before the first order holds none, and so does one whose orders have no customer input and no delivery yet; any other is the wrong file. Compare the fingerprint printed above with the one beside the escrowed key. When they match, run `docker compose down`, remove the volume again and rerun with `--allow-empty`; when they differ, put the escrowed key in the environment file first.
+- **`N decrypted, M failed`** then **`a failed restore`**: the key in the environment file did not write those values, and the site stays closed. Put the right key from the escrow there, run `docker compose down`, remove the database volume again (it holds only this attempt's copy) and rerun. When only a few are named and the key is right, they are damaged: rerun with `--accept-unreadable`.
+- **`nothing proves the key`** then **`a failed restore`**: the backup holds no encrypted value, and the site stays closed. Only one from before the first order is so; any other is the wrong file. Compare the fingerprint printed above with the one beside the escrowed key. When they match, remove the volume as above and rerun with `--allow-empty`; when they differ, put the escrowed key in the environment file first.
+- **`is left as it is`**: the shop is open, without workers, and its address did not answer. Repair that, then go on at step 5.
+- **Interrupted**: go back to step 1.
 - **`unsupported version`** from `pg_restore`: a newer Postgres than the server's made this archive. It is not damaged.
 - **`stopped: ... pg_restore ... exited with 1`**: the archive is damaged or not from this shop. The restore runs in one transaction, so the database is still empty; try an older backup.
 
 ## As a drill
 
-The same steps on another machine, monthly from launch, up to step 5: never run `start-workers` there. Sign in with your own number. The drill passes only when at least one value decrypts, none fails and the sign-in works. CI rehearses the restore on every code change (`deploy/rehearse.sh`).
+The same steps on another machine, monthly from launch, up to step 5: never run `start-workers` there. Sign in with your own number. The drill passes only when at least one value decrypts, none fails and the sign-in works.

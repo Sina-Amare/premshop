@@ -89,7 +89,7 @@ def exclusive(path: Path) -> Iterator[None]:
         yield
 
 
-def write_state(path: str, current: str, previous: str | None, **more: bool) -> None:
+def write_state(path: str, current: str | None, previous: str | None, **more: bool) -> None:
     state = Path(path)
     state.parent.mkdir(parents=True, exist_ok=True)
     partial = state.with_name(state.name + ".partial")
@@ -340,7 +340,7 @@ def deploy(stack: Stack, options: argparse.Namespace) -> int:
     state = read_state(options.state_file)
     image, current = options.image, state.get("current")
     if state.get("workers_wait"):
-        raise Failed("the restored shop's workers still wait; run start-workers first (restore.md)")
+        raise Failed("a restored shop's workers still wait; finish docs/runbooks/restore.md first")
     if image == current:
         raise Failed(f"{image} is already the running image")
     # shortcut: the disk of this checkout, the server's only one; ask Docker once it has its own.
@@ -382,8 +382,10 @@ def copy_age(stack: Stack, image: str, dump: Path) -> datetime.timedelta:
     """How much of the shop's life the archive does not hold; pg_dump writes its time in it."""
     with dump.open("rb") as file:
         contents = ["exec", "-T", "db", "pg_restore", "--list"]
-        output: dict[str, Any] = {"capture_output": True, "text": True}
-        listing = stack.compose(image, *contents, stdin=file, **output).stdout
+        # Not its errors: they say what is wrong with an archive.
+        listing = stack.compose(
+            image, *contents, stdin=file, stdout=subprocess.PIPE, text=True
+        ).stdout
     made = listing.partition("Archive created at ")[2].partition(" UTC")[0]
     return datetime.datetime.now(datetime.UTC) - datetime.datetime.fromisoformat(f"{made}+00:00")
 
@@ -411,6 +413,9 @@ def restore(stack: Stack, options: argparse.Namespace) -> int:
     if tables.stdout.strip() != "0":
         raise Failed("the database already holds tables; a restore goes into a fresh volume")
     age = copy_age(stack, image, dump)
+    # From here until `start-workers` a deploy is refused, also when this is cut off halfway:
+    # it would start the workers. With no image named, only another restore goes on.
+    write_state(options.state_file, None, None, workers_wait=True)
     with dump.open("rb") as file:
         once = ["--no-owner", "--exit-on-error", "--single-transaction"]
         stack.database(image, "pg_restore", *once, stdin=file)
@@ -419,7 +424,8 @@ def restore(stack: Stack, options: argparse.Namespace) -> int:
     # that the right key cannot read. A backup with no encrypted value proves no
     # key, so it fails too unless the operator says it holds none.
     decrypt = ["verify_decrypt", *(["--allow-empty"] if options.allow_empty else [])]
-    if stack.manage(image, *decrypt, check=False).returncode:
+    unread = stack.manage(image, *decrypt, check=False).returncode
+    if unread and not options.accept_unreadable:
         raise Failed("the restored data does not prove this key decrypts it: a failed restore")
     # The numbers given since the copy are in customers' messages and bank transfers. One for each
     # minute since then, so a second restore of the same copy passes the first one's orders too.
@@ -427,9 +433,10 @@ def restore(stack: Stack, options: argparse.Namespace) -> int:
     unused = f"nextval('orders_order_number_seq') + 100 + {max(0, int(age.total_seconds() // 60))}"
     move = f"SELECT setval('orders_order_number_seq', {unused})"
     stack.database(image, "psql", "--command", move, capture_output=True)
+    # Before the switch: a shop that opened and then failed its check stays open.
+    write_state(options.state_file, image, None, workers_wait=True)
     if not stack.switch_or_return(image, None):
         return 1
-    write_state(options.state_file, image, None, workers_wait=True)
     say(f"restored {dump.name}; {image} is running and healthy")
     say(
         f"the copy is {str(age).partition('.')[0]} old and knows nothing since; no worker runs, so "
@@ -489,7 +496,7 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     command = commands.add_parser("rollback", parents=[shared, key], help="run the previous image")
     command.set_defaults(action=rollback)
 
-    command = commands.add_parser("restore", parents=[shared], help="restore a database dump")
+    command = commands.add_parser("restore", parents=[shared, key], help="restore a database dump")
     command.add_argument("dump", help="a pg_dump archive")
     command.add_argument("image", help="premshop:<commit>")
     command.add_argument("--load", help="an image archive to load first")
