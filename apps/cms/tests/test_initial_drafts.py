@@ -51,6 +51,10 @@ def wording_migration():
     return import_module("apps.cms.migrations.0014_about_title_and_contact_wording")
 
 
+def facts_migration():
+    return import_module("apps.cms.migrations.0015_drafts_follow_the_shop")
+
+
 def run_migration(function):
     with connection.schema_editor(atomic=False) as editor:
         function(apps, editor)
@@ -68,7 +72,7 @@ def content():
 
 
 def test_all_five_review_drafts_have_descriptions_and_match_the_migration():
-    migration = wording_migration()
+    migration = facts_migration()
     assert content() == migration.DRAFTS
     assert len(migration.DRAFTS) == 5
     for page in Page.objects.all():
@@ -82,6 +86,7 @@ def test_all_five_review_drafts_have_descriptions_and_match_the_migration():
 
 def test_review_drafts_can_be_reversed_and_reapplied_without_duplicate_or_repeated_writes():
     migration = review_migration()
+    run_migration(facts_migration().restore)
     run_migration(wording_migration().restore)
     run_migration(claim_refund_migration().restore)
     run_migration(migration.restore)
@@ -125,6 +130,24 @@ def test_the_about_title_has_the_ezafe_and_the_contact_draft_names_the_services_
     body = Page.objects.get(slug="contact").body
     assert "کدی را که سرویس برایتان می\u200cفرستد" in body
     assert "کد ورود" not in body
+
+
+def test_the_drafts_say_what_the_shop_keeps_and_when_a_renewals_warranty_starts():
+    privacy = Page.objects.get(slug="privacy").body
+    assert "شماره‌ی موبایلتان، ایمیلتان (اگر وارد کرده باشید)" in privacy
+    assert "تلگرامتان" in privacy and "ایمیل‌های سایت" not in privacy
+    assert "گارانتی دوره‌ی تازه از روز شروع همان دوره" in Page.objects.get(slug="terms").body
+
+
+def test_the_facts_migration_reverses_and_leaves_an_edited_or_published_page_alone():
+    migration = facts_migration()
+    run_migration(migration.restore)
+    assert content() == migration.BEFORE
+    Page.objects.filter(slug="privacy").update(is_published=True)
+    Page.objects.filter(slug="terms").update(description="توضیح خود فروشگاه")
+    before = content()
+    run_migration(migration.revise)
+    assert content() == before
 
 
 def test_the_wording_migration_reverses_and_leaves_an_edited_row_alone():
