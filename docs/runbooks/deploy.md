@@ -18,10 +18,10 @@ After each renewal copy both files there and run `docker compose exec nginx kill
 
 After the first deploy, make the panel's first account: `manage.py createsuperuser` in the `web` service, with a long random password and never with `--noinput`, which skips the password rules. `manage.py changepassword <number>` replaces a forgotten one and ends that account's sign-ins. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists the accounts that enter the panel.
 
-Every hour, from root's crontab, back the database up and drop copies older than two weeks. The shop cancels an unpaid order after a day, so a copy a day old already lacks payments:
+Every hour, from root's crontab, back the database up. The line keeps two days of copies, then one a day for two weeks. A copy a day old already lacks payments:
 
 ```bash
-. <file that exports the settings above> && cd <checkout> && python3 scripts/deploy.py backup && find "$PREMSHOP_BACKUP_DIR" -name 'premshop-*.dump' -mtime +14 -delete
+. <file that exports the settings above> && cd <checkout> && python3 scripts/deploy.py backup && find "$PREMSHOP_BACKUP_DIR" -name 'premshop-*.dump' -mtime +1 '(' -mtime +14 -o ! -name '*T03*' ')' -delete
 ```
 
 Copy each one off the server as well: beside the database it is lost with it.
