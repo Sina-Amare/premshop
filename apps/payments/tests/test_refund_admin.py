@@ -327,6 +327,34 @@ def test_out_of_day_reference_matches_respect_object_permissions(
         assert not any(message.level_tag == "warning" for message in response.context["messages"])
 
 
+def test_a_repeated_reference_is_looked_for_without_loading_every_order(
+    client, owed, buyer, plan, operator, monkeypatch
+):
+    order, refunds = owed
+    same, _ = paid_order(buyer, operator, [OrderLine(plan, 1)])
+    others = [paid_order(buyer, operator, [OrderLine(plan, 1)])[0] for _ in range(3)]
+    Payment.objects.exclude(order=order).update(verified_at=timezone.now() - timedelta(days=1))
+    Payment.objects.filter(order=same).update(bank_ref="735192")
+    for other in others:
+        Payment.objects.filter(order=other).update(bank_ref=f"other-{other.pk}")
+    asked: set[int] = set()
+    model_admin = type(admin.site._registry[Order])
+    original = model_admin.has_view_permission
+
+    def ask(self, request, obj=None):
+        if obj is not None:
+            asked.add(obj.pk)
+        return original(self, request, obj)
+
+    monkeypatch.setattr(model_admin, "has_view_permission", ask)
+    client.force_login(operator)
+    response = client.post(url(order), post_data(refunds[:1]) | {"bank_ref": "735192"}, follow=True)
+    assert any(message.level_tag == "warning" for message in response.context["messages"])
+    (row,) = [one for one in client.get(report_url()).context["refunds"] if one["duplicates"]]
+    assert row["duplicates"] == {same.pk: same.order_number}
+    assert asked == {order.pk, same.pk}
+
+
 def test_refund_form_errors_name_what_is_missing(client, owed, operator):
     order, refunds = owed
     client.force_login(operator)

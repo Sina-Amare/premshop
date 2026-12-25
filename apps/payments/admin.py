@@ -1,7 +1,9 @@
 import re
+from collections.abc import Collection
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import partial
 from typing import Any, cast
 from urllib.parse import urlencode
 
@@ -77,16 +79,16 @@ class PaymentOrderAdmin(OrderAdmin):
             ["payments.add_payment", "orders.change_order", "orders.change_orderitem"]
         )
 
-    def viewable_orders(self, request: HttpRequest) -> QuerySet[Order]:
-        orders = self.get_queryset(request)
-        return orders.filter(
-            pk__in=[order.pk for order in orders if self.has_view_permission(request, order)]
-        )
+    def viewable_orders(self, request: HttpRequest, pks: Collection[int]) -> set[int]:
+        orders = self.get_queryset(request).filter(pk__in=pks).prefetch_related(None)
+        return {order.pk for order in orders if self.has_view_permission(request, order)}
 
     def warn_reference(self, request: HttpRequest, reference: str, order_id: int) -> None:
         if request.user.has_perms(
             ["payments.view_payment", "payments.view_refund"]
-        ) and reference_matches(reference, order_id, orders=self.viewable_orders(request)):
+        ) and reference_matches(
+            reference, order_id, viewable=partial(self.viewable_orders, request)
+        ):
             self.message_user(
                 request,
                 _(
@@ -275,7 +277,7 @@ class PaymentOrderAdmin(OrderAdmin):
         if form.is_valid():
             day = form.cleaned_data["day"]
             report = {
-                **reconciliation(day, orders=self.viewable_orders(request)),
+                **reconciliation(day, viewable=partial(self.viewable_orders, request)),
                 "day_name": f"{panel_weekday(day)} {panel_jalali(day)}",
                 "day_links": _day_links(day),
             }
