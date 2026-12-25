@@ -1,0 +1,25 @@
+{% extends "admin/orders/_page.html" %}{% load i18n fa %}
+{% comment %}A step on a whole order that is for good: which order it is, what the press does, and the reason that stays in its history.{% endcomment %}
+{% block page %}
+<section class="order-now" aria-labelledby="reason-title"{% if said %} data-posted{% endif %}>
+  <h2 id="reason-title">{{ title }}</h2>
+  <p class="order-now__text"{% if closed %} role="status"{% endif %}>{% firstof closed text %}</p>
+  <dl class="order-facts">
+    <div><dt>{% translate "سفارش" %}</dt><dd>{{ order.order_number|panel_digits }}</dd></div>
+    <div><dt>{% translate "مشتری" %}</dt><dd><bdi dir="ltr" class="order-customer">{{ order.user|panel_name }}</bdi></dd></div>
+    {% for name, value in facts %}<div><dt>{{ name }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+  </dl>
+</section>
+{% if not closed %}
+<section class="panel-section" aria-labelledby="reason-title">
+  <div class="panel-box"><form method="post" class="order-payment-form warn-unsaved-form"{% if said %} data-holds-typed{% endif %} novalidate>
+    {% csrf_token %}{% include "admin/orders/_back.html" %}
+    {% translate "این توضیح فقط در تاریخچه‌ی سفارش می‌ماند و مشتری آن را نمی‌بیند." as help %}
+    {% include "admin/orders/_note_box.html" with action="reason" %}
+    <div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<p class="panel-notice__body">{{ effects }}</p></div>
+    {% include "admin/orders/_refused.html" with action="reason" %}
+    <button data-danger type="submit" class="order-input-action">{{ title }}</button>
+  </form></div>
+</section>
+{% endif %}
+{% endblock %}

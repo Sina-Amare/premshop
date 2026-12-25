@@ -454,7 +454,12 @@ def step_panel(
             "فعلاً نمی‌توانید پرداخت ثبت کنید. یا پرداخت دیگری در جریان است، یا "
             "اطلاعات فعال‌سازی کامل نیست."
         )
-    return Panel(gettext("منتظر پرداخت مشتری"), text, line, [*actions, *chat])
+    closing = (
+        [Action(gettext("لغو سفارش"), _url("cancel_unpaid", order_id, back=back), danger=True)]
+        if rights.act
+        else []
+    )
+    return Panel(gettext("منتظر پرداخت مشتری"), text, line, [*actions, *chat, *closing])
 
 
 def receive_action(

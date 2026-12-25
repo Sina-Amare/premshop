@@ -1372,6 +1372,36 @@ msgstr "Not completed"
 msgid "ثبت پرداخت خارج از درگاه"
 msgstr "Record payment outside the gateway"
 
+msgid "لغو سفارش"
+msgstr "Cancel the order"
+
+msgid "مهلت پرداخت"
+msgstr "Payment deadline"
+
+msgid "اگر مشتری پول را خارج از درگاه فرستاده است، لغو نکنید و پرداخت را ثبت کنید."
+msgstr "If the customer sent the money outside the gateway, do not cancel. Record the payment."
+
+msgid "لغو برگشت ندارد و دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم."
+msgstr "Cancelling cannot be undone, and no payment can be recorded on this order after it. If the customer has an email or a linked Telegram, they are notified."
+
+msgid "دلیل لغو را بنویسید."
+msgstr "Write the cancellation reason."
+
+msgid "سفارش لغو شد."
+msgstr "The order was cancelled."
+
+msgid "این سفارش قبلاً لغو شده است."
+msgstr "This order was already cancelled."
+
+msgid "از این بخش فقط سفارش‌های منتظر پرداخت را می‌توان لغو کرد."
+msgstr "Only an order waiting for payment can be cancelled here."
+
+msgid "برای لغو این سفارش باید موجودی بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+msgstr "The stock needs a check before this order can be cancelled. Message support on Telegram."
+
+msgid "برای لغو این سفارش باید کد تخفیف بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+msgstr "The discount code needs a check before this order can be cancelled. Message support on Telegram."
+
 msgid "پرداخت‌نشده"
 msgstr "Unpaid"
 

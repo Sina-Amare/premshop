@@ -45,7 +45,7 @@ stateDiagram-v2
 |---|---|---|---|
 | A1 | new → `PENDING_PAYMENT` | Checkout places order | customer |
 | A2 | `PENDING_PAYMENT` → `QUEUED` | Exact manual payment verified (Telegram-required items continue immediately to A4) | operator |
-| A3 | `PENDING_PAYMENT` → `CANCELLED` | 24-hour expiry sweep, customer cancel, or operator service call | system, customer, operator |
+| A3 | `PENDING_PAYMENT` → `CANCELLED` | 24-hour expiry sweep, customer cancel, or operator cancel with a reason | system, customer, operator |
 | A4 | `QUEUED` → `AWAITING_INPUT` | Activation details requested (or initial Telegram payment handoff) | operator |
 | A5 | `QUEUED` → `DELIVERED` | Encrypted credential set stored | operator |
 | A6 | `QUEUED` → `CANCELLED` | Supply failure | operator |

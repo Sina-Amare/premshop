@@ -8,7 +8,7 @@ import logging
 import re
 import uuid
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -1997,6 +1997,20 @@ def run_input_ladder() -> int:
     return stepped
 
 
+_NOT_UNPAID = gettext_lazy("از این بخش فقط سفارش‌های منتظر پرداخت را می‌توان لغو کرد.")
+
+
+def unpaid_cancellation_refusal(items: Iterable[OrderItem]) -> Any | None:
+    """Why the shop cannot cancel these items as an unpaid order. One its customer or the sweep
+    has closed keeps that reason: a payment can still reach it, unlike what the shop cancelled."""
+    statuses = {item.status for item in items}
+    if statuses == {OrderItem.Status.CANCELLED}:
+        return gettext_lazy("این سفارش قبلاً لغو شده است.")
+    if not statuses or statuses - {OrderItem.Status.PENDING_PAYMENT, OrderItem.Status.CANCELLED}:
+        return _NOT_UNPAID
+    return None
+
+
 def _release(
     order: Order,
     items: Sequence[OrderItem],
@@ -2014,7 +2028,7 @@ def _release(
         item.status not in (OrderItem.Status.PENDING_PAYMENT, OrderItem.Status.CANCELLED)
         for item in items
     ):
-        raise ValidationError("از این بخش فقط سفارش‌های منتظر پرداخت را می‌توان لغو کرد.")
+        raise ValidationError(_NOT_UNPAID)
     # Legacy orders may already contain individually cancelled units.
     pending = [item for item in items if item.status == OrderItem.Status.PENDING_PAYMENT]
     quantities = Counter(item.plan_id for item in pending if item.stock_debited)
@@ -2024,7 +2038,10 @@ def _release(
             quantity = plan.stock_quantity + quantities[plan_id]
             if quantity > 2147483647:
                 raise ValidationError(
-                    "برای لغو این سفارش باید موجودی بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+                    gettext_lazy(
+                        "برای لغو این سفارش باید موجودی بررسی شود. در تلگرام به پشتیبانی پیام"
+                        " بدهید."
+                    )
                 )
             plan.stock_quantity = quantity
             Plan.objects.filter(pk=plan_id).update(stock_quantity=quantity)
@@ -2064,7 +2081,9 @@ def _release_redemption(order: Order, code: DiscountCode | None, at: datetime) -
         return
     if code is None or code.used_count < 1:
         raise ValidationError(
-            "برای لغو این سفارش باید کد تخفیف بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+            gettext_lazy(
+                "برای لغو این سفارش باید کد تخفیف بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+            )
         )
     redemption.released_at = at
     redemption.save(update_fields=["released_at"])
@@ -2077,7 +2096,8 @@ def _cancel(
     *, order_id: int, actor: User | None = None, note: str = "", due_at: datetime | None = None
 ) -> Order | None:
     if not isinstance(note, str) or len(note) > 2000:
-        raise ValidationError("دلیل لغو معتبر نیست.")
+        raise ValidationError(gettext_lazy("متن یادداشت را کوتاه‌تر کنید."))
+    note = note.strip()
     account = User.objects.filter(pk=actor.pk, is_active=True).first() if actor else None
     if actor and account is None:
         raise PermissionDenied
@@ -2091,11 +2111,14 @@ def _cancel(
     order = query.select_for_update(of=("self",)).get()
     if due_at is not None and order.unpaid_expires_at > due_at:
         return None
-    operator = (
-        account is not None and account.is_staff and (account.pk != owner_id or bool(note.strip()))
-    )
-    if operator and not note.strip():
-        raise ValidationError("دلیل لغو را بنویسید.")
+    # A member of staff cancels an order of their own as its customer, unless they give a reason.
+    operator = account is not None and account.is_staff and (account.pk != owner_id or bool(note))
+    if operator and not cast(User, account).has_perms(
+        ["orders.change_order", "orders.change_orderitem"]
+    ):
+        raise PermissionDenied
+    if operator and not note:
+        raise ValidationError(gettext_lazy("دلیل لغو را بنویسید."))
     plans = _plans(list(order.items.values_list("plan_id", flat=True)), lock=True)
     code = (
         DiscountCode.objects.select_for_update().filter(pk=order.discount_code_id).first()
@@ -2109,6 +2132,8 @@ def _cancel(
             for item in items
         ):
             return None
+    if operator and (refusal := unpaid_cancellation_refusal(items)) is not None:
+        raise ValidationError(refusal)
     _release(
         order,
         items,
