@@ -61,6 +61,8 @@ def test_one_address_can_hold_only_so_many_requests_to_web():
     ]
     assert len(proxied) == shop.count("proxy_pass $web;") == 2
     assert all(re.search(r"limit_conn visitor \d+;", block) for block in proxied)
+    # Or a request that is asked for and left at once is drawn by web and never counted.
+    assert "proxy_ignore_client_abort on;" in shop
 
 
 def test_every_service_log_is_size_capped():

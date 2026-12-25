@@ -126,6 +126,26 @@ request = urllib.request.Request("https://nginx/healthz", headers={"Host": "loca
 assert urllib.request.urlopen(request, timeout=10, context=context).status == 200
 EOF
 
+# A request whose visitor left still counts until web is done with it, as web draws it anyway.
+# With web held still, forty that are left at once have to meet the limit of one address.
+stack pause web
+stack exec -T worker python - <<'EOF' || fail "requests left at once are not counted against their address"
+import socket, ssl, time
+context = ssl._create_unverified_context()
+def ask():
+    one = context.wrap_socket(socket.create_connection(("nginx", 443), 5))
+    one.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    return one
+for _ in range(40):
+    left = ask()
+    time.sleep(0.02)
+    left.close()
+last = ask()
+last.settimeout(3)
+assert last.recv(12) == b"HTTP/1.1 429"
+EOF
+stack unpause web
+
 [ "$(fetch /admin/)" = 404 ] || fail "the panel still answers at /admin/"
 [ "$(fetch /smoke-panel/login/)" = 200 ] || fail "the panel does not answer at ADMIN_PATH"
 
