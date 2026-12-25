@@ -56,7 +56,7 @@ Orders the customer or the operator cancelled are still refused: the customer pl
 
 **Amendment — 2026-12-24: money for an order its customer cancelled.** Checkout asks for the open order to be paid or cancelled before another is placed, so a customer whose transfer is not confirmed yet may cancel it. By the owner's decision the operator can record that payment too, by the same path and with the same warnings as one that arrives after the deadline. The cancel box and the checkout notice tell a customer who has sent the money to wait. This replaces the refusal above for the customer's own cancellation; what the operator cancelled stays closed.
 
-**Amendment — 2026-12-25.** Four corrections of the manual route, each made from the order's page with a reason or a confirmation.
+**Amendment — 2026-12-25: five corrections of the manual route.** Each keeps what was recorded before it, and says who corrected it and when. PostgreSQL triggers hold that without the service.
 
 *An unpaid order* can be cancelled by staff who may change orders. It then closes for good: a payment recorded later is refused, as for every order the operator cancelled.
 
@@ -64,6 +64,10 @@ Orders the customer or the operator cancelled are still refused: the customer pl
 
 *A refund transferred before its cancellation was entered* was refused, although the money had left the account. The form now names the moment the refund became owed and records the bank's own time after a second press. A transfer dated before the order itself stays refused.
 
+*A refund the bank sent back* is owed again (A15), on the owner's word and with the day the money returned. The transfer that failed becomes a `ReturnedTransfer` with everything recorded about it, so it stays on its own day and in the item's history, and the refund takes the next one. A transfer that covered several refunds comes back whole. The customer gets one message asking for the right card or Sheba through support; still only its kind and last four digits are stored.
+
+*Money that fits no order* goes on a small list, `UnmatchedMoney`: its amount, bank reference and day, an order if one is known, and a note. This decision had dropped such a ledger with the old rail, whose customers all paid without the site; the manual route brings the need back on a smaller scale. A total still has to be matched exactly, so 350,000 for an order of 340,000 is its payment and a row of 10,000 with the same reference. Whoever records payments may use the list, and an open row is owed by the shop on every page that counts money. It is closed once: returned, used for an order whose payment then counts it, or, by the owner alone, entered by mistake. Undoing that payment opens the row again. Used money is taken off on its payment's day, whenever the row is closed, so the daily check matches the bank on both days.
+
 *A bank reference already on another order* is named before a payment or a refund is saved, and a second press records it. One transfer may pay for several orders, so it stays a warning.
 
-Rejected: deleting the wrong payment, which loses who recorded it, and marking it `failed`, which says a payment was attempted.
+Rejected: deleting the wrong payment, which loses who recorded it; marking it `failed`, which says a payment was attempted; a second refund row for a returned transfer, which would owe one item twice; and accepting a payment above its order's total, which hides what is owed back.

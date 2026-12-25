@@ -39,7 +39,7 @@ ORDER BY 1"
 Otherwise use the bank statement, the mail and SMS services' lists of sent messages, the shop's Telegram chat and the suppliers' order lists.
 
 1. **Accounts, first, since the shop is already open:** a changed number is the old one again, a disconnected Telegram is connected again, staff who left or changed passwords sign in as before, and a replaced authenticator key or used backup codes return. Repeat each change and rerun `manage.py setup_panel_totp <number>` for affected staff.
-2. **Money received:** record each transfer on its order. An order the copy lacks no longer exists: write to its customer, who orders again, and record the payment there.
+2. **Money received:** record each transfer on its order, and the rest as unmatched money. An order the copy lacks no longer exists: write to its customer, who orders again, and record the payment there.
 3. **Refunds sent** still show as owed. Record each with the bank's reference and time, and compare every owed refund with the statement before sending one.
 4. **Deliveries made** still wait in the queue. Record the details already sent; never buy or send twice. **Details customers sent** are missing: record them, or day 21 cancels a paid order for good.
 5. **Prices, stock, discount codes and content** are the copy's. Check what is on sale.
