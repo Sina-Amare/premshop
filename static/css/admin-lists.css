@@ -159,6 +159,11 @@ html body .list-pages .list-pages__step:hover { border-color: var(--panel-contro
   .model-notification #result_list td.field-recipient { min-inline-size: 11rem; white-space: normal; overflow-wrap: anywhere; }
   .model-notification #result_list .field-status_shown { min-inline-size: 13rem; }
   #result_list .field-status_shown > .cell-note { margin-block-start: 4px; }
+  /* A long address of either kind breaks in its own column and leaves the product its room. */
+  .model-credentialaccesslog #result_list td:is(.field-account_shown, .field-ip_shown) { min-inline-size: 11rem; white-space: normal; overflow-wrap: anywhere; }
+  .model-credentialaccesslog #result_list .field-account_shown > bdi { display: inline-block; max-inline-size: 11rem; }
+  .model-credentialaccesslog #result_list td.field-product_shown { min-inline-size: 14rem; }
+  .model-credentialaccesslog #result_list td.field-target_shown { min-inline-size: 9rem; }
 }
 /* Products and plans have the most columns: with less room the state and the price stand under the
    name, as they do on a phone. */
@@ -210,7 +215,7 @@ html body .list-pages .list-pages__step:hover { border-color: var(--panel-contro
   body.change-list.model-notification #result_list tbody tr > .field-status_shown { display: contents; }
   #result_list .field-status_shown > .cell-note { flex: 0 0 100%; font-size: 13px; }
   /* A value that does not name itself keeps the name of its column. */
-  #result_list :is(.field-product_count, .field-starts, .field-ends, .field-updated, .field-modified, .field-facts_checked, .field-price_checked, .field-margin, .field-stock, .field-order_count, .field-telegram_shown, .field-bank_ref_shown, .field-next_send, .field-smtp_shown, .field-cost_shown, .field-http_shown, .field-delivery_pill)[data-label]::before { content: attr(data-label) ": "; color: var(--panel-text); font-size: 12px; }
+  #result_list :is(.field-product_count, .field-starts, .field-ends, .field-updated, .field-modified, .field-facts_checked, .field-price_checked, .field-margin, .field-stock, .field-order_count, .field-telegram_shown, .field-bank_ref_shown, .field-next_send, .field-smtp_shown, .field-cost_shown, .field-http_shown, .field-delivery_pill, .model-credentialaccesslog .field-order_linked, .model-credentialaccesslog .field-order_shown)[data-label]::before { content: attr(data-label) ": "; color: var(--panel-text); font-size: 12px; }
 
   /* The picture stands in the far corner, so every line of the row starts under the name. */
   body.change-list:is(.model-product, .model-plan) #result_list tbody tr > th { padding-inline-end: 48px; }
@@ -235,7 +240,7 @@ html body .list-pages .list-pages__step:hover { border-color: var(--panel-contro
   .model-payment #result_list .field-customer_linked { grid-area: 3 / 1; }
   .model-payment #result_list .field-recorded_at { grid-area: 3 / 2; }
   .model-payment #result_list .field-bank_ref_shown { grid-area: 4 / 1 / 5 / 3; }
-  .model-payment #result_list :is(.field-order_linked, .field-customer_linked) a { display: inline-flex; align-items: center; min-block-size: 44px; margin-block: -10px; }
+  :is(.model-payment, .model-credentialaccesslog) #result_list :is(.field-order_linked, .field-customer_linked) a { display: inline-flex; align-items: center; min-block-size: 44px; margin-block: -10px; }
 }
 @media (max-width: 47.99rem) {
   :is(.list-tools__main, .list-tools__fields) { gap: 8px; }

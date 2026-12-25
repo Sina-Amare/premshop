@@ -48,6 +48,8 @@ def test_customer_submission_serializes_with_cancellation_and_duplicate_posts(
         if winner == "cancel"
         else (accept, repeat if winner == "repeat" else cancel)
     )
+    with time_machine.travel(MONDAY + timedelta(days=14, hours=11), tick=False):
+        assert services.run_input_ladder() == 1  # the final warning, a week before the end
     with time_machine.travel(MONDAY + timedelta(days=21, hours=11), tick=False):
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(in_connection, pids, leading)

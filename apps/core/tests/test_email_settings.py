@@ -15,6 +15,8 @@ import pytest
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
+from apps.core.tests.test_site_url import PRODUCTION
+
 # SMTP2GO speaks STARTTLS on these and implicit TLS on the rest (its own panel text).
 STARTTLS_PORTS = (2525, 8025, 587, 80, 25)
 IMPLICIT_TLS_PORTS = (465, 8465, 443)
@@ -69,7 +71,7 @@ def test_production_refuses_to_boot_without_relay_credentials(reload_base):
     # Every value this depends on is set here. It used to lean on the developer's
     # .env for EMAIL_HOST_USER, so it passed locally and failed in CI, where the
     # first missing variable was a different one.
-    reload_base(EMAIL_HOST_USER="relay-user", EMAIL_HOST_PASSWORD="", ALLOWED_HOSTS="premshop.ir")
+    reload_base(**{**PRODUCTION, "EMAIL_HOST_PASSWORD": ""}, SITE_URL="https://premshop.ir")
     with pytest.raises(ImproperlyConfigured, match="EMAIL_HOST_PASSWORD"):
         import config.settings.prod as prod
 
@@ -78,12 +80,10 @@ def test_production_refuses_to_boot_without_relay_credentials(reload_base):
 
 def test_production_refuses_a_from_address_the_relay_would_reject(reload_base):
     reload_base(
-        ALLOWED_HOSTS="premshop.ir",
-        EMAIL_HOST_USER="relay-user",
-        EMAIL_HOST_PASSWORD="relay-pass",  # noqa: S106 — a fixture value
-        DEFAULT_FROM_EMAIL="PremShop <hi@gmail.com>",
+        **{**PRODUCTION, "DEFAULT_FROM_EMAIL": "PremShop <hi@gmail.com>"},
+        SITE_URL="https://premshop.ir",
     )
-    with pytest.raises(ImproperlyConfigured, match="premshop.ir"):
+    with pytest.raises(ImproperlyConfigured, match="DEFAULT_FROM_EMAIL"):
         import config.settings.prod as prod
 
         importlib.reload(prod)

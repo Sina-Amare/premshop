@@ -143,7 +143,7 @@ def test_the_service_turns_persian_and_arabic_digits_to_latin(owed, operator):
     assert result[0].bank_ref == "ref-12"
 
 
-def test_bank_time_is_aware_not_future_and_not_before_any_selected_debt(owed, operator):
+def test_bank_time_is_aware_not_future_and_not_before_a_debt_unless_confirmed(owed, operator):
     order, refunds = owed
     for when in [
         timezone.now() + timedelta(minutes=1),
@@ -171,6 +171,30 @@ def test_bank_time_cannot_fall_between_the_selected_refunds_becoming_owed(buyer,
         with pytest.raises(ValidationError):
             execute(order, refunds, operator, executed_at=first + timedelta(minutes=1))
         assert snapshot(order) == before
+
+
+def test_a_transfer_made_before_its_cancellation_was_entered_is_recorded_once_confirmed(
+    buyer, plan, operator
+):
+    placed = timezone.now() - timedelta(hours=3)
+    with time_machine.travel(placed, tick=False):
+        order, items = paid_order(buyer, operator, [OrderLine(plan, 1)])
+    cancel(items[0], operator)
+    refunds = list(Refund.objects.all())
+    sent = placed + timedelta(hours=1)
+    before = snapshot(order)
+    with pytest.raises(ValidationError) as early:
+        execute(order, refunds, operator, executed_at=sent)
+    assert early.value.code == "before_debt"
+    # Before the order existed there was nothing to pay back: that is a slip in the date.
+    with pytest.raises(ValidationError) as slip:
+        execute(order, refunds, operator, executed_at=placed - timedelta(seconds=1), early=True)
+    assert slip.value.code == "before_order"
+    assert snapshot(order) == before
+    (refund,) = execute(order, refunds, operator, executed_at=sent, early=True)
+    refund.refresh_from_db()
+    assert (refund.status, refund.executed_at) == ("executed", sent)
+    assert refund.executed_at < refund.created_at
 
 
 @pytest.mark.parametrize("ids", [[], [0], [-1], [True], ["1"], "1", None])

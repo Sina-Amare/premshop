@@ -1,0 +1,12 @@
+{% load fa order_tones %}PremShop
+واریز بازگشت وجه انجام نشد
+{% include "email/_refund_returned.txt" %}
+برای واریز دوباره، شماره‌ی کارت یا شبای درست را همراه شماره‌ی سفارش در تلگرام برای پشتیبانی بفرستید. حساب باید به نام خودتان باشد.
+پشتیبانی فقط با آیدی {{ support.telegram }} پیام می‌دهد و هیچ‌وقت رمز کارت یا رمز پویا را از شما نمی‌خواهد.
+{% if products|length > 1 %}محصولات{% else %}محصول{% endif %}: {{ products|join:"، " }}
+شماره‌ی سفارش: {{ order_number|fa_digits }}
+{% if pill_state %}وضعیت: {{ pill_state|state_label }}
+{% endif %}مشاهده‌ی سفارش:
+{{ order_url }}
+
+پشتیبانی در تلگرام: {{ support.telegram }}

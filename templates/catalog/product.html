@@ -135,7 +135,7 @@
                      {% if not option.selectable %}disabled{% elif option == purchase.chosen %}checked{% endif %}
                      data-max="{{ option.max_add }}" data-in-cart="{{ option.in_cart }}"
                      data-price-key="{{ plan.effective_price|toman_plain }}|{{ plan.sale_price|toman_plain }}|{{ plan.promo_ends_at|date:'U' }}"
-                     data-asks="{{ plan.activation_input_label }}">
+                     data-asks="{{ plan.activation_input_label }}"{% if plan.telegram_required %} data-telegram aria-describedby="telegram-note"{% endif %}>
               <span class="plan__details">
                 <span class="plan__line"><span data-preview-field="title" class="plan__title"><bdi>{{ plan.title }}</bdi></span>
                   <span data-preview-field="sale_price is_available stock_quantity"><span data-plan-price data-preview-container{% if not option.selectable %} hidden{% endif %}>{% include "catalog/_price.html" with plan=plan %}</span><span class="plan__off"{% if option.selectable %} hidden{% endif %}>فعلاً ناموجود</span></span>
@@ -160,9 +160,14 @@
         </div>
         <p class="micro buybox__limit" id="qty-limit" hidden></p>
         {% endif %}
-        {# What this plan needs from the buyer, in the operator's own words. #}
-        <p data-preview-target="customer-input" data-preview-field="input_type telegram_required customer_input_label" class="micro buybox__hint" id="asks-hint" hidden></p>
+        {# What this plan needs from the buyer; the first line is in the operator's own words. #}
+        <div data-preview-target="customer-input" class="buybox__needs">
+          <p data-preview-field="input_type customer_input_label" class="micro buybox__hint" id="asks-hint" hidden></p>
+          <p data-preview-field="telegram_required" class="notice" data-notice="info" id="telegram-note"{% if not purchase.chosen.plan.telegram_required %} hidden{% endif %}>{% include 'storefront/notice_cue.html' with tone='info' only %}<span data-notice-body>پس از پرداخت، برای فعال‌سازی این محصول باید در تلگرام با پشتیبانی هماهنگ کنید.</span></p>
+        </div>
         {% include 'catalog/_buybox_selection.html' %}
+        {% if available_plans %}{% checkout_closed as closed %}{% endif %}
+        <p class="notice buybox__holiday" data-notice="warning" role="status" data-holiday{% if not closed %} hidden{% endif %}>{% include 'storefront/notice_cue.html' with tone='warning' only %}<span data-notice-body>{{ closed }}</span></p>
         {% if available_plans %}<button type="submit" class="btn btn--primary buybox__cta"{% if snapshot or preview %} disabled{% elif purchase.chosen.max_add == 0 %} hidden{% endif %}>افزودن به سبد خرید</button>
         {% else %}<button type="submit" class="btn btn--primary buybox__cta" disabled>ناموجود</button><p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>{% endif %}
         <a class="btn btn--primary buybox__cart" href="{% url 'cart' %}"{% if not purchase.chosen or purchase.chosen.max_add != 0 %} hidden{% endif %}>مشاهده‌ی سبد خرید{% include 'storefront/icon.html' with name='cart' %}</a>

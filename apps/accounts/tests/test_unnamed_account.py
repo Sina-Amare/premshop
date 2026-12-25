@@ -18,7 +18,8 @@ def unnamed():
 
 def test_an_account_with_no_number_or_email_is_named_as_such(unnamed):
     assert str(unnamed) == UNNAMED
-    assert str(User(phone="09120000001")) == "09120000001"
+    # Outside a page of the panel nobody has been asked whether they may read the number.
+    assert str(User(phone="09120000001")) == "\u2066۰۹۱۲•••۰۰۰۱\u2069"
     assert str(User(email="buyer@example.test")) == "buyer@example.test"
 
 

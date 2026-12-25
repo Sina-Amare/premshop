@@ -1,16 +1,19 @@
 """The database's own refusals, written past the services on purpose."""
 
+from datetime import timedelta
+
 import pytest
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from apps.accounts.models import User
 from apps.catalog.models import Plan
-from apps.orders.models import DiscountCode, OrderItem
+from apps.orders.models import DiscountCode, OrderItem, OrderItemEvent
 from apps.orders.services import OrderLine, place_order
 from apps.orders.tests.test_delivery import queued
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_paid_cancellation import cancel, paid_order
-from apps.payments.models import Refund
+from apps.payments.models import Refund, ReturnedTransfer
 
 pytestmark = pytest.mark.django_db
 
@@ -124,3 +127,108 @@ def test_an_item_is_refunded_only_with_an_executed_refund(owed, operator, buyer,
             status="REFUNDED", cancel_reason="supply_failure"
         )
     )
+
+
+# A transfer the bank sent back.
+
+
+def refunded(owed, operator, **facts):
+    """What the service leaves after a transfer: the refund, its item and the item's history."""
+    execute(owed, operator, **facts)
+    OrderItem.objects.filter(pk=owed.order_item_id).update(status="REFUNDED")
+    OrderItemEvent.objects.create(
+        order_item_id=owed.order_item_id,
+        from_status="CANCELLED",
+        to_status="REFUNDED",
+        actor="operator",
+        actor_user=operator,
+    )
+    owed.refresh_from_db()
+
+
+def keep(refund, operator, **changes):
+    copied = ["amount", "destination_kind", "destination_last4", "bank_ref"]
+    values = {name: getattr(refund, name) for name in [*copied, "executed_by", "executed_at"]}
+    return ReturnedTransfer.objects.create(
+        **{
+            **values,
+            "refund": refund,
+            "returned_on": timezone.localdate(),
+            "created_by": operator,
+            **changes,
+        }
+    )
+
+
+def owe_again(refund, **changes):
+    values = {"status": "owed", "destination_kind": "", "destination_last4": "", "bank_ref": ""}
+    return Refund.objects.filter(pk=refund.pk).update(
+        **{**values, "executed_by": None, "executed_at": None, **changes}
+    )
+
+
+def leave_refunded(refund):
+    OrderItem.objects.filter(pk=refund.order_item_id).update(status="CANCELLED")
+
+
+def test_an_executed_refund_is_owed_again_only_once_its_transfer_came_back(owed, operator):
+    refunded(owed, operator)
+    leave_refunded(owed)
+    refused(lambda: owe_again(owed))
+    keep(owed, operator)
+    # Nothing else of the refund changes on the way.
+    refused(lambda: owe_again(owed, amount=1))
+    refused(lambda: owe_again(owed, created_at=timezone.now()))
+    assert owe_again(owed) == 1
+
+
+def test_an_items_refund_is_not_owed_while_the_item_says_it_was_paid_back(owed, operator):
+    refunded(owed, operator)
+    keep(owed, operator)
+    refused(lambda: owe_again(owed))
+    leave_refunded(owed)
+    assert owe_again(owed) == 1
+
+
+def test_an_earlier_return_does_not_let_the_next_transfer_be_taken_back(owed, operator):
+    for reference in ("TR-1", "TR-1"):  # the very same facts, as after a return entered by mistake
+        moment = timezone.now().replace(microsecond=0)
+        refunded(owed, operator, bank_ref=reference, executed_at=moment)
+        leave_refunded(owed)
+        refused(lambda: owe_again(owed))
+        keep(owed, operator)
+        refused(lambda: keep(owed, operator))  # one transfer comes back once
+        assert owe_again(owed) == 1
+
+
+def test_only_the_transfer_that_is_on_the_refund_is_kept_as_returned(owed, operator):
+    refused(lambda: keep(owed, operator, executed_by=operator, executed_at=timezone.now()))
+    refunded(owed, operator)
+    other = User.objects.create_superuser("other@example.test")
+    for changed in (
+        {"amount": 1},
+        {"bank_ref": "TR-9"},
+        {"destination_kind": "sheba"},
+        {"destination_last4": "0000"},
+        {"executed_by": other},
+        {"executed_at": timezone.now()},
+    ):
+        refused(lambda changed=changed: keep(owed, operator, **changed))
+    keep(owed, operator)
+
+
+def test_a_returned_transfer_never_changes_or_goes(owed, operator):
+    refunded(owed, operator)
+    row = ReturnedTransfer.objects.filter(pk=keep(owed, operator).pk)
+    for changed in (
+        {"amount": 1},
+        {"bank_ref": "TR-9"},
+        {"returned_on": timezone.localdate() - timedelta(days=1)},
+        {"created_by": operator},
+    ):
+        refused(lambda changed=changed: row.update(**changed))
+    refused(row.delete)
+    leave_refunded(owed)
+    owe_again(owed)
+    refused(row.delete)
+    assert row.exists()

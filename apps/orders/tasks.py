@@ -5,6 +5,7 @@ from django.utils import timezone
 from huey import crontab
 from huey.contrib.djhuey import db_periodic_task
 
+from apps.orders.access_alert import tell_of_many_openings
 from apps.orders.models import CredentialAccessLog, Order, OrderItem, UnpaidExpirySweep
 from apps.orders.services import delete_expired_details, expire_unpaid_orders, run_input_ladder
 
@@ -26,6 +27,12 @@ def clean_credential_access_logs() -> int:
         created_at__lt=timezone.now() - timedelta(days=365)
     ).delete()
     return deleted
+
+
+# It reads the log on its own, so an opening never waits for the queue or fails with it.
+@db_periodic_task(crontab(minute="*"))
+def report_many_openings() -> None:
+    tell_of_many_openings()
 
 
 @db_periodic_task(crontab(minute="*"))

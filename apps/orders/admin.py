@@ -68,6 +68,7 @@ from apps.core.templatetags.fa import panel_name
 from apps.orders import holiday, panel_steps, supply
 from apps.orders import report as order_report
 from apps.orders import status as order_status
+from apps.orders.access_log_admin import AccessLogAdmin
 from apps.orders.discount_admin import DiscountAdmin
 from apps.orders.models import (
     ClaimDetail,
@@ -89,10 +90,10 @@ from apps.orders.services import (
     DeliveryContent,
     DeliveryLine,
     cancel_paid_item,
+    cancel_unpaid_order,
     delay_supply,
     deliver_item,
     delivery_content,
-    details_deadline,
     find_support_order,
     input_escalation_cutoff,
     match_support_token,
@@ -108,13 +109,15 @@ from apps.orders.services import (
     reveal_claim_detail,
     reveal_customer_input,
     reveal_delivery,
+    unpaid_cancellation_refusal,
 )
-from apps.orders.work import expiry_check, order_jobs, stopped_jobs
-from apps.payments.models import Payment, Refund
-from apps.payments.selectors import reference_search
+from apps.orders.work import expiry_check, order_jobs, stopped_jobs, unmatched_job
+from apps.payments.models import Payment, Refund, UnmatchedMoney
+from apps.payments.selectors import listed_with, reference_search
 
 admin.site.register(Review, ReviewAdmin)
 admin.site.register(DiscountCode, DiscountAdmin)
+admin.site.register(CredentialAccessLog, AccessLogAdmin)
 
 # Which product and plan an item row is about, read from the purchase record in
 # the same query. An annotation, so no OrderItem is built and the encrypted
@@ -559,6 +562,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
     def get_urls(self) -> Any:
         return [
             path(
+                "<int:order_id>/cancel/",
+                self.admin_site.admin_view(self.cancel_unpaid_view),
+                name="orders_order_cancel_unpaid",
+            ),
+            path(
                 "<int:order_id>/support/match/",
                 self.admin_site.admin_view(self.support_match_view),
                 name="orders_order_support_match",
@@ -687,6 +695,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         start = order_report.period_start(key, timezone.now())
         orders = self.get_queryset(request)
         sees_money = user.has_perms(["payments.view_payment", "payments.view_refund"])
+        unmatched = unmatched_job() if self.panel_rights(request).record_payment else None
         context: dict[str, Any] = {
             **self.admin_site.each_context(request),
             "opts": self.opts,
@@ -697,6 +706,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             "jobs": [
                 *stopped_jobs(user, expiry_check(timezone.now())),
                 *order_jobs(queue_overview(user)),
+                *([unmatched] if unmatched else []),
             ],
             "money": order_report.money(start, orders) if sees_money else None,
             "groups": order_report.grouped_orders(start, orders),
@@ -989,6 +999,79 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             return self._to_order(request, order_id)
         return redirect(panel_steps.deliver_url(item, read_return_to(request)))
 
+    @method_decorator(sensitive_post_parameters("note"))
+    def cancel_unpaid_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
+        if not self.panel_rights(request).act:
+            raise PermissionDenied
+        if request.method not in ("GET", "POST"):
+            return HttpResponseNotAllowed(["GET", "POST"])
+        order = get_object_or_404(self.get_queryset(request), pk=order_id)
+        if not self.has_view_permission(request, order):
+            raise PermissionDenied
+        return self._reason_page(
+            request,
+            order,
+            lambda note: cancel_unpaid_order(
+                order_id=order.pk, actor=cast(User, request.user), note=note
+            ),
+            title=_("لغو سفارش"),
+            text=_("اگر مشتری پول را خارج از درگاه فرستاده است، لغو نکنید و پرداخت را ثبت کنید."),
+            closed=unpaid_cancellation_refusal(order.items.all()),
+            facts=[
+                (_("جمع نهایی سفارش"), panel_toman(order.total_amount)),
+                (_("مهلت پرداخت"), panel_moment(order.unpaid_expires_at)),
+            ],
+            label=_("دلیل لغو"),
+            missing=_("دلیل لغو را بنویسید."),
+            effects=_(
+                "لغو برگشت ندارد و دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید. اگر بعداً پولی"
+                " برایش رسید، آن را در پول‌های بلاتکلیف ثبت کنید. اگر ایمیل یا تلگرام مشتری را داشته"
+                " باشیم، به او خبر می‌دهیم."
+            ),
+            done=_("سفارش لغو شد."),
+        )
+
+    def _reason_page(
+        self,
+        request: HttpRequest,
+        order: Order,
+        run: Callable[[str], Any],
+        *,
+        closed: Any,
+        missing: Any,
+        done: Any,
+        **page: Any,
+    ) -> HttpResponse:
+        """A step on the whole order that asks why: first which order it is and what the press
+        does, then the reason, which stays in the order's history."""
+        said: dict[str, Any] = {}
+        if request.method == "POST":
+            note = request.POST.get("note", "")
+            said = {"note": note, "focus": "note", "wrong": {}}
+            try:
+                if not note.strip() and not closed:
+                    said["wrong"] = {"note": missing}
+                else:
+                    run(note)
+                    self.message_user(request, done, messages.SUCCESS)
+                    return self._to_order(request, order.pk)
+            except ValidationError as error:
+                said["message"] = " ".join(error.messages)
+        return render(
+            request,
+            "admin/orders/reason.html",
+            {
+                **self.admin_site.each_context(request),
+                **self._ways(request, order.pk),
+                "opts": self.opts,
+                "order": order,
+                "said": said,
+                "closed": closed,
+                **page,
+            },
+            status=400 if said else 200,
+        )
+
     def _say_it_is_still_sold(self, request: HttpRequest, plan_id: int) -> None:
         """A supplier that could not deliver may still say it can, and the next customer orders."""
         on_sale = Plan.objects.filter(pk=plan_id, product__status=Product.Status.ACTIVE).first()
@@ -1273,7 +1356,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "bank_ref": bank_ref,
                 "can_deliver": can_deliver,
                 "mode": mode,
-                "renewed_until": details_deadline(item.renews) if item.renews else None,
+                "renewed_login": item.renews.deliveries.exists() if item.renews else False,
                 "line": panel_steps.item_line(
                     item,
                     order.unpaid_expires_at,
@@ -1415,6 +1498,13 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
 
     def get_changelist(self, request: HttpRequest, **kwargs: Any) -> type[PanelChangeList]:
         return OrderChangeList
+
+    def get_changelist_instance(self, request: HttpRequest) -> Any:
+        changelist = super().get_changelist_instance(request)
+        # The search finds a customer only for whoever may open accounts (get_search_results).
+        if not request.user.has_perm("accounts.view_user"):
+            changelist.search_help_text = gettext("سفارش یا محصول")
+        return changelist
 
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[Order], search_term: str
@@ -1570,6 +1660,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 holiday_open=holiday_open,
                 event_ids=event_ids,
                 telegram=(obj.user.telegram_username or "") if sees_account else "",
+                money=(
+                    list(obj.unmatched_money.filter(status=UnmatchedMoney.Status.OPEN))
+                    if view.step is None
+                    else []
+                ),
             ),
             "sections": sections,
             "moved": (
@@ -1740,11 +1835,10 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
 
     @admin.display(description=_("مشتری"))
     def customer(self, obj: Order) -> str:
-        who = str(obj.user)
         return format_html(
             '<bdi class="order-customer{}" dir="ltr">{}</bdi>',
-            " order-customer--number" if who.isdigit() else "",
-            panel_name(who),
+            " order-customer--number" if obj.user.phone else "",
+            panel_name(obj.user),
         )
 
     @admin.display(description=_("جمع نهایی"), ordering="total_amount")
@@ -1819,7 +1913,20 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                             ),
                         ),
                     ),
-                    " · ".join(filter(None, (event.get_claim_reason_display(), event.note))),
+                    # Each in its own direction: a note is Persian in an English panel too.
+                    format_html_join(
+                        " · ",
+                        "<bdi>{}</bdi>",
+                        (
+                            (words,)
+                            for words in (
+                                event.get_claim_reason_display(),
+                                _correction_words(event),
+                                event.note,
+                            )
+                            if words
+                        ),
+                    ),
                 )
                 for event in events
             ),
@@ -1829,6 +1936,18 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         return format_html('<ol class="order-timeline">{}</ol>', rows)
 
 
+def _correction_words(event: OrderItemEvent) -> str:
+    """What turned an order back: its two statuses alone do not say it."""
+    if event.from_status and event.to_status == OrderItem.Status.PENDING_PAYMENT:
+        return gettext("ثبت پرداخت لغو شد")
+    if (event.from_status, event.to_status) == (
+        OrderItem.Status.REFUNDED,
+        OrderItem.Status.CANCELLED,
+    ):
+        return gettext("بانک پول را به حساب فروشگاه برگرداند")
+    return ""
+
+
 _SUPPORT_HINT_RE = re.compile(r"^[23456789A-HJ-NP-Za-hj-np-z\s-]{8,20}$")
 PALETTE_OFFER_LIMIT = 3
 _SUPPORT_WORDS = ("پشتیبانی", "شناسه", "support", "token", "کد پشتیبانی")
@@ -1836,7 +1955,7 @@ _SUPPORT_WORDS = ("پشتیبانی", "شناسه", "support", "token", "کد پ
 
 def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchResult]:
     """Permission-checked palette shortcuts: POST support lookup, the panel's jobs, some of which
-    no menu item opens, and owner-only supplier offers.
+    no menu item opens, unmatched money by its bank reference, and owner-only supplier offers.
 
     The support lookup leads when it is asked for by name. A term that only looks like an
     identifier (they mix digits and letters) gets it below what was found, so a product's name
@@ -1875,6 +1994,7 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
                 )
             )
 
+    jobs = panel_jobs(request)
     results.extend(
         PanelSearchResult(
             title=str(job["label"]),
@@ -1883,9 +2003,20 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
             icon="task_alt",
             is_page=True,
         )
-        for job in panel_jobs(request)
+        for job in jobs
         if names(raw, job["label"])
     )
+    if any(job["key"] == "unmatched" for job in jobs):
+        results.extend(
+            PanelSearchResult(
+                title=panel_join((row.bank_ref, panel_toman(row.amount))),
+                description=str(_("پول‌های بلاتکلیف")),
+                link=reverse("admin:orders_order_close_unmatched", args=[row.pk]),
+                icon="payments",
+                is_private=True,
+            )
+            for row in listed_with(raw)
+        )
 
     if request.user.is_active and request.user.is_superuser:
         offers = (

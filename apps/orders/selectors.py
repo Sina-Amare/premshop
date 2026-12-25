@@ -36,8 +36,11 @@ _OPEN = {"awaiting_input", "unpaid", "refund_owed", "late", "replacement", "queu
 _MOVES: dict[tuple[str | None, str], str] = {
     (S.PENDING_PAYMENT, S.QUEUED): "پرداخت تأیید شد",
     (S.PENDING_PAYMENT, S.AWAITING_INPUT): "پرداخت تأیید شد",
+    (S.QUEUED, S.PENDING_PAYMENT): "ثبت اشتباه پرداخت اصلاح شد",
+    (S.AWAITING_INPUT, S.PENDING_PAYMENT): "ثبت اشتباه پرداخت اصلاح شد",
     (S.AWAITING_INPUT, S.QUEUED): "اطلاعات فعال‌سازی رسید",
     (S.QUEUED, S.QUEUED): "زمان تحویل تغییر کرد",
+    (S.REFUNDED, S.CANCELLED): "بانک پول را به ما برگرداند",
 }
 # An item's latest move: when a replacement was asked for, and whether the answer was no.
 _LAST_MOVE = (
@@ -96,10 +99,13 @@ def customer_orders(user: User) -> QuerySet[Order]:
                 "due_at",
                 "sla_paused_at",
                 "input_requested_at",
+                "input_notice",
+                "input_cancel_on",
                 "cancel_reason",
                 "delivered_at",
                 "expires_at",
                 "warranty_ends_on",
+                "renews",
                 "plan",
                 # What the renewal offer and the review's product link read on every item.
                 "plan__is_available",
@@ -219,7 +225,7 @@ def grouped_items(
                 "key": key,
                 "pill": pill,
                 "status_label": pill["label"] if pill else str(_LABELS[item.status]),
-                "warranty": str(dict(Product.Warranty.choices).get(facts.get("warranty"), "")),
+                "warranty": order_status.warranty_label(facts, renewal=item.renews_id is not None),
                 "delivery": str(
                     dict(Product.DeliveryType.choices).get(facts.get("delivery_type"), "")
                 ),
@@ -379,6 +385,7 @@ def _card_facts(
         "in_warranty": any(end is not None and today <= end for end in ends),
         "refund": sum((row.amount for row in rows), Decimal(0)),
         "refunded_at": max(sent) if len(sent_days) == 1 else None,
+        "returned": any(getattr(item, "moved_from", None) == S.REFUNDED for item in items),
         "requested_at": max(
             (
                 moved

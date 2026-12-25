@@ -18,10 +18,9 @@ from apps.catalog.models import Plan, Product
 from apps.catalog.pricing import effective_price
 from apps.core.formatting import to_persian_digits
 from apps.orders.models import OrderItem
-from apps.orders.services import RENEWAL_CLOSED, renewed_items
+from apps.orders.services import RENEWAL_CLOSED, renewal_refusal
 
 GUEST_CART_ID = "guest_cart_id"
-GUEST_PREVIOUS_EXPIRY = "guest_cart_previous_expiry"
 GUEST_AGE = 30 * 86400
 
 
@@ -65,8 +64,6 @@ def _locked_cart(request: HttpRequest, *, create: bool) -> Cart | None:
 def _touch(request: HttpRequest, cart: Cart) -> None:
     Cart.objects.filter(pk=cart.pk).update(updated_at=timezone.now())
     if cart.user_id is None:
-        if GUEST_PREVIOUS_EXPIRY not in request.session:
-            request.session[GUEST_PREVIOUS_EXPIRY] = request.session.get("_session_expiry")
         request.session[GUEST_CART_ID] = cart.pk
         request.session.set_expiry(GUEST_AGE)
         request.session.save()
@@ -106,6 +103,21 @@ def _check_stock(plan: Plan, quantity: int, *, renewing: bool = False) -> None:
         raise ValidationError(f"از این محصول فقط {to_persian_digits(available)} عدد موجود است.")
 
 
+def _line(cart: Cart, plan_id: int) -> CartItem | None:
+    """The plan's line with the order it renews, whose confidential details stay unread."""
+    return (
+        cart.items.select_related("renews__plan__product")
+        .defer("renews__customer_input")
+        .filter(plan_id=plan_id)
+        .first()
+    )
+
+
+def _closed_renewal(item: CartItem) -> bool:
+    """A renewal that can no longer be bought: its line gives its place to a new purchase."""
+    return item.renews is not None and bool(renewal_refusal(item.renews))
+
+
 @transaction.atomic
 def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> CartItem:
     plan = _available_plan(plan_id)
@@ -122,12 +134,14 @@ def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> Car
     cart = cast(Cart, _locked_cart(request, create=True))
     Plan.objects.select_for_update().filter(pk=plan_id).first()
     plan = _available_plan(plan_id)
-    item = cart.items.filter(plan_id=plan_id).first()
+    item = _line(cart, plan_id)
+    if item and _closed_renewal(item):
+        item.renews, item.quantity = None, 0
     new_quantity = quantity + (item.quantity if item else 0)
     _check_stock(plan, new_quantity, renewing=bool(item and item.renews_id))
     if item:
         item.quantity = new_quantity
-        item.save(update_fields=["quantity"])
+        item.save(update_fields=["quantity", "renews"])
     else:
         item = CartItem.objects.create(cart=cart, plan=plan, quantity=quantity)
     _touch(request, cart)
@@ -154,18 +168,14 @@ def set_quantity(request: HttpRequest, *, plan_id: int, quantity: int) -> None:
 
 
 def renewable(item: OrderItem) -> bool:
-    """When an order item offers renewal: delivered, its product ticked renewable, and its
-    same plan on sale and in stock as the cart counts it."""
+    """When an order item offers renewal: nothing refuses it, and its same plan is on sale and
+    in stock as the cart counts it."""
     plan = item.plan
-    # A list of items carries the answer (selectors.customer_orders) instead of asking per item.
-    renewed = getattr(item, "renewed", None)
     return (
-        item.status == OrderItem.Status.DELIVERED
-        and plan.product.renewable
-        and plan.product.is_public
+        plan.product.is_public
         and plan.is_available
         and _capacity(plan) > 0
-        and not (renewed_items().filter(pk=item.pk).exists() if renewed is None else renewed)
+        and not renewal_refusal(item)
     )
 
 
@@ -187,7 +197,7 @@ def renew(request: HttpRequest, *, item_id: int) -> CartItem:
         Plan.objects.select_for_update(of=("self",)).select_related("product").get(pk=item.plan_id)
     )
     if not renewable(item):
-        raise ValidationError(RENEWAL_CLOSED)
+        raise ValidationError(renewal_refusal(item) or RENEWAL_CLOSED)
     line, _ = CartItem.objects.update_or_create(
         cart=cart, plan=item.plan, defaults={"quantity": 1, "renews": item}
     )
@@ -231,7 +241,9 @@ def merge_carts(*, user: User, guest_cart_id: int) -> bool:
     reduced = False
     for item in guest_items:
         plan = plans[item.plan_id]
-        existing = account.items.filter(plan_id=item.plan_id).first() if account else None
+        existing = _line(account, item.plan_id) if account else None
+        if existing and _closed_renewal(existing):
+            existing.renews, existing.quantity = item.renews, 0
         quantity = item.quantity + (existing.quantity if existing else 0)
         renewing = (existing or item).renews_id is not None
         limit = 1 if plan.requires_customer_input or renewing else plan.max_quantity
@@ -239,7 +251,7 @@ def merge_carts(*, user: User, guest_cart_id: int) -> bool:
         quantity = min(quantity, limit)
         if existing:
             existing.quantity = quantity
-            existing.save(update_fields=["quantity"])
+            existing.save(update_fields=["quantity", "renews"])
         else:
             item.quantity = quantity
             if account:
@@ -277,10 +289,11 @@ class CartLine:
     quantity_invalid: bool
     max_quantity: int
     renewal: bool = False
+    renewal_refusal: str = ""
 
     @property
     def purchasable(self) -> bool:
-        return not (self.unavailable or self.quantity_invalid)
+        return not (self.unavailable or self.quantity_invalid or self.renewal_refusal)
 
     @property
     def original_price(self) -> Decimal:
@@ -344,11 +357,16 @@ class PurchaseOption:
 
 def purchase_options(request: HttpRequest | None, plans: list[Plan]) -> list[PurchaseOption]:
     cart = get_cart(request) if request else None
-    own = {item.plan_id: item for item in cart.items.all()} if cart else {}
+    items = (
+        cart.items.select_related("renews__plan__product").defer("renews__customer_input")
+        if cart
+        else ()
+    )
+    own = {item.plan_id: item for item in items}
     options = []
     for plan in plans:
         item = own.get(plan.pk)
-        quantity = item.quantity if item else 0
+        quantity = item.quantity if item and not _closed_renewal(item) else 0
         maximum = _capacity(plan)
         options.append(
             PurchaseOption(
@@ -364,7 +382,11 @@ def purchase_options(request: HttpRequest | None, plans: list[Plan]) -> list[Pur
 def cart_summary(cart: Cart | None) -> CartSummary:
     if cart is None:
         return CartSummary([], Decimal(0))
-    items = list(cart.items.order_by("added_at", "pk"))
+    items = list(
+        cart.items.select_related("renews__plan__product")
+        .defer("renews__customer_input")
+        .order_by("added_at", "pk")
+    )
     # A stored plan id must not make a draft's facts public again.
     plans = {
         plan.pk: plan
@@ -383,7 +405,8 @@ def cart_summary(cart: Cart | None) -> CartSummary:
         invalid = bool(plan and item.quantity > capacity)
         price = effective_price(plan) if plan else Decimal(0)
         amount = price * item.quantity
-        if not unavailable and not invalid:
+        refusal = renewal_refusal(item.renews) if item.renews else ""
+        if not unavailable and not invalid and not refusal:
             total += amount
         lines.append(
             CartLine(
@@ -396,6 +419,7 @@ def cart_summary(cart: Cart | None) -> CartSummary:
                 invalid,
                 capacity,
                 item.renews_id is not None,
+                refusal,
             )
         )
     return CartSummary(lines, total)

@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable, Collection
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, cast
@@ -15,6 +16,7 @@ from apps.catalog.inputs import normalize_customer_input
 from apps.core.formatting import panel_toman, to_latin_digits, to_panel_digits
 from apps.core.panel_dates import PanelDateField, PanelTimeField
 from apps.orders.clock import TEHRAN
+from apps.orders.models import Order
 from apps.orders.selectors import item_numbers
 from apps.orders.services import CHECKOUT_EMAIL_REQUIRED, Purchase, checkout_email_required
 from apps.payments.models import Refund
@@ -34,6 +36,11 @@ class ManualPaymentForm(forms.Form):
         max_digits=12,
         decimal_places=0,
         min_value=Decimal(1),
+        help_text=_(
+            "اگر بیشتر از جمع سفارش رسیده است، اضافه‌اش را در پول‌های بلاتکلیف ثبت کنید. اگر کمتر رسیده"
+            " است، همان مبلغ را با شماره‌ی این سفارش آنجا ثبت کنید. وقتی بقیه‌اش رسید، پرداخت کامل را"
+            " اینجا ثبت کنید و بعد در تعیین تکلیف آن پول، «برای سفارش بود» را انتخاب کنید."
+        ),
         error_messages={"min_value": _("عددی بزرگ‌تر از صفر وارد کنید.")},
         widget=forms.TextInput(
             attrs={"inputmode": "numeric", "dir": "ltr", "data-format": "amount", "data-money": ""}
@@ -60,13 +67,16 @@ class ReconciliationForm(forms.Form):
     day = PanelDateField(gregorian=False, label=_("روز (شمسی)"))
 
 
-class RefundTransferForm(ManualPaymentForm):
-    refund_ids = forms.TypedMultipleChoiceField(
-        label=_("کدام بازپرداخت‌ها را واریز کرده‌اید"),
-        coerce=int,
-        widget=forms.CheckboxSelectMultiple,
-        error_messages={"required": _("دست‌کم یک بازپرداخت را انتخاب کنید.")},
+class ReturnedTransferForm(forms.Form):
+    expected_event_id = forms.IntegerField(widget=forms.HiddenInput)
+    returned_on = PanelDateField(
+        gregorian=False,
+        label=_("تاریخ برگشت پول (شمسی)"),
+        help_text=_("روزی که در گردش حساب بانکی کنار این پول نوشته شده است."),
     )
+
+
+class DestinationForm(forms.Form):
     destination_kind = forms.ChoiceField(label=_("نوع مقصد"), choices=Refund.Destination.choices)
     destination_last4 = LastFourField(
         label=_("چهار رقم آخر مقصد"),
@@ -80,6 +90,15 @@ class RefundTransferForm(ManualPaymentForm):
                 "data-format": "digits",
             }
         ),
+    )
+
+
+class RefundTransferForm(DestinationForm, ManualPaymentForm):
+    refund_ids = forms.TypedMultipleChoiceField(
+        label=_("کدام بازپرداخت‌ها را واریز کرده‌اید"),
+        coerce=int,
+        widget=forms.CheckboxSelectMultiple,
+        error_messages={"required": _("دست‌کم یک بازپرداخت را انتخاب کنید.")},
     )
     bank_date = PanelDateField(gregorian=False, label=_("تاریخ واریز (شمسی)"))
     bank_time = PanelTimeField(
@@ -136,6 +155,78 @@ class RefundTransferForm(ManualPaymentForm):
         if not self.errors:
             data["executed_at"] = datetime.combine(data["bank_date"], data["bank_time"], TEHRAN)
         return data
+
+
+class OrderNumberForm(forms.Form):
+    """Asks for an order by the number its customer knows."""
+
+    order = forms.ModelChoiceField(
+        Order.objects.all(),
+        to_field_name="order_number",
+        label=_("شماره‌ی سفارش"),
+        error_messages={"invalid_choice": _("سفارشی با این شماره پیدا نکردیم.")},
+        widget=forms.TextInput(
+            attrs={
+                "dir": "ltr",
+                "inputmode": "numeric",
+                "autocomplete": "off",
+                "data-format": "digits",
+            }
+        ),
+    )
+
+    def __init__(
+        self, *args: Any, viewable: Callable[[Collection[int]], set[int]], **kwargs: Any
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.viewable = viewable
+
+    def clean_order(self) -> Order | None:
+        order = cast(Order | None, self.cleaned_data["order"])
+        if order is not None and not self.viewable([order.pk]):
+            raise ValidationError(self.fields["order"].error_messages["invalid_choice"])
+        return order
+
+
+class UnmatchedMoneyForm(OrderNumberForm, ManualPaymentForm):
+    arrived_on = PanelDateField(
+        gregorian=False,
+        label=_("تاریخ رسیدن پول (شمسی)"),
+        help_text=_("روزی که در گردش حساب بانکی کنار این پول نوشته شده است."),
+    )
+    note = forms.CharField(
+        label=_("یادداشت (اختیاری)"),
+        max_length=2000,
+        required=False,
+        help_text=_("شماره‌ی کامل کارت یا شبا را اینجا ننویسید."),
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    field_order = ["amount", "bank_ref", "arrived_on", "order", "note"]
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.fields["amount"].label = _("مبلغ (تومان)")
+        self.fields["amount"].help_text = _(
+            "اگر مشتری بیشتر از مبلغ سفارش فرستاده است، فقط اضافه‌اش را بنویسید."
+        )
+        self.fields["order"].required = False
+        self.fields["order"].label = _("شماره‌ی سفارش (اختیاری)")
+
+
+class ReturnMoneyForm(DestinationForm):
+    returned_on = PanelDateField(gregorian=False, label=_("تاریخ واریز (شمسی)"))
+    bank_ref = forms.CharField(
+        label=_("شماره‌ی پیگیری بانک"),
+        max_length=64,
+        widget=forms.TextInput(attrs={"dir": "ltr", "autocomplete": "off"}),
+    )
+    field_order = ["bank_ref", "destination_kind", "destination_last4", "returned_on"]
+
+
+class MistakenMoneyForm(forms.Form):
+    note = forms.CharField(
+        label=_("دلیل"), max_length=2000, widget=forms.Textarea(attrs={"rows": 2})
+    )
 
 
 class CheckoutForm(forms.Form):

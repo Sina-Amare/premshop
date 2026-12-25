@@ -2,19 +2,19 @@
 
 `scripts/deploy.py rollback` checks that the encryption key reads the stored values, switches back to the recorded prior image, stops `supplier-worker` if that image predates it, and waits for `/healthz`. The database stays untouched, which holds while every migration follows [deploy.md](deploy.md), "Migrations the previous image survives".
 
-A deploy that fails its health check returns by itself. This is for a release that passed and then misbehaved.
+This is for a release that passed its health check and then misbehaved; one that fails it returns by itself.
 
 ## Steps
 
-1. Run `python3 scripts/deploy.py rollback`, with the settings described in [deploy.md](deploy.md).
-2. It prints `premshop:<previous> is running and healthy` and exits with status 0. The state file now records the two images the other way round, so a second rollback returns to the release you left.
-3. Find the fault in the release you left, fix it on `main`, and deploy the fixed commit; deploy the release you left again only once its fault is understood.
+1. Run `python3 scripts/deploy.py rollback`, with the settings in [deploy.md](deploy.md).
+2. It prints `premshop:<previous> is running and healthy` and exits with status 0. A second rollback returns to the release you left.
+3. Find the fault in the release you left, fix it on `main`, and deploy the fixed commit.
 
 ## When it stops
 
 - **`no previous image is recorded`**: only one release has run on this server. Deploy a commit that fixes the fault instead.
 - **`is not on this machine`**: the previous image was removed. Load it again (`docker load --input <archive>`, or pull it) and rerun.
-- **`returning to premshop:<current>`**: the previous image failed its health check, and the script went back to the release you started on. The site is as it was before the rollback.
+- **`returning to premshop:<current>`**: the previous image failed its health check, and the script went back to the release you started on.
 
 ## When the return fails
 
@@ -24,4 +24,4 @@ A deploy that fails its health check returns by itself. This is for a release th
 2. `docker compose logs --tail 100 web db redis`: the first error usually names the cause.
 3. Fix that cause. The image the script went back to is already running, so `/healthz` then answers `"status": "ok"` with its commit.
 
-When data has to go back as well, restore the backup the deploy took ([restore.md](restore.md)). That loses every order written since the backup, so it is a last resort, never part of a rollback.
+When data has to go back as well, restore the backup the deploy took ([restore.md](restore.md)). That loses every order since: a last resort.

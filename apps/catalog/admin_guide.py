@@ -375,7 +375,7 @@ def _heading(
             "",
         )
     if product.status == Product.Status.UNAVAILABLE:
-        if count:
+        if product.page_problems():
             return gettext("مشتری صفحه‌ی این محصول را نمی‌بیند"), "", "attention"
         return (
             gettext("ناموجود"),

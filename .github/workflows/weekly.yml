@@ -1,0 +1,55 @@
+name: Weekly check
+
+# What was fine when it was merged may have a known hole since. When a run fails, GitHub
+# writes to whoever last changed the schedule below.
+on:
+  schedule:
+    - cron: "23 5 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    name: Python and npm packages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv sync --frozen
+      - run: uv run python scripts/dependency_audit.py
+      # They build the stylesheet and run nowhere else. A failed Python audit does not hide them.
+      - if: always()
+        run: npm audit --audit-level=high
+
+  images:
+    name: Images the server runs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # To read what CI kept.
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # The last archive that CI made of main: the server runs it, while a new build would
+      # already hold the fixes. A push that changed only docs left none, and each goes after
+      # 30 days; then the images are those of a build today.
+      - name: Fetch the last archive, or make one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/archive"
+          runs=$(gh run list --workflow ci.yml --branch main --event push --status success \
+            --limit 50 --json databaseId --jq '.[].databaseId')
+          for run in $runs; do
+            if gh run download "$run" --pattern 'premshop-*' --dir "$RUNNER_TEMP/archive"; then
+              exit 0
+            fi
+          done
+          docker build --tag premshop:weekly .
+          bash deploy/pack.sh premshop:weekly "$RUNNER_TEMP/archive/premshop.tar.gz"
+      - name: Scan each image in it
+        run: bash deploy/scan.sh "$(find "$RUNNER_TEMP/archive" -name '*.tar.gz')"

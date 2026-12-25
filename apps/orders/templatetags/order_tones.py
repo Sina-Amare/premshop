@@ -13,6 +13,7 @@ PAYMENT_TONES: dict[str, str] = {
     Payment.Status.VERIFIED: "done",
     Payment.Status.FAILED: "problem",
     Payment.Status.ABANDONED: "closed",
+    Payment.Status.UNDONE: "closed",
 }
 
 

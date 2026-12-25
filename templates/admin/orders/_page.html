@@ -4,7 +4,7 @@
 {% block way_back %}{% endblock %}
 {% block content %}
 <div class="order-page">
-  <nav class="order-page__ways" aria-label="{% translate 'مسیر برگشت' %}"><a href="{{ order_href }}">{% translate "بازگشت به سفارش" %} {{ order.order_number|panel_digits }}</a></nav>
+  <nav class="order-page__ways" aria-label="{% translate 'مسیر برگشت' %}">{% block way %}<a href="{{ order_href }}">{% translate "بازگشت به سفارش" %} {{ order.order_number|panel_digits }}</a>{% endblock %}</nav>
   {% block page %}{% endblock %}
 </div>
 {% endblock %}

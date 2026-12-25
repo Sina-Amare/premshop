@@ -5,6 +5,7 @@ no Tab ever lands on, so each of these was a mouse-only control."""
 from __future__ import annotations
 
 import re
+from unittest import mock
 
 import pytest
 from cryptography.fernet import Fernet
@@ -321,6 +322,23 @@ def test_the_main_button_of_a_custom_page_is_filled_not_outlined(open_panel):
     assert main != plain
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_error_pages_button_looks_as_it_does_in_the_shop(open_panel, live_server, width):
+    colours = """() => { const drawn = getComputedStyle(document.querySelector('.btn--primary'));
+        return [drawn.backgroundColor, drawn.color]; }"""
+    with (
+        mock.patch("apps.catalog.dashboard.dashboard_callback", side_effect=RuntimeError),
+        mock.patch("apps.catalog.views.render", side_effect=RuntimeError),
+    ):
+        page = open_panel(reverse("admin:index"), width=width)
+        assert page.locator("main a.btn--primary").inner_text() == "بازگشت به پنل مدیریت"
+        in_panel = page.evaluate(colours)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.goto(live_server.url + reverse("faq"))
+        assert page.locator(".notfound__code").inner_text() == "۵۰۰"
+    assert in_panel == page.evaluate(colours)
+
+
 def test_the_english_panel_lets_a_persian_run_take_its_own_direction(
     open_panel, product, live_server
 ):
@@ -552,7 +570,17 @@ def test_the_side_menu_shows_the_page_it_is_on_above_its_fading_end(open_panel):
             .map(part => part.getBoundingClientRect()).find(box => box.bottom > top + 1);
         return [row.top - top, bottom - row.bottom, seen.top - top];
     }""")
-    assert above >= 0 and below >= 32 and abs(first) <= 1
+    # The first row is whole; near the list's end there may be room above it.
+    assert above >= 0 and below >= 32 and -1 <= first < 38
+
+
+def test_the_last_page_of_the_side_menu_is_shown_above_the_fading_end_too(open_panel):
+    page = open_panel(reverse("admin:orders_credentialaccesslog_changelist"), 1440, 900)
+    menu = page.locator("#nav-sidebar-apps")
+    expect(menu).not_to_have_js_property("scrollTop", 0)
+    below = menu.evaluate("""list => list.getBoundingClientRect().bottom
+        - list.querySelector('a[aria-current="page"]').getBoundingClientRect().bottom""")
+    assert below >= 32
 
 
 def test_the_phone_menu_holds_the_page_and_gives_it_back(open_panel):

@@ -451,27 +451,29 @@ def test_the_form_says_what_a_change_of_status_did(client, operator, catalogue):
     assert "از فروشگاه برداشته شد." in save("draft")[-1].message
 
 
-@pytest.mark.parametrize("missing", ["nothing", "plan on sale", "notes"])
+@pytest.mark.parametrize("missing", ["nothing", "plan on sale", "notes", "both"])
 def test_the_form_says_whether_the_page_of_a_product_taken_off_sale_still_opens(
     client, operator, catalogue, missing
 ):
     live = catalogue["live"]
     url = change_url(live)
     data = form_of(client, url) | {"status": ["unavailable"]}
-    if missing == "notes":
+    if missing in {"notes", "both"}:
         data["usage_notes"] = [""]
-    elif missing == "plan on sale":
+    if missing in {"plan on sale", "both"}:
         # Switched off in the same save, as somebody does who stops selling a product.
         del data["plans-0-is_available"]
 
     [said] = [str(message) for message in get_messages(client.post(url, data).wsgi_request)]
 
     opens = client.get(live.get_absolute_url()).status_code == 200
-    assert opens == (missing == "nothing")
+    # With no plan on sale the page stays: old links lead to it.
+    assert opens == (missing in {"nothing", "plan on sale"})
     assert ("مشتری صفحه‌اش را می‌بیند، ولی نمی‌تواند بخرد." in said) == opens
     assert ("مشتری صفحه‌اش را نمی‌بیند." in said) == (not opens)
-    assert ("نکات استفاده را بنویسید." in said) == (missing == "notes")
-    assert ("حداقل یک پلن" in said) == (missing == "plan on sale")
+    assert ("نکات استفاده را بنویسید." in said) == (not opens)
+    # What the page waits for, and not what selling it again would.
+    assert "حداقل یک پلن" not in said
 
 
 @pytest.mark.parametrize("missing", [True, False])

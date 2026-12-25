@@ -245,10 +245,7 @@ def test_order_page_offers_an_empty_form_without_selecting_or_rendering_input(
     assert 'name="customer_input"' in html and f'value="{event_id(item)}"' in html
     assert OLD not in html
     assert not any('"customer_input"' in query["sql"] for query in queries)
-    assert (
-        format_jalali(services.input_timeout_day(item.input_requested_at) - timedelta(days=1))
-        in html
-    )
+    assert format_jalali(services.input_timeout_day(item) - timedelta(days=1)) in html
     assert "no-store" in response["Cache-Control"] and response["Content-Encoding"] == "identity"
 
 
@@ -341,7 +338,7 @@ def test_telegram_wait_displays_last_day_and_support_without_a_customer_form(
     client.force_login(buyer)
     response = client.get(reverse("order-detail", args=[order.order_number]))
     html = response.content.decode()
-    last_day = services.input_timeout_day(item.input_requested_at) - timedelta(days=1)
+    last_day = services.input_timeout_day(item) - timedelta(days=1)
     assert format_jalali(last_day) in html
     assert 'data-input-item="' in html and 'name="customer_input"' not in html
     assert "https://t.me/premshop_support" in html

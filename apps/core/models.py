@@ -26,6 +26,7 @@ class MailAttempt(models.Model):
             ("item_delivered", _("خبر تحویل سفارش")),
             ("purchase_confirmation", _("ثبت سفارش")),
             ("payment_confirmed", _("تأیید پرداخت")),
+            ("payment_undone", _("لغو ثبت پرداخت")),
             ("input_requested", _("درخواست اطلاعات")),
             ("input_reminder", _("یادآوری اطلاعات")),
             ("input_final_warning", _("آخرین یادآوری اطلاعات")),
@@ -36,10 +37,12 @@ class MailAttempt(models.Model):
             ("supply_delayed", _("تغییر مهلت تحویل")),
             ("item_cancelled", _("لغو خرید")),
             ("item_refunded", _("واریز بازپرداخت")),
+            ("refund_returned", _("برگشت واریز بازپرداخت")),
             ("renewal_reminder", _("یادآوری تمدید")),
             ("telegram_changed", _("خبر تغییر تلگرام")),
             ("sms_budget", _("هشدار سقف پیامک")),
             ("panel_signin", _("هشدار ورود به پنل")),
+            ("many_openings", _("هشدار باز شدن اطلاعات محرمانه")),
         ],
     )
     recipient_hash = models.CharField(_("اثر انگشت گیرنده"), max_length=64, db_index=True)

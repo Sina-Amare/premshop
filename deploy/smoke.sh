@@ -11,6 +11,7 @@ commit=$2
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 url="https://localhost:${PREMSHOP_HTTPS_PORT:=8443}"
+panel="https://panel.localhost:$PREMSHOP_HTTPS_PORT"
 export PREMSHOP_IMAGE=$image PREMSHOP_HTTPS_PORT PREMSHOP_HTTP_PORT=${PREMSHOP_HTTP_PORT:-8080}
 export PREMSHOP_ENV_FILE=$work/premshop.env PREMSHOP_TLS_DIR=$work/tls
 
@@ -40,9 +41,8 @@ umask 077
 # which never resolves (RFC 2606), so no message can leave the stack.
 cat >"$PREMSHOP_ENV_FILE" <<EOF
 SECRET_KEY=$(secret)
-ALLOWED_HOSTS=localhost
 SITE_URL=https://localhost
-CSRF_TRUSTED_ORIGINS=https://localhost
+PANEL_URL=https://panel.localhost
 EMAIL_HOST=smtp.invalid
 EMAIL_HOST_USER=smoke
 EMAIL_HOST_PASSWORD=$(secret)
@@ -53,6 +53,7 @@ ADMIN_PATH=smoke-panel/
 SMS_IR_API_KEY=$(secret)
 SMS_IR_LINE_NUMBER=500000000000000
 POSTGRES_PASSWORD=$(secret)
+POSTGRES_SITE_PASSWORD=$(secret)
 REDIS_PASSWORD=$(secret)
 EOF
 
@@ -62,7 +63,9 @@ leaked=$(docker run --rm --user root --entrypoint find "$image" / -xdev \( -name
 [ -z "$leaked" ] || fail "private files in the image: $leaked"
 
 stack up --detach --wait db redis
-stack run --rm --no-deps web python manage.py migrate --noinput >/dev/null
+# As scripts/deploy.py does it: the site's role, then the tables.
+stack exec -T db psql --quiet --username premshop --dbname premshop <"$here/roles.sql"
+stack run --rm --no-deps migrate >/dev/null
 # seed_catalog seeds only a development database; this one is thrown away at the end.
 stack run --rm --no-deps -e DJANGO_SETTINGS_MODULE=config.settings.dev -e DEBUG=true \
     web python manage.py seed_catalog --no-images >/dev/null
@@ -99,8 +102,9 @@ grep -qi '^content-encoding: gzip' <<<"$headers" || fail "$css is not compressed
 # The panel's preview frame has an opaque origin, and fonts load in CORS mode.
 font=$(curl -sk "$url$css" | grep -Eo '/static/fonts/[^")]+\.woff2' | head -1)
 [ -n "$font" ] || fail "$css names no font"
-curl -sk -D - -o /dev/null -H 'Origin: null' "$url$font" | grep -qi '^access-control-allow-origin: \*' \
-    || fail "$font is refused to the panel's preview frame"
+headers=$(curl -sk -D - -o /dev/null -H 'Origin: null' "$url$font")
+grep -qi '^access-control-allow-origin: \*' <<<"$headers" \
+    || fail "$font is refused to the panel's preview frame: $headers"
 
 # Six requests that are held up leave the shop open for the next visitor.
 stack exec -T web python - <<'EOF' || fail "a few waiting requests stop every other page"
@@ -115,15 +119,17 @@ EOF
 
 # Nor do thousands of connections whose greeting never ends.
 stack exec -T web python - <<'EOF' || fail "unfinished connections shut nginx to every other visitor"
-import resource, socket, ssl, urllib.request
+import resource, socket, ssl
 hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
 resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
 waiting = [socket.create_connection(("nginx", 443), 5) for _ in range(4500)]
 for one in waiting:
     one.sendall(b"\x16\x03\x01\x02\x00\x01")
-context = ssl._create_unverified_context()
-request = urllib.request.Request("https://nginx/healthz", headers={"Host": "localhost"})
-assert urllib.request.urlopen(request, timeout=10, context=context).status == 200
+visitor = ssl._create_unverified_context().wrap_socket(
+    socket.create_connection(("nginx", 443), 10), server_hostname="localhost"
+)
+visitor.sendall(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n")
+assert visitor.recv(65536).startswith(b"HTTP/1.1 200")
 EOF
 
 # A request whose visitor left still counts until web is done with it, as web draws it anyway.
@@ -133,7 +139,8 @@ stack exec -T worker python - <<'EOF' || fail "requests left at once are not cou
 import socket, ssl, time
 context = ssl._create_unverified_context()
 def ask():
-    one = context.wrap_socket(socket.create_connection(("nginx", 443), 5))
+    nginx = socket.create_connection(("nginx", 443), 5)
+    one = context.wrap_socket(nginx, server_hostname="localhost")
     one.sendall(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
     return one
 for _ in range(40):
@@ -149,8 +156,63 @@ assert answer.startswith(b"HTTP/1.1 429") and b'lang="fa"' in answer
 EOF
 stack unpause web
 
-[ "$(fetch /admin/)" = 404 ] || fail "the panel still answers at /admin/"
-[ "$(fetch /smoke-panel/login/)" = 200 ] || fail "the panel does not answer at ADMIN_PATH"
+# Each side answers on its own name alone, and no other name gets an answer.
+answers() {
+    expected=$1
+    shift
+    got=$(curl -sk -o /dev/null -w '%{http_code} %{redirect_url}' "$@" || true)
+    [ "${got% }" = "$expected" ] || fail "$* answered ${got% } instead of $expected"
+}
+answers 200 "$panel/smoke-panel/login/"
+answers 200 "$panel/healthz"
+answers 200 "$panel$css"
+answers "302 $panel/smoke-panel/login/?next=/smoke-panel/" "$panel/smoke-panel/"
+answers "302 https://localhost/" "$panel/"
+answers "302 https://localhost$product?from=panel" "$panel$product?from=panel"
+answers "302 https://localhost/admin/" "$panel/admin/"
+for path in /smoke-panel/ /smoke-panel /smoke-panel/login/ /admin/; do
+    answers 404 "$url$path"
+done
+answers 404 --header 'Host: localhost' "$panel/smoke-panel/login/"
+answers "301 https://localhost$product" --resolve "www.localhost:$PREMSHOP_HTTPS_PORT:127.0.0.1" \
+    "https://www.localhost:$PREMSHOP_HTTPS_PORT$product"
+answers 000 --header 'Host: elsewhere.example' "$url/"
+answers 000 --resolve "elsewhere.example:$PREMSHOP_HTTPS_PORT:127.0.0.1" \
+    "https://elsewhere.example:$PREMSHOP_HTTPS_PORT/"
+answers 000 "https://127.0.0.1:$PREMSHOP_HTTPS_PORT/"
+answers 000 --header 'Host: elsewhere.example' "http://localhost:$PREMSHOP_HTTP_PORT/"
+# Two films and their posters fit in the panel's product form and nowhere else.
+head -c 11M /dev/zero >"$work/films"
+answers 413 --data-binary "@$work/films" "$url/smoke-panel/catalog/product/add/"
+answers 413 --data-binary "@$work/films" "$panel/smoke-panel/"
+answers 403 --data-binary "@$work/films" "$panel/smoke-panel/catalog/product/add/"
+# Django holds the same without nginx in front of it.
+stack exec -T web python - <<'EOF' || fail "Django answers for one side on the other's name"
+import http.client
+def ask(host, path):
+    web = http.client.HTTPConnection("127.0.0.1", 8000, timeout=10)
+    web.request("GET", path, headers={"Host": host, "X-Forwarded-Proto": "https"})
+    answer = web.getresponse()
+    return answer.status, answer.getheader("Location")
+assert ask("panel.localhost", "/smoke-panel/login/") == (200, None)
+assert ask("panel.localhost", "/account/") == (302, "https://localhost/account/")
+assert ask("localhost", "/smoke-panel/login/") == (404, None)
+assert ask("localhost", "/smoke-panel") == (404, None)
+assert ask("elsewhere.example", "/")[0] == 400
+EOF
+echo "smoke: the shop and the panel each answer on their own name, and no other name does"
+
+# Every deploy runs roles.sql again, which also ends a grant given by hand.
+stack exec -T db psql --quiet --username premshop --dbname premshop \
+    --command "GRANT TRUNCATE ON payments_refund TO premshop_site"
+stack exec -T db psql --quiet --username premshop --dbname premshop <"$here/roles.sql"
+stack exec -T web python - <"$here/site_role.py" || fail "the site's database role is not as it should be"
+# The commands an operator runs by hand, as that role.
+stack exec -T web python manage.py verify_decrypt --allow-empty >/dev/null || fail "verify_decrypt failed"
+stack exec -T -e DJANGO_SUPERUSER_PASSWORD="$(secret)" web python manage.py createsuperuser \
+    --noinput --phone 09121110001 >/dev/null || fail "createsuperuser failed"
+stack exec -T web python manage.py setup_panel_totp 09121110001 >/dev/null || fail "setup_panel_totp failed"
+echo "smoke: the site's database role reads and writes rows and is refused everything else"
 
 # Public media answers through nginx; legacy supplier avatars stay 404 across equivalent paths.
 stack exec -T web python - <<'EOF'
@@ -190,20 +252,27 @@ done
 [ "$(search 0)" = 429 ] || fail "forged X-Forwarded-For and X-Real-IP headers lifted the search limit"
 # Another address still searches, so the limit counts the visitor nginx saw, not nginx.
 other=$(stack exec -T web python - <<'EOF'
-import ssl, urllib.error, urllib.request
-request = urllib.request.Request("https://nginx/search/?q=smoke", headers={"Host": "localhost"})
-try:
-    # The certificate made above for this run alone, unchecked as curl -k leaves it.
-    print(urllib.request.urlopen(request, context=ssl._create_unverified_context()).status)
-except urllib.error.HTTPError as error:
-    print(error.code)
+import socket, ssl
+# The certificate made above for this run alone, unchecked as curl -k leaves it.
+visitor = ssl._create_unverified_context().wrap_socket(
+    socket.create_connection(("nginx", 443), 10), server_hostname="localhost"
+)
+visitor.sendall(b"GET /search/?q=smoke HTTP/1.1\r\nHost: localhost\r\n\r\n")
+print(visitor.recv(65536).split()[1].decode())
 EOF
 )
 [ "$other" = 200 ] || fail "a second address was refused search ($other): the limit counts nginx"
 echo "smoke: forged client headers leave the search limit at $limit a minute per visitor"
 
-[ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PREMSHOP_HTTP_PORT/")" = 301 ] \
-    || fail "plain HTTP is not redirected"
+# Plain HTTP leads to HTTPS, but for the proof a certificate authority fetches from each name.
+proof=$work/tls/webroot/.well-known/acme-challenge
+(umask 022 && mkdir -p "$proof" && echo ours >"$proof/smoke")
+for name in localhost www.localhost panel.localhost; do
+    answers "301 https://$name/" --header "Host: $name" "http://localhost:$PREMSHOP_HTTP_PORT/"
+    [ "$(curl -s --header "Host: $name" \
+        "http://localhost:$PREMSHOP_HTTP_PORT/.well-known/acme-challenge/smoke")" = ours ] \
+        || fail "no certificate could be had for $name"
+done
 
 reply=$(stack exec -T redis redis-cli ping 2>&1 || true)
 [[ $reply == *NOAUTH* ]] || fail "Redis answered without its password: $reply"

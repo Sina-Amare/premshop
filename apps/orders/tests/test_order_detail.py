@@ -21,7 +21,7 @@ from apps.orders.tests.test_delivery import deliver
 from apps.orders.tests.test_input_clock import act
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_lifecycle_concurrency import separate_plan
-from apps.orders.tests.test_paid_cancellation import cancel, paid_order
+from apps.orders.tests.test_paid_cancellation import cancel, paid_order, warn
 from apps.orders.tests.test_replacement import claim, reject
 from apps.payments.models import Refund
 from apps.payments.services import record_manual_payment
@@ -398,7 +398,7 @@ def test_holiday_order_page_explains_the_delivery_pause_and_keeps_the_input_dead
     if state != "queued":
         assert "پس از دریافت اطلاعات، تا" in normal
         item = order.items.get(status=OrderItem.Status.AWAITING_INPUT)
-        deadline = format_jalali(services.input_last_day(item.input_requested_at))
+        deadline = format_jalali(services.input_last_day(item))
         assert deadline in normal and deadline in paused
     holiday.end(actor=operator, expected_open=opened.pk)
     resumed = card_of(page(client, buyer, order))
@@ -687,6 +687,8 @@ def test_two_refunds_owed_name_each_product_with_its_own_reason_and_amount(
     with time_machine.travel(timezone.now() - timedelta(days=22), tick=False):
         items = two_products(buyer, plan, operator)
         act(services.request_input, items[1], operator)
+    items[1].refresh_from_db()
+    warn(items[1])
     cancel(items[0], operator)
     cancel(items[1], operator, reason=OrderItem.CancelReason.INPUT_TIMEOUT)
     body = page(client, buyer, items[0].order)
@@ -694,8 +696,7 @@ def test_two_refunds_owed_name_each_product_with_its_own_reason_and_amount(
     assert format_toman(Decimal(500000), with_unit=False) in card
     assert "خرید سرویس نمونه را لغو کردیم چون نتوانستیم محصول را تهیه کنیم." in card
     assert (
-        "خرید سرویس دوم را لغو کردیم چون تا ۲۱ روز پس از درخواست، اطلاعات فعال‌سازی را دریافت نکردیم."
-        in card
+        "خرید سرویس دوم را لغو کردیم چون اطلاعات فعال‌سازی تا پایان مهلت به دستمان نرسید." in card
     )
     lines = line_money(body)
     assert len(lines) == 2

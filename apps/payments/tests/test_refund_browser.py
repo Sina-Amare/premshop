@@ -63,6 +63,10 @@ def test_operator_records_a_grouped_refund_and_reconciles_it_with_the_keyboard(
         shot("refund-mismatch-long-reference", form_url, "#manual-payment-title")
         page.locator("#id_amount").fill("400000")
         submit("ثبت واریز بازپرداخت")
+        # What was wrong came first; the number of money that came in is asked about next.
+        expect(page.get_by_role("alert")).to_contain_text("پولی است که به حساب فروشگاه رسیده")
+        shot("refund-asks-about-the-reference", form_url, "#manual-payment-title")
+        submit("ثبت با همین مشخصات")
         page.wait_for_url(live_server.url + detail)
         expect(page.locator("#refund-history-title")).to_be_visible()
         shot("refund-recorded", detail, "#refund-history-title")

@@ -152,7 +152,8 @@ def test_the_row_is_a_closed_disclosure_saying_what_its_delivery_type_means(clie
 
     row = row_of(client.get(product.get_absolute_url()).content.decode())
 
-    assert (row.rows, row.lists, row.stray_icons) == (1, 0, 0)
+    # The one info icon outside the row is the Telegram notice's own.
+    assert (row.rows, row.lists, row.stray_icons) == (1, 0, 1)
     assert row.opened == [False]
     assert row.icons == ["#i-info", "#i-chevron"]
     label, sentence = ROWS[delivery_type]

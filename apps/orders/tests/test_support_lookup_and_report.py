@@ -153,7 +153,7 @@ def test_report_groups_orders_and_counts_the_periods_money(client, operator, buy
 
 def test_lookup_names_an_account_without_changing_the_digits_of_its_address(client, plan):
     """A reader who may not see accounts gets the account's name, and an address keeps the
-    digits it was written with; a mobile number follows the panel's language."""
+    digits it was written with; a mobile number is half hidden, in the panel's digits."""
     from django.conf import settings
     from django.contrib.auth.models import Permission
 
@@ -170,7 +170,7 @@ def test_lookup_names_an_account_without_changing_the_digits_of_its_address(clie
     assert "sina0263@example.test" in body and "۰۲۶۳" not in body
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
     body = lookup(client, phone_order.support_identifier.support_token).content.decode()
-    assert "09125557788" in body and "۰۹۱۲۵۵۵۷۷۸۸" not in body
+    assert "0912•••7788" in body and "۰۹۱۲" not in body and "09125557788" not in body
 
 
 def test_the_report_calls_a_late_order_late_as_the_list_does(client, operator, buyer, plan):

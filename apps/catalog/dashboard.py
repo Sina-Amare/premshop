@@ -32,7 +32,14 @@ from apps.notifications import status as messaging_status
 from apps.notifications.models import Notification
 from apps.orders.admin import queue_overview
 from apps.orders.models import DiscountCode, Order, Review
-from apps.orders.work import Job, by_urgency, expiry_check, order_jobs, stopped_jobs
+from apps.orders.work import (
+    Job,
+    by_urgency,
+    expiry_check,
+    order_jobs,
+    stopped_jobs,
+    unmatched_job,
+)
 
 # Long enough to notice on a day off, short enough not to list every running offer.
 ENDING_SOON = timedelta(hours=48)
@@ -68,6 +75,11 @@ def _opens(request: HttpRequest, model: type[Model]) -> bool:
     reviews list view rights only.
     """
     return bool(admin.site.get_model_admin(model).has_view_permission(request))
+
+
+def _records_payments(request: HttpRequest) -> bool:
+    orders: Any = admin.site.get_model_admin(Order)
+    return bool(orders.panel_rights(request).record_payment)
 
 
 def _is_owner(request: HttpRequest) -> bool:
@@ -276,6 +288,7 @@ def _waiting_jobs(
     unpaid = [job for job in orders if job.key == "unpaid"]
     supplied = _supply_jobs(supply) if supply else []
     others = [
+        unmatched_job() if _records_payments(request) else None,
         _messages_job() if can_open_messages else None,
         _lists_job(suppliers),
         _review_job() if can_open_reviews else None,
@@ -510,6 +523,14 @@ def panel_jobs(request: HttpRequest) -> list[dict[str, Any]]:
             "reconciliation",
             _("مقایسه‌ی پرداخت‌های یک روز با حساب بانکی"),
             reverse("admin:orders_order_reconciliation"),
+            reverse("admin:orders_order_report"),
+        ),
+        (
+            _records_payments(request),
+            False,
+            "unmatched",
+            _("ثبت و تعیین تکلیف پول‌های بلاتکلیف"),
+            reverse("admin:orders_order_unmatched"),
             reverse("admin:orders_order_report"),
         ),
         (

@@ -41,8 +41,10 @@ except ImportError:  # shortcut: no lock on Windows, where only the tests run; t
     fcntl = None  # type: ignore[assignment]
 
 COMPOSE_FILE = Path(__file__).resolve().parent.parent / "deploy" / "compose.yaml"
-# The main file the nginx service starts with; without it nginx would test the image's own.
-NGINX_CONF = "/etc/nginx/conf.d/nginx.conf"
+# Makes and grants the role the site connects as; safe to repeat.
+ROLES = COMPOSE_FILE.with_name("roles.sql")
+# What the nginx service starts with: it writes the site's names into nginx's files first.
+NGINX = ("sh", "/etc/nginx/conf.d/nginx.sh")
 # pg_dump --format custom starts every archive with this; an error message, an empty
 # file or a plain SQL dump does not. A restore checks it before starting anything.
 DUMP_SIGNATURE = b"PGDMP"
@@ -51,9 +53,10 @@ STORES = ("db", "redis")
 WORKERS = ("worker", "supplier-worker")
 # What an image's worker logs, with one traceback, for a waiting task only another image has.
 UNKNOWN_TASK = "not found in TaskRegistry"
-# An image takes about 400 MB, beside the backup. Below this the last of the disk is what only
-# root may write: the image fits, then the database stops and static files end up empty.
-FREE_BYTES = 1024**3
+# Below these the last of the disk is what only root may write: the image or the backup fits, then
+# the database stops and static files end up empty. An archive whose five images are all new takes
+# up to 1.25 GB while it is loaded.
+DEPLOY_BYTES, BACKUP_BYTES = 2 * 1024**3, 1024**3
 
 
 class Failed(Exception):
@@ -98,18 +101,23 @@ def write_state(path: str, current: str | None, previous: str | None, **more: bo
     os.replace(partial, state)
 
 
-class Stack:
-    def __init__(self, options: argparse.Namespace, run: Callable, fetch: Callable) -> None:
-        self.env_file = str(Path(options.env_file).resolve())
-        self.health_url, self.health_timeout = options.health_url, options.health_timeout
-        self.run, self.fetch = run, fetch
-        self.quiet = False
-        self._supplier_worker_support: dict[str, bool] = {}
+class Compose:
+    def __init__(self, env_file: str, run: Callable) -> None:
+        self.env_file, self.run = str(Path(env_file).resolve()), run
 
     def compose(self, image: str, *args: str, **kwargs: Any) -> subprocess.CompletedProcess:
         command = ["docker", "compose", "--env-file", self.env_file, "--file", str(COMPOSE_FILE)]
         env = {**os.environ, "PREMSHOP_IMAGE": image, "PREMSHOP_ENV_FILE": self.env_file}
         return self.run([*command, *args], env=env, **{"check": True, **kwargs})
+
+
+class Stack(Compose):
+    def __init__(self, options: argparse.Namespace, run: Callable, fetch: Callable) -> None:
+        super().__init__(options.env_file, run)
+        self.health_url, self.health_timeout = options.health_url, options.health_timeout
+        self.fetch = fetch
+        self.quiet = False
+        self._supplier_worker_support: dict[str, bool] = {}
 
     def database(self, image: str, program: str, *args: str, **kwargs: Any) -> Any:
         """One of Postgres's programs inside the db container, on the shop's database."""
@@ -120,6 +128,13 @@ class Stack:
         """A one-off container from the image, beside whatever web is running."""
         command = ["run", "--rm", "--no-deps", "web", "python", "manage.py", *args]
         return self.compose(image, *command, **kwargs)
+
+    def migrate(self, image: str) -> None:
+        """As the tables' owner. The site's role comes first: its grants cover the tables that
+        are there and, by default, the ones the migrations add."""
+        with ROLES.open("rb") as file:
+            self.database(image, "psql", "--quiet", stdin=file)
+        self.compose(image, "run", "--rm", "--no-deps", "migrate")
 
     def require(self, image: str, reason: str) -> None:
         inspect = ["docker", "image", "inspect", image]
@@ -156,7 +171,7 @@ class Stack:
         # failed image up instead of returning to the one before it. Pulled apart from
         # the test, so a registry that cannot be reached does not read as a bad file.
         self.compose(image, "pull", "--policy", "missing", "nginx")
-        test = ["run", "--rm", "--no-deps", "nginx", "nginx", "-t", "-c", NGINX_CONF]
+        test = ["run", "--rm", "--no-deps", "nginx", *NGINX, "-t"]
         if self.compose(image, *test, check=False).returncode:
             raise Failed("nginx refuses the files in deploy/nginx/; nothing was changed")
 
@@ -220,10 +235,9 @@ class Stack:
                 self.start_workers(image)
             else:
                 self.compose(image, "up", "--detach", "--no-deps", *services)
-        # nginx reloads its configuration on SIGHUP. Sent from inside: a signal sent with
-        # `docker kill` marks the container as stopped by hand, and Docker would not start
-        # it again after a crash or a reboot.
-        self.compose(image, "exec", "-T", "nginx", "kill", "-HUP", "1")
+        # From inside: a signal sent with `docker kill` marks the container as stopped by
+        # hand, and Docker would not start it again after a crash or a reboot.
+        self.compose(image, "exec", "-T", "nginx", *NGINX, "reload")
 
     def start_workers(self, image: str) -> None:
         # New containers also for the image they run: `worker_running` reads their whole log,
@@ -297,25 +311,27 @@ class Stack:
         return False
 
 
-def require_space() -> None:
+def require_space(needed: int) -> None:
     # shortcut: the disk of this checkout, the server's only one; ask Docker once it has its own.
     free = shutil.disk_usage(COMPOSE_FILE).free
-    if free < FREE_BYTES:
+    if free < needed:
         raise Failed(f"only {free // 1024**2} MB free on the disk; nothing was changed")
 
 
 def backup(stack: Stack, image: str, directory: str) -> Path:
     # Here too: hourly copies made by root would fill what is left, and the database stops first.
-    require_space()
+    require_space(BACKUP_BYTES)
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     path = folder / f"premshop-{stamp}.dump"
-    try:
-        # The dump holds personal data and ciphertext: readable by its owner alone.
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        raise Failed(f"{path} already exists; nothing was changed") from None
+    if path.exists():
+        raise Failed(f"{path} already exists; nothing was changed")
+    # It gets its name once it is whole: scripts/offsite.py copies the newest one, and one that a
+    # power cut left half written must not look like a backup.
+    partial = path.with_name(f"{path.name}.partial")
+    # The dump holds personal data and ciphertext: readable by its owner alone.
+    descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     kept = False
     try:
         with open(descriptor, "wb") as file:
@@ -324,15 +340,15 @@ def backup(stack: Stack, image: str, directory: str) -> Path:
             no_sessions = "--exclude-table-data=django_session"
             stack.database(image, "pg_dump", "--format", "custom", no_sessions, stdout=file)
         # pg_restore reads the whole archive, so one cut short fails here too.
-        with path.open("rb") as file:
+        with partial.open("rb") as file:
             whole = ["exec", "-T", "db", "pg_restore", "--file", "/dev/null"]
             kept = not stack.compose(image, *whole, stdin=file, check=False).returncode
     finally:
         if not kept:
-            path.unlink(missing_ok=True)
+            partial.unlink(missing_ok=True)
     if not kept:
         raise Failed("the backup came out empty, cut short or not a pg_dump archive")
-    return path
+    return partial.rename(path)
 
 
 def take_backup(stack: Stack, options: argparse.Namespace) -> int:
@@ -361,7 +377,7 @@ def deploy(stack: Stack, options: argparse.Namespace) -> int:
         raise Failed("a restored shop's workers still wait; finish docs/runbooks/restore.md first")
     if image == current:
         raise Failed(f"{image} is already the running image")
-    require_space()
+    require_space(DEPLOY_BYTES)
     if current:
         stack.require(current, "a failed health check would have nothing to return to")
     # First, since the archive may also hold the images of nginx and the stores.
@@ -369,7 +385,7 @@ def deploy(stack: Stack, options: argparse.Namespace) -> int:
     stack.check_nginx(image)
     stack.start_stores(image)
     say(f"database backed up to {backup(stack, image, options.backup_dir)}")
-    stack.manage(image, "migrate", "--noinput")
+    stack.migrate(image)
     check_key(stack, image, options)
     if not stack.switch_or_return(image, current):
         return 1
@@ -432,9 +448,10 @@ def restore(stack: Stack, options: argparse.Namespace) -> int:
     # it would start the workers. With no image named, only another restore goes on.
     write_state(options.state_file, None, None, workers_wait=True)
     with dump.open("rb") as file:
-        once = ["--no-owner", "--exit-on-error", "--single-transaction"]
+        # Its grants name a role that a new volume doesn't have; `migrate` gives them again.
+        once = ["--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction"]
         stack.database(image, "pg_restore", *once, stdin=file)
-    stack.manage(image, "migrate", "--noinput")
+    stack.migrate(image)
     # Before the site opens: under the wrong key it would also write new values
     # that the right key cannot read. A backup with no encrypted value proves no
     # key, so it fails too unless the operator says it holds none.
@@ -475,15 +492,16 @@ def start_workers(stack: Stack, options: argparse.Namespace) -> int:
     return 0
 
 
-def parse(argv: list[str] | None) -> argparse.Namespace:
-    def setting(parser: argparse.ArgumentParser, flag: str, name: str, help: str) -> None:
-        parser.add_argument(
-            flag,
-            default=os.environ.get(name),
-            required=name not in os.environ,
-            help=f"{help} (default: ${name})",
-        )
+def setting(parser: argparse.ArgumentParser, flag: str, name: str, help: str) -> None:
+    parser.add_argument(
+        flag,
+        default=os.environ.get(name),
+        required=name not in os.environ,
+        help=f"{help} (default: ${name})",
+    )
 
+
+def parse(argv: list[str] | None) -> argparse.Namespace:
     shared = argparse.ArgumentParser(add_help=False)
     setting(shared, "--env-file", "PREMSHOP_ENV_FILE", "the environment file with the secrets")
     setting(shared, "--state-file", "PREMSHOP_STATE_FILE", "the record of the image running")

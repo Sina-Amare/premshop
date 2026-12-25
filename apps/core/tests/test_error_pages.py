@@ -144,7 +144,7 @@ def test_the_panel_500_page_is_for_the_operator_and_needs_no_database_or_session
 
     assert response.status_code == 500
     assert len(queries) == 0, [q["sql"] for q in queries]
-    assert 'dir="rtl"' in body and 'data-palette="graphite"' in body and "۵۰۰" in body
+    assert 'dir="rtl"' in body and "۵۰۰" in body
     assert "مشکلی در سرور پیش آمد" in body
     assert "ممکن است ذخیره شده باشد" in body
     assert f'href="{reverse("admin:index")}"' in body

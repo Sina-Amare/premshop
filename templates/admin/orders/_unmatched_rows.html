@@ -1,0 +1,17 @@
+{% load i18n fa %}
+{% comment %}Money that is no order's payment, a row for each: what came, and what became of it. On a day's page (`day_flags`) each row also says what of it happened on that day.{% endcomment %}
+<div class="report-scroll"><table class="report-table reconciliation-table">
+  <thead><tr><th scope="col">{% translate "تاریخ رسیدن پول" %}</th><th scope="col">{% translate "مبلغ" %}</th><th scope="col">{% translate "شماره‌ی پیگیری بانک" %}</th><th scope="col">{% translate "سفارش و یادداشت" %}</th><th scope="col">{% translate "وضعیت" %}</th></tr></thead>
+  <tbody>{% for row in rows %}{% with money=row.money %}<tr>
+    <td data-label="{% translate 'تاریخ رسیدن پول' %}">{{ money.arrived_on|panel_jalali }}</td>
+    <td data-label="{% translate 'مبلغ' %}">{{ money.amount|panel_toman }}</td>
+    <td data-label="{% translate 'شماره‌ی پیگیری بانک' %}" class="is-labelled"><bdi dir="ltr" class="order-bank-reference">{{ money.bank_ref }}</bdi><small>{% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ money.created_by|panel_name }}</bdi></small></td>
+    <td data-label="{% translate 'سفارش و یادداشت' %}">{% if money.order_id in money_orders %}<span><a href="{% url 'admin:orders_order_change' money.order_id %}?return_to={{ here|urlencode:'' }}">{% translate "سفارش" %} {{ money.order.order_number|panel_digits }}</a></span>{% elif not money.note %}—{% endif %}{% if money.note %}<small dir="auto">{{ money.note|linebreaksbr }}</small>{% endif %}</td>
+    <td data-label="{% translate 'وضعیت' %}"><span class="order-status" data-tone="{% if money.status == 'open' %}attention{% elif money.status == 'mistake' %}closed{% else %}done{% endif %}">{{ money.get_status_display }}</span>
+      {% if day_flags %}{% if row.arrived_today %}<small>{% translate "در این روز به حساب رسید" %}</small>{% endif %}{% if row.used_today %}<small>{% translate "در پرداخت‌های این روز هم حساب شده است" %}</small>{% endif %}{% if row.sent_back_today %}<small>{% translate "در این روز برگردانده شد" %}</small>{% endif %}{% endif %}
+      {% if money.payment.order_id in money_orders %}<small><a href="{% url 'admin:orders_order_change' money.payment.order_id %}?return_to={{ here|urlencode:'' }}">{% translate "سفارش" %} {{ money.payment.order.order_number|panel_digits }}</a></small>{% endif %}
+      {% if money.returned_on %}<small>{{ money.returned_on|panel_jalali }}{% translate "،" %} {{ money.get_destination_kind_display }} <bdi dir="ltr">{{ money.destination_last4|panel_digits }}</bdi></small><small>{% translate "شماره‌ی پیگیری واریز" %}: <bdi dir="ltr" class="order-bank-reference">{{ money.return_ref }}</bdi></small>{% endif %}
+      {% if money.reason %}<small dir="auto">{{ money.reason|linebreaksbr }}</small>{% endif %}
+      {% if money.closed_at %}<small>{% translate "ثبت‌کننده" %}: <bdi dir="ltr">{{ money.closed_by|panel_name }}</bdi>{% translate "،" %} {{ money.closed_at|panel_moment }}</small>{% elif closes_money %}<a class="order-input-action" href="{% url 'admin:orders_order_close_unmatched' money.pk %}?return_to={{ here|urlencode:'' }}">{% translate "تعیین تکلیف" %}</a>{% endif %}</td>
+  </tr>{% endwith %}{% endfor %}</tbody>
+</table></div>

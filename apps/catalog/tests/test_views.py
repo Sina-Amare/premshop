@@ -22,8 +22,9 @@ pytestmark = pytest.mark.django_db
 # for: at 15, a query per plan on the product page still fit.
 # Includes one bounded query for published legal-page links (zero or five pages),
 # and one for the product's published reviews, however many there are.
-# Every storefront page also pays one for the header's «همه‌ی محصولات» menu.
-PRODUCT_PAGE_QUERY_BUDGET = 11
+# Every storefront page also pays one for the header's «همه‌ی محصولات» menu,
+# and a product that can be bought asks once whether a holiday is open.
+PRODUCT_PAGE_QUERY_BUDGET = 12
 CATEGORY_PAGE_QUERY_BUDGET = 6
 # The orbit costs two queries, and the scheduled banner costs one.
 HOME_PAGE_QUERY_BUDGET = 10

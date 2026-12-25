@@ -153,7 +153,11 @@ def test_delivery_notice_points_to_order_page_without_assuming_email_or_sms(
 
 @pytest.mark.parametrize(
     "template_name",
-    sorted(set(Notification.Template.values) - {"purchase_confirmation", "customer_claim"}),
+    sorted(
+        set(Notification.Template.values)
+        # The last one speaks of a real transfer: test_returned_transfer frames it.
+        - {"purchase_confirmation", "customer_claim", "refund_returned"}
+    ),
 )
 def test_every_notice_keeps_the_frame(buyer, plan, telegram, template_name):
     linked(buyer)

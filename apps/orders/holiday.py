@@ -48,6 +48,13 @@ def current() -> Holiday | None:
     return Holiday.objects.filter(ended_at=None).first()
 
 
+def checkout_closed(*, has_items: bool) -> str:
+    """What a customer reads where an order would start; empty while the shop takes orders."""
+    if current() is None:
+        return ""
+    return CHECKOUT_CLOSED_WITH_CART if has_items else CHECKOUT_CLOSED
+
+
 def clock_allows_delivery(item: OrderItem) -> bool:
     return item.sla_paused_at is None or current() is not None
 

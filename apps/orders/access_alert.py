@@ -1,0 +1,79 @@
+"""Many customers' details opened in a row: the word that goes to the operator (ADR-0007)."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from html import escape
+
+from django.core.cache import cache
+from django.db.models import Count, Max, Min
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.core.formatting import format_jalali, to_persian_digits
+from apps.core.operator_alert import tell_operator
+from apps.orders.models import CredentialAccessLog
+
+MANY_ORDERS = 10
+WITHIN = timedelta(hours=1)
+# The panel's page has them all; a message has room for the latest few.
+ADDRESSES_NAMED = 5
+
+
+def tell_of_many_openings() -> None:
+    """One message for each account that opened the details of ten orders within an hour, and
+    no second one about the same account for an hour."""
+    now = timezone.now()
+    # It runs once a minute: ten openings that took the whole hour are a little older by then.
+    since = now - WITHIN - timedelta(minutes=1)
+    recent = CredentialAccessLog.objects.filter(
+        source=CredentialAccessLog.Source.PANEL, created_at__gte=since
+    ).order_by()
+    orders_opened = Count("order_item__order_id", distinct=True)
+    busy = recent.values("user_id").annotate(orders=orders_opened).filter(orders__gte=MANY_ORDERS)
+    for user_id in busy.values_list("user_id", flat=True):
+        said, told = (f"many-openings-{word}:{user_id}" for word in ("said", "told"))
+        # What an earlier message counted is not counted into the next one.
+        opened = recent.filter(user_id=user_id, created_at__gt=cache.get(told, since))
+        row = opened.aggregate(orders=orders_opened, first=Min("created_at"))
+        hour = int(WITHIN.total_seconds())
+        if row["orders"] < MANY_ORDERS or not cache.add(said, True, timeout=hour):
+            continue
+        account = User.objects.get(pk=user_id).get_username()
+        # A taken session is often on another address than its owner's, so each one is named.
+        addresses = [
+            address
+            for address, _ in opened.filter(ip__isnull=False)
+            .values_list("ip")
+            .annotate(last=Max("created_at"))
+            .order_by("-last")[:ADDRESSES_NAMED]
+        ]
+        first = timezone.localtime(row["first"])
+        orders = to_persian_digits(row["orders"])
+        from_where = "، ".join(f"<code>{escape(address)}</code>" for address in addresses)
+        message = (
+            f"<b>اطلاعات محرمانه‌ی {orders} سفارش پشت سر هم باز شد</b>\n"
+            f"حساب {escape(to_persian_digits(account))} از {format_jalali(first)}، ساعت "
+            f"{to_persian_digits(first.strftime('%H:%M'))} اطلاعات محرمانه‌ی {orders} سفارش را "
+            "در پنل باز کرده است.\n"
+            + (f"نشانی شبکه: {from_where}\n" if from_where else "")
+            + "اگر این کار خودتان یا همکارتان نیست، همین حالا از روی سرور رمز عبور و کلید احراز "
+            "هویت این حساب را عوض کنید. با عوض شدن کلید، این حساب از همه‌ی دستگاه‌ها خارج "
+            "می‌شود.\n"
+            "سفارش‌ها را در پنل، در «تاریخچه‌ی دیدن اطلاعات محرمانه» ببینید."
+        )
+        said_it = tell_operator(
+            f"many openings alert (user={user_id}, orders={row['orders']})",
+            message,
+            "many_openings",
+            {
+                "account_label": account,
+                "orders": row["orders"],
+                "since": row["first"],
+                "addresses": addresses,
+            },
+        )
+        if said_it:
+            cache.set(told, now, timeout=2 * hour)
+        else:
+            cache.delete(said)

@@ -117,6 +117,7 @@ def test_an_empty_list_says_what_will_come_here(client, operator):
     assert "نظرهایی که پنهان کنید اینجا می‌آید" in texts["hidden"]
 
 
+@pytest.mark.usefixtures("many_orders")
 def test_more_reviews_cost_no_more_queries(client, buyer, plan, operator):
     client.force_login(operator)
     counts = []

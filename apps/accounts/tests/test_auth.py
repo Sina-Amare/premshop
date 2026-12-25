@@ -854,12 +854,12 @@ def test_the_attempt_limit_does_not_blame_the_new_authentication_method(rf, meth
     subject = services.code_subject(request, phone) if method == "code" else phone
     for _ in range(limit.times):
         assert ratelimit.hit(limit, subject)
-    if method == "code":
-        with pytest.raises(services.RateLimited) as caught:
+    with pytest.raises(services.RateLimited) as caught:
+        if method == "code":
             services.complete_code_login(request, phone, "123456")
-        message = caught.value.message
-    else:
-        message = services.password_attempt_refusal(request, phone)
+        else:
+            services.authenticate_panel(request, phone, "wrong", "000000")
+    message = caught.value.message
     assert "با این شماره در ۱۵ دقیقه فقط ۱۰ بار می‌توانید برای ورود تلاش کنید" in message
     assert "۱۵ دقیقه" in message
     assert "اشتباه" not in message

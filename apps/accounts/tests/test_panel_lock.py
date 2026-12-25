@@ -8,6 +8,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from io import StringIO
+from unittest import mock
 
 import pytest
 import sentry_sdk
@@ -702,6 +703,31 @@ def test_setup_panel_totp_creates_and_replaces_key_ends_sessions_and_clears_trie
     customer = User.objects.create_user(phone="09123450032")
     with pytest.raises(CommandError):
         call_command("setup_panel_totp", customer.phone)
+
+
+class Unwritable(StringIO):
+    def write(self, text):
+        raise BrokenPipeError
+
+
+@pytest.mark.parametrize("broken", ["cache", "terminal"])
+def test_a_failed_setup_leaves_the_old_key_and_sessions_working(
+    client, staff_with_totp, monkeypatch, broken
+):
+    """Whatever stops the command, either nothing has changed or the new key was shown."""
+    user, secret, _ = staff_with_totp
+    client.force_login(user)
+    out = StringIO()
+    if broken == "cache":
+        monkeypatch.setattr(ratelimit, "reset", mock.Mock(side_effect=ConnectionError))
+    else:
+        out = Unwritable()
+
+    with pytest.raises((ConnectionError, BrokenPipeError)):
+        call_command("setup_panel_totp", user.phone, stdout=out)
+
+    assert StaffTotp.objects.get(user=user).secret == secret
+    assert client.get(reverse("admin:index")).status_code == 200
 
 
 def test_verify_decrypt_and_reencrypt_fields_cover_staff_totp(staff_with_totp, settings):

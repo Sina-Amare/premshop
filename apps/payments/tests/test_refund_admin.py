@@ -14,7 +14,7 @@ from django.utils.translation import override
 from django.views.debug import ExceptionReporter
 
 from apps.accounts.models import User
-from apps.core.formatting import format_jalali
+from apps.core.formatting import format_jalali, panel_moment, to_panel_digits
 from apps.core.middleware import PANEL_CSRF_COOKIE
 from apps.orders.clock import TEHRAN
 from apps.orders.models import Order, OrderItemEvent
@@ -172,29 +172,86 @@ def test_daily_page_is_read_only_validates_jalali_dates_and_is_linked_from_navig
 
 
 @pytest.mark.parametrize("kind", ["payment", "refund"])
-def test_duplicates_warn_after_a_valid_save_without_refusing_it(
+def test_a_reference_of_another_order_is_said_before_saving_and_a_second_press_saves(
     client, owed, buyer, plan, operator, kind
 ):
     order, refunds = owed
-    first, _ = paid_order(buyer, operator, [OrderLine(plan, 1)])
-    Payment.objects.filter(order=first).update(bank_ref="bank-private-۷۳۵۱۹۲")
+    others = [paid_order(buyer, operator, [OrderLine(plan, 1)])[0] for _ in range(3)]
+    references = ("bank-private-۷۳۵۱۹۲", "bank-private-۷۳۵۱۹۲", "bank-other")
     client.force_login(operator)
     if kind == "refund":
-        response = client.post(url(order), post_data(refunds), follow=True)
-        assert Refund.objects.filter(status="executed").count() == 3
+        # One transfer can pay back two orders; the number of a payment is another question.
+        for one, reference in zip(others, references, strict=True):
+            cancel(one.items.get(), operator)
+            back = list(Refund.objects.filter(order_item__order=one))
+            execute(one, back, operator, bank_ref=reference)
+        target, data, saved = url(order), post_data(refunds), Refund.objects.filter(status="owed")
     else:
         from apps.orders.services import place_order
 
+        for one, reference in zip(others, references, strict=True):
+            one.payments.update(bank_ref=reference)
         unpaid = place_order(user=buyer, lines=[OrderLine(plan, 1)])
-        response = client.post(
-            reverse("admin:orders_order_record_manual_payment", args=[unpaid.pk]),
-            {"amount": unpaid.total_amount, "bank_ref": "bank-private-735192"},
-            follow=True,
-        )
-        assert Payment.objects.get(order=unpaid).status == "verified"
-    assert response.status_code == 200
-    assert any(message.level_tag == "warning" for message in response.context["messages"])
-    assert 'class="panel-flash" data-panel-notice="warning"' in response.content.decode()
+        target = reverse("admin:orders_order_record_manual_payment", args=[unpaid.pk])
+        data = {"amount": unpaid.total_amount, "bank_ref": "bank-private-735192"}
+        saved = unpaid.items.filter(status="PENDING_PAYMENT")
+    waiting = saved.count()
+    assert not told(client.get(target))
+    response = client.post(target, data)
+    body = response.content.decode()
+    numbers = "، ".join(to_panel_digits(one.order_number) for one in others[:2])
+    assert response.status_code == 400 and not response.context["form"].errors
+    assert f"این شماره‌ی پیگیری برای سفارش {numbers} هم ثبت شده است." in body
+    assert ">ثبت با همین مشخصات</button>" in body
+    assert saved.count() == waiting and waiting
+    # What is wrong comes before what is unusual, and the question waits for it.
+    wrong = client.post(target, {**data, "amount": "1"})
+    assert list(wrong.context["form"].errors) == ["amount"] and not told(wrong)
+    # An answer is about the number it was given for.
+    other = client.post(target, {**data, "bank_ref": "bank-other", "told": told(response)})
+    assert other.status_code == 400 and saved.count() == waiting
+    done = client.post(target, {**data, "told": told(response)}, follow=True)
+    assert done.redirect_chain and not saved.exists()
+    # It was said and answered, so it is not said again after saving.
+    assert [message.level_tag for message in done.context["messages"]] == ["success"]
+
+
+def test_a_refund_with_the_number_of_a_payment_is_asked_about_once(
+    client, owed, buyer, plan, operator
+):
+    """The order's page shows the customer's own reference, and it was saved as the refund's."""
+    order, refunds = owed
+    other, _ = paid_order(buyer, operator, [OrderLine(plan, 1)])
+    Payment.objects.filter(order=order).update(bank_ref="IN-1")
+    Payment.objects.filter(order=other).update(bank_ref="IN-2")
+    client.force_login(operator)
+    for refund, typed in zip(refunds[:2], ("IN-۱", "IN-2"), strict=True):
+        data = {**post_data([refund]), "bank_ref": typed}
+        answer = client.post(url(order), data)
+        body = answer.content.decode()
+        assert answer.status_code == 400 and not answer.context["form"].errors
+        assert "این شماره‌ی پیگیری پولی است که به حساب فروشگاه رسیده" in body
+        # Another order's money is named by its order; this order's own needs no name.
+        assert (f"سفارش {to_panel_digits(other.order_number)} هم" in body) is (typed == "IN-2")
+        # Money that came in pays for no refund, so its size is not the question.
+        assert len(told(answer)) == 1 and "به اندازه‌ی همه‌ی این سفارش‌ها" not in body
+        assert client.post(url(order), {**data, "told": told(answer)}).status_code == 302
+    assert Refund.objects.filter(status="executed").count() == 2
+
+
+def test_the_warning_reaches_whoever_may_record_a_payment(client, buyer, plan, operator):
+    from apps.orders.services import place_order
+
+    first, _ = paid_order(buyer, operator, [OrderLine(plan, 1)])
+    Payment.objects.filter(order=first).update(bank_ref="TR-1")
+    unpaid = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    client.force_login(staff_with("view_order", "change_order", "change_orderitem", "add_payment"))
+    response = client.post(
+        reverse("admin:orders_order_record_manual_payment", args=[unpaid.pk]),
+        {"amount": unpaid.total_amount, "bank_ref": "TR-1"},
+    )
+    assert response.status_code == 400
+    assert f"سفارش {to_panel_digits(first.order_number)} هم" in response.content.decode()
 
 
 def test_private_transfer_facts_never_appear_in_customer_projections(client, owed, operator, buyer):
@@ -322,9 +379,11 @@ def test_out_of_day_reference_matches_respect_object_permissions(
             reverse("admin:orders_order_change", args=[foreign.pk]) not in response.content.decode()
         )
     else:
-        response = client.post(url(order), post_data(refunds[1:]), follow=True)
-        assert response.status_code == 200
-        assert not any(message.level_tag == "warning" for message in response.context["messages"])
+        response = client.post(url(order), post_data(refunds[1:]))
+        body = response.content.decode()
+        # That the number is in use is said; whose it is stays out.
+        assert "این شماره‌ی پیگیری برای سفارش دیگری هم ثبت شده است." in body
+        assert to_panel_digits(foreign.order_number) not in body
 
 
 def test_a_repeated_reference_is_looked_for_without_loading_every_order(
@@ -349,7 +408,8 @@ def test_a_repeated_reference_is_looked_for_without_loading_every_order(
     monkeypatch.setattr(model_admin, "has_view_permission", ask)
     client.force_login(operator)
     response = client.post(url(order), post_data(refunds[:1]) | {"bank_ref": "735192"}, follow=True)
-    assert any(message.level_tag == "warning" for message in response.context["messages"])
+    assert f"سفارش {to_panel_digits(same.order_number)} هم" in response.content.decode()
+    execute(order, refunds[:1], operator, bank_ref="735192")
     (row,) = [one for one in client.get(report_url()).context["refunds"] if one["duplicates"]]
     assert row["duplicates"] == {same.pk: same.order_number}
     assert asked == {order.pk, same.pk}
@@ -407,14 +467,50 @@ def test_the_refund_form_says_what_to_do_and_what_cannot_be_undone(client, owed,
     assert after.lstrip().startswith('<button type="submit"')
 
 
-def test_a_transfer_older_than_the_debt_is_refused_under_its_own_box(client, owed, operator):
+def told(response):
+    """What the refused page's own hidden boxes send back with the next press."""
+    return re.findall(r'name="told" value="([^"]*)"', response.content.decode())
+
+
+def test_a_transfer_older_than_the_cancellation_is_asked_about_once_then_recorded(
+    client, buyer, plan, operator
+):
+    with time_machine.travel(timezone.now() - timedelta(days=3)):
+        order, items = paid_order(buyer, operator, [OrderLine(plan, 1)])
+    cancel(items[0], operator)
+    refund = Refund.objects.get()
+    client.force_login(operator)
+
+    def sent(days):
+        day = timezone.localtime() - timedelta(days=days)
+        return {**post_data([refund]), "bank_date": format_jalali(day, with_month_name=False)}
+
+    data = sent(1)
+    response = client.post(url(order), data)
+    body = response.content.decode()
+    assert response.status_code == 400 and not response.context["form"].errors
+    assert (
+        "پول پیش از ثبت لغو خرید" in body and panel_moment(refund.created_at, seconds=True) in body
+    )
+    assert response.context["form"]["bank_ref"].value() == data["bank_ref"]
+    assert ">ثبت با همین مشخصات</button>" in body
+    assert Refund.objects.get().status == "owed"
+    # It is about the time that was typed: another early one is asked about again.
+    again = client.post(url(order), {**sent(2), "told": told(response)})
+    assert again.status_code == 400 and Refund.objects.get().status == "owed"
+    assert client.post(url(order), {**data, "told": told(response)}).status_code == 302
+    refund.refresh_from_db()
+    assert refund.status == "executed" and refund.executed_at < refund.created_at
+
+
+def test_a_transfer_older_than_its_order_is_a_slip_at_the_time_box(client, owed, operator):
     order, refunds = owed
     client.force_login(operator)
     yesterday = timezone.localtime() - timedelta(days=1)
     data = post_data(refunds) | {"bank_date": format_jalali(yesterday, with_month_name=False)}
     response = client.post(url(order), data)
     form = response.context["form"]
-    assert response.status_code == 400
+    assert response.status_code == 400 and not told(response)
     assert list(form.errors) == ["bank_time"] and not form.non_field_errors()
     assert '<ul class="errorlist" id="id_bank_time_error">' in response.content.decode()
     assert Refund.objects.filter(status="owed").count() == 3

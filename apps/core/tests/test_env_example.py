@@ -1,8 +1,8 @@
 """`.env.example` documents every variable the settings read.
 
-Its header has always said so, and it had still fallen four variables behind —
-one of them CSRF_TRUSTED_ORIGINS, which production needs. A rule written in
-prose drifts; this one is checked.
+Its header has always said so, and it had still fallen four variables behind, one of
+them a variable that production needs. A rule written in prose drifts; this one is
+checked.
 """
 
 from __future__ import annotations

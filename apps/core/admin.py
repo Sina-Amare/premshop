@@ -199,6 +199,10 @@ class SmsAttemptAdmin(RecordPageMixin, LogSearchMixin):
     change_list_template = "admin/core/smsattempt/change_list.html"
     actions = None
 
+    def get_search_fields(self, request: HttpRequest) -> tuple[str, ...]:
+        # A number half hidden elsewhere in the panel is not to be tried out here.
+        return self.search_fields if request.user.has_perm("accounts.view_user") else ()
+
     @admin.display(description=_("شناسه"))
     def id_shown(self, obj: SmsAttempt) -> str:
         return to_panel_digits(obj.pk)
@@ -278,7 +282,7 @@ class SmsAttemptAdmin(RecordPageMixin, LogSearchMixin):
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
         if request.method == "POST" and "recipient" in request.POST:
-            if not self.has_view_permission(request):
+            if not (self.has_view_permission(request) and self.get_search_fields(request)):
                 raise PermissionDenied
             raw = request.POST["recipient"].strip()
             if not raw:

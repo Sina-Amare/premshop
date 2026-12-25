@@ -149,6 +149,14 @@
         const first = form.querySelector('[name=plan]:not(:disabled)');
         if (first) first.checked = true;
       }
+      const holiday = form.querySelector('[data-holiday]');
+      if (holiday) {
+        // Nothing to order, nothing to say: the button already reads «ناموجود».
+        const closed = form.querySelector('[name=plan]:not(:disabled)') ? data.holiday : '';
+        const said = holiday.querySelector('[data-notice-body]');
+        if (said.textContent !== closed) said.textContent = closed;
+        holiday.hidden = !closed;
+      }
       document.dispatchEvent(new Event('prices:updated'));
       form.dispatchEvent(new Event('cart:availability'));
     }

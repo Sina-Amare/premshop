@@ -412,6 +412,7 @@ def test_token_budget_applies_across_networks(client, buyer, plan):
     assert response.status_code == 429 and response["Retry-After"] == "60"
 
 
+@pytest.mark.usefixtures("many_orders")
 def test_order_history_is_paginated_without_splitting_one_order(client, buyer, plan):
     for _ in range(22):
         order = purchase(buyer, plan)

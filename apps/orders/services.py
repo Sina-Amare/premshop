@@ -8,7 +8,7 @@ import logging
 import re
 import uuid
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -30,7 +30,12 @@ from apps.catalog.models import Plan, Product, ProductSection
 from apps.catalog.pricing import effective_price
 from apps.cms.models import Page
 from apps.core import events, support
-from apps.core.formatting import format_jalali, to_latin_digits, to_persian_digits
+from apps.core.formatting import (
+    format_jalali,
+    panel_jalali,
+    to_latin_digits,
+    to_persian_digits,
+)
 from apps.orders import holiday
 from apps.orders import status as order_status
 from apps.orders.clock import TEHRAN, delivery_deadline, in_support_window, resumed_deadline
@@ -47,6 +52,7 @@ from apps.orders.models import (
     OrderItem,
     OrderItemEvent,
     OrderSupportIdentifier,
+    unpaid_deadline,
 )
 from apps.orders.models import (
     support_token as new_support_token,
@@ -511,11 +517,24 @@ PAID_CANCELLATIONS: dict[str, tuple[str, ...]] = {
     OrderItem.CancelReason.WARRANTY_REFUND: (OrderItem.Status.REPLACEMENT_REQUESTED,),
 }
 INPUT_TIMEOUT_DAYS = 21
+INPUT_FINAL_DAYS = 7  # between the final warning and the cancellation
 
 
-def input_timeout_day(requested_at: datetime) -> date:
-    """The Tehran day from which a waiting episode ends in cancellation (ADR-0009)."""
-    return timezone.localdate(requested_at) + timedelta(days=INPUT_TIMEOUT_DAYS)
+def input_timeout_day(item: OrderItem, today: date | None = None) -> date:
+    """The Tehran day from which this waiting episode ends in cancellation (ADR-0009).
+
+    The 21st day after the request, or later when the final warning goes out late: it
+    always leaves its full days. Until it goes, that is counted as if it went today.
+    """
+    day = timezone.localdate(item.input_requested_at) + timedelta(days=INPUT_TIMEOUT_DAYS)
+    if item.input_notice >= OrderItem.InputNotice.FINAL:
+        return item.input_cancel_on or day  # a release before the column stored no day
+    return max(day, (today or timezone.localdate()) + timedelta(days=INPUT_FINAL_DAYS))
+
+
+def input_last_day(item: OrderItem, today: date | None = None) -> datetime:
+    # The notices name the last whole day to send; cancellation starts the day after.
+    return datetime.combine(input_timeout_day(item, today), time.min, TEHRAN) - timedelta(minutes=1)
 
 
 def _refund_claim(item: OrderItem) -> tuple[OrderItemEvent, bool]:
@@ -566,10 +585,14 @@ def refund_amount(item: OrderItem, reason: str, today: date | None = None) -> De
     if item.paid_at is None or item.status not in PAID_CANCELLATIONS.get(reason, ()):
         raise ValidationError(gettext_lazy("این محصول را نمی‌توانید با این دلیل لغو کنید."))
     today = today or timezone.localdate()
-    if reason == OrderItem.CancelReason.INPUT_TIMEOUT and (
-        item.input_requested_at is None or today < input_timeout_day(item.input_requested_at)
-    ):
-        raise ValidationError(gettext_lazy("هنوز ۲۱ روز از درخواست اطلاعات نگذشته است."))
+    if reason == OrderItem.CancelReason.INPUT_TIMEOUT and today < input_timeout_day(item, today):
+        raise ValidationError(
+            gettext_lazy(
+                "مشتری تا پایان %(day)s برای فرستادن اطلاعات فرصت دارد. بعد از آن می‌توانید"
+                " خرید را با این دلیل لغو کنید."
+            ),
+            params={"day": panel_jalali(input_last_day(item, today))},
+        )
     if reason != OrderItem.CancelReason.WARRANTY_REFUND:
         return item.paid_amount
     claim, never_worked = _refund_claim(item)
@@ -588,11 +611,7 @@ def refund_amount(item: OrderItem, reason: str, today: date | None = None) -> De
         )
     if expiry is None:
         return item.paid_amount
-    start = delivered
-    bought = item.product_snapshot.get("duration_days")
-    if item.renews_id is not None and bought:
-        # A renewal delivered early begins where the subscription it continues ends.
-        start = max(start, expiry - timedelta(days=bought - 1))
+    start = order_status.period_first_day(item, delivered)
     days = (expiry - start).days + 1
     unused = days - max(0, (claimed - start).days)
     # Whole toman, half up, like a percentage discount.
@@ -699,6 +718,15 @@ def mark_item_refunded(*, item: OrderItem, refund: Refund, actor: User) -> None:
     _input_event(item, actor, OrderItem.Status.CANCELLED, notification="item_refunded")
 
 
+def mark_item_owed_again(*, item: OrderItem, actor: User) -> OrderItemEvent:
+    """A15, A12 taken back; return_transfer holds the order, item and refund locks."""
+    if item.status != OrderItem.Status.REFUNDED:
+        raise ValidationError(gettext_lazy("این محصول بازپرداخت واریزشده ندارد."))
+    item.status = OrderItem.Status.CANCELLED
+    item.save(update_fields=["status"])
+    return _input_event(item, actor, OrderItem.Status.REFUNDED)
+
+
 NO_OPEN_CLAIM = gettext_lazy("برای این محصول درخواست تعویضی باز نیست.")
 MAX_DELAY_HOURS = 72
 
@@ -749,6 +777,9 @@ def _expect_page(
 
 
 RETENTION_DAYS = 30
+# How long after its end a subscription can be renewed; never longer than RETENTION_DAYS,
+# because the operator renews with the login of the ended one.
+RENEWAL_DAYS = 30
 
 
 def retention_deadline(
@@ -799,18 +830,30 @@ def kept_until(item: OrderItem, latest_set_at: datetime | None = None) -> date |
 def _details_due(item: OrderItem, today: date) -> bool:
     if item.delivered_at is not None:
         due = details_deadline(item)
-        return due is not None and due <= today
+        if due is None or due > today:
+            return False
+        # A renewal continues this login, so it stays until the renewal is delivered or ends.
+        return not item.renewals.filter(
+            status__in=[
+                OrderItem.Status.PENDING_PAYMENT,
+                OrderItem.Status.QUEUED,
+                OrderItem.Status.AWAITING_INPUT,
+            ]
+        ).exists()
     if item.status not in (OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED):
         return False
-    cancelled_at = (
+    moved = (
         item.events.filter(to_status=OrderItem.Status.CANCELLED)
+        # A refund the bank sent back ends nothing anew.
+        .exclude(from_status=OrderItem.Status.REFUNDED)
         .order_by("-pk")
-        .values_list("created_at", flat=True)
+        .values_list("created_at", "order_item__order__cancelled_at")
         .first()
     )
+    # An undone payment closes an order again as of the day it was first closed.
     return (
-        cancelled_at is not None
-        and timezone.localdate(cancelled_at) + timedelta(days=RETENTION_DAYS) <= today
+        moved is not None
+        and timezone.localdate(min(filter(None, moved))) + timedelta(days=RETENTION_DAYS) <= today
     )
 
 
@@ -960,6 +1003,10 @@ class PricedLine:
     def amount(self) -> Decimal:
         return self.price * self.quantity
 
+    @property
+    def warranty_label(self) -> str:
+        return order_status.warranty_label(self.snapshot, renewal=self.renews_id is not None)
+
 
 @dataclass(frozen=True)
 class Purchase:
@@ -1005,6 +1052,26 @@ class UnpaidOrderExists(ValidationError):
     def __init__(self, order: Order) -> None:
         self.order = order
         super().__init__("اول سفارش فعلی را پرداخت یا لغو کنید.")
+
+
+# Counted over the last 24 hours, cancelled orders included: each one sends its messages.
+ORDERS_PER_DAY = 10
+
+
+def check_order_limit(account: User) -> None:
+    placed = Order.objects.filter(user_id=account.pk).order_by("-created_at")
+    earliest = placed.values_list("created_at", flat=True)[ORDERS_PER_DAY - 1 : ORDERS_PER_DAY]
+    again = earliest[0] + timedelta(hours=24) if earliest else None
+    if again is None or again <= timezone.now():
+        return
+    # Up to the next whole minute, so the time shown is never early.
+    shown = timezone.localtime(again) + timedelta(minutes=1, microseconds=-1)
+    raise ValidationError(
+        f"در هر ۲۴ ساعت تا {to_persian_digits(ORDERS_PER_DAY)} سفارش می‌توانید ثبت کنید و"
+        f" سفارش‌های لغوشده هم حساب می‌شوند. از {format_jalali(shown)}، ساعت"
+        f" {to_persian_digits(shown.strftime('%H:%M'))} دوباره می‌توانید سفارش ثبت کنید.",
+        code="order_limit",
+    )
 
 
 def _money(value: Decimal) -> Decimal:
@@ -1239,17 +1306,20 @@ def quote_order(*, user: User, lines: Sequence[OrderLine], discount_code: str = 
     code = DiscountCode.objects.filter(code=name).first() if name else None
     if name and code is None:
         raise ValidationError("این کد تخفیف درست نیست.")
-    return _price(
+    purchase = _price(
         user_id=user.pk,
         lines=lines,
         plans=_plans([line.plan.pk for line in lines], lock=False),
         code=code,
         at=timezone.now(),
     )
+    _check_renewals(user, lines, lock=False)
+    return purchase
 
 
 CHECKOUT_EMAIL_REQUIRED = "ایمیل Gmail خود را وارد کنید."
 RENEWAL_CLOSED = "این اشتراک فعلاً تمدید نمی‌شود."
+RENEWAL_OVER = "مهلت تمدید این اشتراک تمام شده است. برای ادامه، اشتراک جدید بخرید."
 
 
 def renewed_items() -> QuerySet[OrderItem]:
@@ -1259,24 +1329,50 @@ def renewed_items() -> QuerySet[OrderItem]:
     return OrderItem.objects.filter(renewals__in=OrderItem.objects.exclude(status__in=ended))
 
 
-def _check_renewals(account: User, lines: Sequence[OrderLine]) -> None:
+def renewal_last_day(item: OrderItem) -> date | None:
+    """The last day a subscription can be renewed; None for one with no end date."""
+    return item.expires_at + timedelta(days=RENEWAL_DAYS - 1) if item.expires_at else None
+
+
+def renewal_refusal(item: OrderItem) -> str:
+    """Why this item cannot be renewed, or nothing. Stock is the plan's own question."""
+    # A list of items carries both answers (selectors.customer_orders) instead of asking per item.
+    renewed, kept = getattr(item, "renewed", None), getattr(item, "kept_sets", None)
+    if (
+        item.status != OrderItem.Status.DELIVERED
+        or not item.plan.product.renewable
+        or (renewed_items().filter(pk=item.pk).exists() if renewed is None else renewed)
+    ):
+        return RENEWAL_CLOSED
+    last_day = renewal_last_day(item)
+    if last_day is not None:
+        return RENEWAL_OVER if timezone.localdate() > last_day else ""
+    # With no end to count from, for as long as the login to renew is still here.
+    return "" if (item.deliveries.exists() if kept is None else kept) else RENEWAL_OVER
+
+
+def _check_renewals(account: User, lines: Sequence[OrderLine], *, lock: bool) -> None:
     """A cart row is the buyer's word: each renewal must name one delivered, renewable item
     of this buyer's, on the same plan."""
     renewing = [line for line in lines if line.renews_id is not None]
     if not renewing:
         return
-    valid = set(
-        OrderItem.objects.filter(
-            pk__in=[line.renews_id for line in renewing],
-            order__user=account,
-            status=OrderItem.Status.DELIVERED,
-            plan__product__renewable=True,
-        )
-        .exclude(pk__in=renewed_items())
-        .values_list("pk", "plan_id")
-    )
-    if any(line.quantity != 1 or (line.renews_id, line.plan.pk) not in valid for line in renewing):
-        raise ValidationError(RENEWAL_CLOSED)
+    items = OrderItem.objects.select_related("plan__product").defer("customer_input")
+    if lock:
+        # The nightly deletion locks the same row: it sees this renewal, or this sees it gone.
+        items = items.select_for_update(of=("self",))
+    own = {
+        item.pk: item
+        for item in items.filter(
+            pk__in=[line.renews_id for line in renewing], order__user=account
+        ).order_by("pk")
+    }
+    for line in renewing:
+        item = own.get(line.renews_id or 0)
+        if item is None or line.quantity != 1 or item.plan_id != line.plan.pk:
+            raise ValidationError(RENEWAL_CLOSED)
+        if refusal := renewal_refusal(item):
+            raise ValidationError(refusal)
 
 
 def checkout_email_required(account: User) -> bool:
@@ -1386,11 +1482,12 @@ def place_order(
             )
         else:
             raise UnpaidOrderExists(order)
+    check_order_limit(account)
     code = codes.get(requested_code_id) if requested_code_id is not None else None
     if name and (code is None or code.code != name):
         raise ValidationError("این کد تخفیف درست نیست.")
     purchase = _price(user_id=account.pk, lines=lines, plans=plans, code=code, at=at)
-    _check_renewals(account, lines)
+    _check_renewals(account, lines, lock=True)
     current_terms = purchase.terms_digest() if isinstance(expected_terms, str) else purchase.terms()
     if expected_terms is not None and current_terms != expected_terms:
         raise ValidationError(
@@ -1639,6 +1736,95 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
             )
 
 
+def undo_payment_refusal(items: Iterable[OrderItem]) -> Any | None:
+    """Why the payment of these items must stay: every one of them has to be waiting still."""
+    statuses = {item.status for item in items}
+    if statuses & {OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED}:
+        return gettext_lazy(
+            "یکی از محصولات این سفارش لغو شده است، پس ثبت پرداخت را نمی‌توانید لغو کنید."
+        )
+    if statuses - {OrderItem.Status.QUEUED, OrderItem.Status.AWAITING_INPUT}:
+        return gettext_lazy(
+            "یکی از محصولات این سفارش تحویل داده شده است، پس ثبت پرداخت را نمی‌توانید لغو کنید."
+        )
+    return None
+
+
+def reopened_by_payment(order: Order) -> bool:
+    """Whether the order was closed when its latest payment found it."""
+    return (
+        OrderItemEvent.objects.filter(
+            order_item__order=order,
+            from_status__in=[OrderItem.Status.PENDING_PAYMENT, OrderItem.Status.CANCELLED],
+            to_status=OrderItem.Status.QUEUED,
+        )
+        .latest("pk")
+        .from_status
+        == OrderItem.Status.CANCELLED
+    )
+
+
+def mark_order_unpaid(*, order: Order, actor: User, note: str) -> None:
+    """`mark_order_paid` taken back; undo_payment holds the buyer, order and payment locks. The
+    order returns to where the payment found it: waiting for payment, or closed."""
+    reopened = reopened_by_payment(order)
+    plans: dict[int, Plan] = {}
+    code: DiscountCode | None = None
+    if reopened:
+        plans = _plans(list(order.items.values_list("plan_id", flat=True)), lock=True)
+        if order.discount_code_id is not None:
+            codes = DiscountCode.objects.select_for_update()
+            code = codes.filter(pk=order.discount_code_id).first()
+    items = list(order.items.select_for_update().defer("customer_input").order_by("pk"))
+    if refusal := undo_payment_refusal(items):
+        raise ValidationError(refusal)
+    undone = []
+    for item in items:
+        before, item.status = item.status, OrderItem.Status.PENDING_PAYMENT
+        item.paid_at = item.due_at = item.sla_paused_at = item.input_requested_at = None
+        item.input_notice, item.input_cancel_on = OrderItem.InputNotice.NONE, None
+        if item.product_snapshot["telegram_required"]:
+            item.input_received_at = None  # asked for only once an order is paid
+        item.save(
+            update_fields=[
+                "status",
+                "paid_at",
+                "due_at",
+                "sla_paused_at",
+                "input_requested_at",
+                "input_notice",
+                "input_cancel_on",
+                "input_received_at",
+            ]
+        )
+        undone.append(_input_event(item, actor, before, note))
+    if not reopened:
+        # A whole day whatever was left: the shop had told this customer they had paid.
+        order.unpaid_expires_at = unpaid_deadline()
+        order.save(update_fields=["unpaid_expires_at"])
+        events.emit("payment_undone", undone[0].pk, order.pk, due_at=order.unpaid_expires_at)
+        return
+    # A payment is taken only after one of two endings, and the history says whose it was.
+    closed = OrderItemEvent.objects.filter(
+        order_item__order=order,
+        from_status=OrderItem.Status.PENDING_PAYMENT,
+        to_status=OrderItem.Status.CANCELLED,
+    ).earliest("pk")
+    _release(
+        order,
+        items,
+        plans,
+        code,
+        at=closed.created_at,
+        reason=(
+            OrderItem.CancelReason.EXPIRED_UNPAID
+            if closed.actor == OrderItemEvent.Actor.SYSTEM
+            else OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT
+        ),
+        notice="payment_undone",
+    )
+
+
 def _take_from_suppliers(items: Sequence[OrderItem], plans: dict[int, Plan]) -> None:
     """The check of the supply counts a paid order from the next minute on. Until then nobody
     else buys its units."""
@@ -1751,11 +1937,7 @@ def _input_event(
         claim_reason=claim_reason,
     )
     if notification:
-        due_at = (
-            input_last_day(item.input_requested_at)
-            if notification == "input_requested" and item.input_requested_at is not None
-            else item.due_at
-        )
+        due_at = input_last_day(item) if notification == "input_requested" else item.due_at
         events.emit(notification, event.pk, item.order_id, item_id=item.pk, due_at=due_at)
     return event
 
@@ -1780,8 +1962,17 @@ def request_input(*, order_id: int, item_id: int, actor: User, expected_event_id
     if item.due_at is not None:
         item.sla_paused_at = item.sla_paused_at or item.input_requested_at
     item.status = OrderItem.Status.AWAITING_INPUT
-    item.input_notice = OrderItem.InputNotice.NONE  # a new episode starts its ladder again
-    item.save(update_fields=["status", "input_requested_at", "sla_paused_at", "input_notice"])
+    # A new episode starts its ladder again.
+    item.input_notice, item.input_cancel_on = OrderItem.InputNotice.NONE, None
+    item.save(
+        update_fields=[
+            "status",
+            "input_requested_at",
+            "sla_paused_at",
+            "input_notice",
+            "input_cancel_on",
+        ]
+    )
     _input_event(item, account, OrderItem.Status.QUEUED, notification="input_requested")
     return item
 
@@ -1902,12 +2093,12 @@ def resume_input(*, order_id: int, item_id: int, actor: User, expected_event_id:
 
 # ADR-0009's input-timeout ladder, counted from the waiting episode's request and paused by
 # nothing: a reminder after 48 hours, the operator's flag after seven days, a final
-# warning from the 14th and the system's cancellation from the 21st.
+# warning from the 14th and the system's cancellation seven days after that warning.
 INPUT_REMINDER_AFTER = timedelta(hours=48)
 INPUT_ESCALATION_DAYS = 7
-INPUT_WARNING_DAYS = 14
+INPUT_WARNING_DAYS = INPUT_TIMEOUT_DAYS - INPUT_FINAL_DAYS
 INPUT_TIMEOUT_HOUR = support.CLOSES - 1
-INPUT_TIMEOUT_NOTE = "اطلاعات فعال‌سازی تا ۲۱ روز پس از درخواست نرسید."
+INPUT_TIMEOUT_NOTE = "اطلاعات فعال‌سازی تا پایان مهلت به دستمان نرسید."
 
 
 def input_escalation_cutoff(now: datetime) -> datetime:
@@ -1915,16 +2106,9 @@ def input_escalation_cutoff(now: datetime) -> datetime:
     return now - timedelta(days=INPUT_ESCALATION_DAYS)
 
 
-def input_last_day(requested_at: datetime) -> datetime:
-    # The notices name the last whole day to send; cancellation starts the day after.
-    return datetime.combine(input_timeout_day(requested_at), time.min, TEHRAN) - timedelta(
-        minutes=1
-    )
-
-
 @transaction.atomic
 def advance_input_ladder(*, item_id: int, requested_at: datetime, now: datetime) -> str:
-    """Takes a waiting item one step: the notice now due, or the 21-day cancellation.
+    """Takes a waiting item one step: the notice now due, or the cancellation.
 
     The sweep chose the item from an unlocked read. Under the locks, a receipt, a newer
     request or another sweep may already have won, and then nothing happens.
@@ -1939,13 +2123,12 @@ def advance_input_ladder(*, item_id: int, requested_at: datetime, now: datetime)
     if item.status != OrderItem.Status.AWAITING_INPUT or item.input_requested_at != requested_at:
         return ""
     today = timezone.localdate(now)
-    if today >= input_timeout_day(requested_at):
-        # Details sent late on the last day are recorded by hand during the 21st day's
+    timeout_day = input_timeout_day(item, today)
+    # Never before the final warning: unwarned, the day is still ahead, whatever today is.
+    if today >= timeout_day:
+        # Details sent late on the last day are recorded by hand during the next day's
         # support hours, so that day cancels only from its last support hour.
-        if (
-            today == input_timeout_day(requested_at)
-            and timezone.localtime(now).hour < INPUT_TIMEOUT_HOUR
-        ):
+        if today == timeout_day and timezone.localtime(now).hour < INPUT_TIMEOUT_HOUR:
             return ""
         reason = OrderItem.CancelReason.INPUT_TIMEOUT
         _cancel_paid(item, None, plans, reason, INPUT_TIMEOUT_NOTE, today)
@@ -1958,15 +2141,16 @@ def advance_input_ladder(*, item_id: int, requested_at: datetime, now: datetime)
         return ""
     if item.input_notice >= notice:
         return ""
+    last_day = input_last_day(item, today)
     item.input_notice = notice
-    item.save(update_fields=["input_notice"])
+    if notice == OrderItem.InputNotice.FINAL:
+        item.input_cancel_on = timeout_day
+    item.save(update_fields=["input_notice", "input_cancel_on"])
     request = item.events.filter(
         from_status=OrderItem.Status.QUEUED, to_status=OrderItem.Status.AWAITING_INPUT
     ).latest("pk")
     # Keyed by the episode's request, so each notice reaches the customer once an episode.
-    events.emit(
-        template, request.pk, item.order_id, item_id=item.pk, due_at=input_last_day(requested_at)
-    )
+    events.emit(template, request.pk, item.order_id, item_id=item.pk, due_at=last_day)
     return template
 
 
@@ -1997,6 +2181,20 @@ def run_input_ladder() -> int:
     return stepped
 
 
+_NOT_UNPAID = gettext_lazy("از این بخش فقط سفارش‌های منتظر پرداخت را می‌توان لغو کرد.")
+
+
+def unpaid_cancellation_refusal(items: Iterable[OrderItem]) -> Any | None:
+    """Why the shop cannot cancel these items as an unpaid order. One its customer or the sweep
+    has closed keeps that reason: a payment can still reach it, unlike what the shop cancelled."""
+    statuses = {item.status for item in items}
+    if statuses == {OrderItem.Status.CANCELLED}:
+        return gettext_lazy("این سفارش قبلاً لغو شده است.")
+    if not statuses or statuses - {OrderItem.Status.PENDING_PAYMENT, OrderItem.Status.CANCELLED}:
+        return _NOT_UNPAID
+    return None
+
+
 def _release(
     order: Order,
     items: Sequence[OrderItem],
@@ -2007,6 +2205,7 @@ def _release(
     reason: str,
     actor: User | None = None,
     note: str = "",
+    notice: str = "item_cancelled",
 ) -> bool:
     if items and all(item.status == OrderItem.Status.CANCELLED for item in items):
         return False
@@ -2014,7 +2213,7 @@ def _release(
         item.status not in (OrderItem.Status.PENDING_PAYMENT, OrderItem.Status.CANCELLED)
         for item in items
     ):
-        raise ValidationError("از این بخش فقط سفارش‌های منتظر پرداخت را می‌توان لغو کرد.")
+        raise ValidationError(_NOT_UNPAID)
     # Legacy orders may already contain individually cancelled units.
     pending = [item for item in items if item.status == OrderItem.Status.PENDING_PAYMENT]
     quantities = Counter(item.plan_id for item in pending if item.stock_debited)
@@ -2024,7 +2223,10 @@ def _release(
             quantity = plan.stock_quantity + quantities[plan_id]
             if quantity > 2147483647:
                 raise ValidationError(
-                    "برای لغو این سفارش باید موجودی بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+                    gettext_lazy(
+                        "برای لغو این سفارش باید موجودی بررسی شود. در تلگرام به پشتیبانی پیام"
+                        " بدهید."
+                    )
                 )
             plan.stock_quantity = quantity
             Plan.objects.filter(pk=plan_id).update(stock_quantity=quantity)
@@ -2051,7 +2253,7 @@ def _release(
         )
         released.append(event.pk)
     # One cancellation, one message for the whole order, keyed by its first history row.
-    events.emit("item_cancelled", released[0], order.pk)
+    events.emit(notice, released[0], order.pk)
     order.cancelled_at = at
     order.save(update_fields=["cancelled_at"])
     return True
@@ -2064,7 +2266,9 @@ def _release_redemption(order: Order, code: DiscountCode | None, at: datetime) -
         return
     if code is None or code.used_count < 1:
         raise ValidationError(
-            "برای لغو این سفارش باید کد تخفیف بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+            gettext_lazy(
+                "برای لغو این سفارش باید کد تخفیف بررسی شود. در تلگرام به پشتیبانی پیام بدهید."
+            )
         )
     redemption.released_at = at
     redemption.save(update_fields=["released_at"])
@@ -2077,7 +2281,8 @@ def _cancel(
     *, order_id: int, actor: User | None = None, note: str = "", due_at: datetime | None = None
 ) -> Order | None:
     if not isinstance(note, str) or len(note) > 2000:
-        raise ValidationError("دلیل لغو معتبر نیست.")
+        raise ValidationError(gettext_lazy("متن یادداشت را کوتاه‌تر کنید."))
+    note = note.strip()
     account = User.objects.filter(pk=actor.pk, is_active=True).first() if actor else None
     if actor and account is None:
         raise PermissionDenied
@@ -2091,11 +2296,14 @@ def _cancel(
     order = query.select_for_update(of=("self",)).get()
     if due_at is not None and order.unpaid_expires_at > due_at:
         return None
-    operator = (
-        account is not None and account.is_staff and (account.pk != owner_id or bool(note.strip()))
-    )
-    if operator and not note.strip():
-        raise ValidationError("دلیل لغو را بنویسید.")
+    # A member of staff cancels an order of their own as its customer, unless they give a reason.
+    operator = account is not None and account.is_staff and (account.pk != owner_id or bool(note))
+    if operator and not cast(User, account).has_perms(
+        ["orders.change_order", "orders.change_orderitem"]
+    ):
+        raise PermissionDenied
+    if operator and not note:
+        raise ValidationError(gettext_lazy("دلیل لغو را بنویسید."))
     plans = _plans(list(order.items.values_list("plan_id", flat=True)), lock=True)
     code = (
         DiscountCode.objects.select_for_update().filter(pk=order.discount_code_id).first()
@@ -2109,6 +2317,8 @@ def _cancel(
             for item in items
         ):
             return None
+    if operator and (refusal := unpaid_cancellation_refusal(items)) is not None:
+        raise ValidationError(refusal)
     _release(
         order,
         items,

@@ -2,9 +2,18 @@ import pytest
 from django.test import RequestFactory
 from django.urls import reverse
 
-from apps.core.panel_links import read_return_to, safe_panel_path, with_return_to
+from apps.core.panel_links import panel_url, read_return_to, safe_panel_path, with_return_to
 
 OFFERS = "/admin/catalog/product/suppliers/offers/"
+
+
+def test_a_message_links_to_the_panel_at_its_own_address(settings):
+    settings.SITE_URL, settings.PANEL_URL = "https://shop.test", "https://panel.shop.test"
+    assert panel_url("admin:orders_order_change", 7) == (
+        "https://panel.shop.test/admin/orders/order/7/change/"
+    )
+    settings.PANEL_URL = ""
+    assert panel_url("admin:login") == "https://shop.test/admin/login/"
 
 
 @pytest.mark.parametrize(

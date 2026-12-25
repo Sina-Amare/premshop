@@ -191,6 +191,19 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
         "amount": Decimal("1450000"),
         "pill_state": "queued",
     },
+    "payment_undone": {
+        "order_number": 14050217,
+        "order_url": "https://premshop.ir/account/orders/14050217/",
+        "due_at": datetime(2026, 11, 11, 11, 2, tzinfo=UTC),
+        "pill_state": "unpaid",
+    },
+    "refund_returned": {
+        "order_number": 14050217,
+        "order_url": "https://premshop.ir/account/orders/14050217/",
+        "products": ["اشتراک نمونه Example Pro", "ChatGPT Plus"],
+        "amount": Decimal("2840000"),
+        "pill_state": "refund_owed",
+    },
     # Each notice with the state it reports, named as apps/orders/status.py names it.
     **{
         name: {
@@ -242,6 +255,12 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
         "outcome": "wrong_code",
         "used_backup_code": False,
         "happened_at": datetime(2026, 12, 25, 11, 2, tzinfo=UTC),
+    },
+    "many_openings": {
+        "account_label": "09120000000",
+        "orders": 10,
+        "since": datetime(2026, 12, 25, 11, 2, tzinfo=UTC),
+        "addresses": ["198.51.100.14", "2001:db8:85a3:1234:5678:8a2e:370:7334"],
     },
 }
 

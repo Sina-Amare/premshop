@@ -19,6 +19,7 @@
 {% elif state == 'refund_owed' %}
 <h2 id="order-next-title">{{ card.refund|price_html }} را به شما برمی‌گردانیم</h2>
 {% include "orders/_paid_cancel_reason.html" %}
+{% if card.returned %}<p>بانک واریز قبلی را به ما برگرداند. پیش از فرستادن، درستی شماره‌ی کارت یا شبا را بررسی کنید.</p>{% endif %}
 <p data-support-instructions>برای واریز، شماره‌ی کارت یا شبای حسابی به نام خودتان{% if support_identifier %}، شماره‌ی سفارش و شناسه‌ی پشتیبانی{% else %} و شماره‌ی سفارش{% endif %} را در تلگرام برای پشتیبانی بفرستید. پس از دریافت شماره‌ی کارت یا شبا، مبلغ را تا یک روز کاری واریز می‌کنیم.</p>
 {% elif state == 'late' %}
 <h2 id="order-next-title">زمان تحویل {% include "orders/_product_names.html" with names=card.products %} گذشته است</h2>
@@ -82,13 +83,18 @@
 <dl class="order-totals">{% if order.discount_amount %}<div><dt>جمع محصولات</dt><dd>{{ order.subtotal|price_html }}</dd></div><div><dt>تخفیف{% if order.discount_snapshot.code %} <bdi>{{ order.discount_snapshot.code }}</bdi>{% endif %}</dt><dd>{{ order.discount_amount|price_html }}</dd></div>{% endif %}<div class="order-total" data-order-total><dt>مبلغ نهایی سفارش</dt><dd>{{ order.total_amount|price_html }}</dd></div>{% if money.paid is not None %}<div data-money="paid"><dt>پرداخت‌شده{% if money.paid_at %} در {{ money.paid_at|jalali }}{% endif %}</dt><dd>{{ money.paid|price_html }}</dd></div>{% endif %}{% if money.returned %}<div data-money="returned"><dt>مبلغ برگشتی</dt><dd>{{ money.returned|price_html }}</dd></div>{% endif %}{% if money.owed %}<div data-money="owed"><dt>در انتظار بازگشت وجه</dt><dd>{{ money.owed|price_html }}</dd></div>{% endif %}</dl>
 <a class="btn btn--secondary" href="{% url 'order-invoice' order.order_number %}">مشاهده‌ی فاکتور</a>
 </section>
-{% if renewals %}<section class="card order-card" id="order-renew" aria-labelledby="order-renew-title">
+{% if renewals or renewals_over %}<section class="card order-card" id="order-renew" aria-labelledby="order-renew-title">
 <h2 id="order-renew-title">تمدید اشتراک</h2>
-{% for item in renewals %}<form class="order-renew" id="renew-{{ item.pk }}" method="post" action="{% url 'cart-renew' item.pk %}">{% csrf_token %}
+{% for item, last_day in renewals %}<form class="order-renew" id="renew-{{ item.pk }}" method="post" action="{% url 'cart-renew' item.pk %}">{% csrf_token %}
 <div class="checkout-preview__art" style="--brand: {{ item.plan.product.card_colour|default:'#737373' }}" aria-hidden="true">{% include 'catalog/_card_art.html' with product=item.plan.product %}</div>
-<div class="order-renew__facts"><h3 id="renew-name-{{ item.pk }}"><bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi></h3>{% if item.expires_at %}<p>{% include 'storefront/icon.html' with name='clock' %}اعتبار تا {{ item.expires_at|jalali }}</p>{% endif %}</div>
+<div class="order-renew__facts"><h3 id="renew-name-{{ item.pk }}"><bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi></h3>{% if item.expires_at %}<p>{% include 'storefront/icon.html' with name='clock' %}اعتبار تا {{ item.expires_at|jalali }}</p>{% endif %}{% if last_day %}<p>تا پایان {{ last_day|jalali }} می‌توانید تمدید کنید.</p>{% endif %}</div>
 <button class="btn btn--primary" type="submit" aria-describedby="renew-name-{{ item.pk }}">تمدید{% include 'storefront/icon.html' with name='arrow' %}</button>
 </form>{% endfor %}
+{% for item in renewals_over %}<div class="order-renew" id="renew-{{ item.pk }}">
+<div class="checkout-preview__art" style="--brand: {{ item.plan.product.card_colour|default:'#737373' }}" aria-hidden="true">{% include 'catalog/_card_art.html' with product=item.plan.product %}</div>
+<div class="order-renew__facts"><h3 id="renew-name-{{ item.pk }}"><bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi></h3><p>{{ renewal_over }}</p></div>
+<a class="btn btn--secondary" aria-describedby="renew-name-{{ item.pk }}" href="{{ item.plan.product.get_absolute_url }}">خرید اشتراک جدید</a>
+</div>{% endfor %}
 </section>{% endif %}
 {% include "orders/_reviews.html" %}
 <div class="order-records">

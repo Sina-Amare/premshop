@@ -4,6 +4,7 @@
   var qtyRow = form.querySelector('#qty-row');
   var qty = form.querySelector('#qty');
   var asks = form.querySelector('#asks-hint');
+  var telegram = form.querySelector('#telegram-note');
   var selection = form.querySelector('.buybox__selection');
   var submit = form.querySelector('.buybox__cta');
   var cartLink = form.querySelector('.buybox__cart');
@@ -40,6 +41,7 @@
       }
       if (limit) limit.hidden = true;
       if (asks) asks.hidden = true;
+      if (telegram) telegram.hidden = true;
       return;
     }
     var row = plan.closest('.plan');
@@ -88,6 +90,7 @@
       asks.textContent = question ? 'برای فعال‌سازی، ' + question + ' را از شما می‌خواهیم.' : '';
       asks.hidden = !question;
     }
+    if (telegram) telegram.hidden = !plan.hasAttribute('data-telegram');
   }
 
   form.querySelectorAll('input[name=plan]').forEach(function (radio) {

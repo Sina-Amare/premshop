@@ -24,11 +24,13 @@ from apps.core import telegram_emoji as emoji
 from apps.core.email import render_email, send_templated_email
 from apps.core.email_log import MailQuotaExceeded
 from apps.core.formatting import to_persian_digits
+from apps.core.panel_links import panel_url
 from apps.core.richtext import absolute_markdown_links
 from apps.notifications.models import MAYBE_SENT, ConfirmationSweep, Notification
 from apps.orders import status as order_status
 from apps.orders.models import Order, OrderItem, OrderItemEvent
 from apps.orders.services import kept_until, renewed_items
+from apps.payments.models import Payment, ReturnedTransfer
 
 logger = logging.getLogger(__name__)
 _DELAYS = (60, 300, 900, 3600, 21600)
@@ -84,8 +86,16 @@ def _occurrence(key: str) -> int:
 def _superseded(event_id: int) -> bool:
     """The notice's item has changed since: for a delay a pause, a details request, a delivery,
     a cancellation or a newer delay, so the new time it names is no longer true; for a word
-    about details, the details or a cancellation; for a claim, its answer."""
+    about details, the details or a cancellation; for a claim, its answer; for an undone payment,
+    the real one or the order's end."""
     return OrderItemEvent.objects.filter(order_item__events__pk=event_id, pk__gt=event_id).exists()
+
+
+def _moved_on_to(event_id: int, status: str) -> bool:
+    """The item has gone to this status since: a refund's money came back or was sent again."""
+    return OrderItemEvent.objects.filter(
+        order_item__events__pk=event_id, pk__gt=event_id, to_status=status
+    ).exists()
 
 
 def _stale_delay(row: Notification) -> bool:
@@ -119,18 +129,31 @@ def _stale_renewal(row: Notification) -> bool:
 
 def _outdated(row: Notification) -> bool:
     """What the notice says is no longer true: how to pay for an order of which nothing stands,
-    the time a delay names, details that have come, a claim that has its answer, a subscription
-    that has ended or been renewed, or the cancellation of an unpaid order that a late payment has
-    opened again."""
+    a payment since undone, or the wait for one that has ended, the time a delay names, details
+    that have come, a claim that has its answer, a subscription that has ended or been renewed,
+    a refund the bank has sent back, or its return once the money went out again, or the
+    cancellation of an unpaid order that a late payment has opened again."""
     if row.template_name == Notification.Template.PURCHASE:
         over = (OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED)
         return not OrderItem.objects.filter(order=row.order_id).exclude(status__in=over).exists()
     if row.template_name == Notification.Template.DELAY:
         return _stale_delay(row)
-    if row.template_name in (*_ABOUT_DETAILS, Notification.Template.CLAIM):
+    if row.template_name == Notification.Template.PAYMENT:
+        return Payment.objects.filter(
+            pk=_occurrence(row.dedupe_key), status=Payment.Status.UNDONE
+        ).exists()
+    if row.template_name in (
+        *_ABOUT_DETAILS,
+        Notification.Template.CLAIM,
+        Notification.Template.PAYMENT_UNDONE,
+    ):
         return _superseded(_occurrence(row.dedupe_key))
     if row.template_name == Notification.Template.RENEWAL:
         return _stale_renewal(row)
+    if row.template_name == Notification.Template.REFUND:
+        return _moved_on_to(_occurrence(row.dedupe_key), OrderItem.Status.CANCELLED)
+    if row.template_name == Notification.Template.REFUND_RETURNED:
+        return _moved_on_to(_occurrence(row.dedupe_key), OrderItem.Status.REFUNDED)
     return (
         row.template_name == Notification.Template.CANCELLATION
         and OrderItemEvent.objects.filter(
@@ -224,6 +247,19 @@ def enqueue_event(
     if template_name in ("item_cancelled", "item_refunded"):
         refund = getattr(items[0], "refund", None) if item_id is not None else None
         context["amount"] = refund.amount if refund is not None else 0
+    if template_name == Notification.Template.REFUND_RETURNED:
+        # One transfer may have paid several of the order's products back.
+        kept = ReturnedTransfer.objects.select_related("refund")
+        one_of = kept.filter(refund__order_item__events=int(occurrence_id)).latest("pk")
+        came_back = {
+            row.refund.order_item_id: row.amount
+            for row in kept.filter(
+                refund__order_item__order_id=order_id, created_at=one_of.created_at
+            )
+        }
+        items = [one for one in items if one.pk in came_back]
+        context["products"] = list(dict.fromkeys(one.product_snapshot["name"] for one in items))
+        context["amount"] = sum(came_back.values())
     if template_name == Notification.Template.DELIVERY and item_id is not None:
         context["kept_until"] = kept_until(items[0])
     if template_name == Notification.Template.RENEWAL:
@@ -347,8 +383,7 @@ def _enqueue_customer_claim(
         "order_number": facts["order_item__order__order_number"],
         "product_name": facts["order_item__product_snapshot__name"],
         "at": facts["created_at"],
-        "panel_url": settings.SITE_URL.rstrip("/")
-        + reverse("admin:orders_order_change", args=[order_id]),
+        "panel_url": panel_url("admin:orders_order_change", order_id),
     }
     subject, text, html = render_email("customer_claim", context)
     row, _ = Notification.objects.get_or_create(
@@ -449,8 +484,8 @@ def discover_customer_claims() -> int:
 
 def confirmation_context(order: Order) -> dict[str, Any]:
     lines: list[dict[str, Any]] = []
-    for facts, price in order.items.order_by("pk").values_list(
-        "product_snapshot", "price_snapshot"
+    for facts, price, renews in order.items.order_by("pk").values_list(
+        "product_snapshot", "price_snapshot", "renews_id"
     ):
         line = next(
             (line for line in lines if line["snapshot"] == facts and line["price"] == price), None
@@ -489,7 +524,7 @@ def confirmation_context(order: Order) -> dict[str, Any]:
                 "price": price,
                 "quantity": 1,
                 "amount": price,
-                "warranty": str(dict(Product.Warranty.choices).get(facts.get("warranty"), "")),
+                "warranty": order_status.warranty_label(facts, renewal=renews is not None),
                 "delivery": str(
                     dict(Product.DeliveryType.choices).get(facts.get("delivery_type"), "")
                 ),

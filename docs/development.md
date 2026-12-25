@@ -1,7 +1,5 @@
 # Development
 
-How to set up, run, test and build PremShop locally. See also [architecture](architecture.md) and the [runbooks](runbooks/deploy.md).
-
 ## Prerequisites and setup
 
 Requires **Python 3.14**, **uv**, **Node.js 20+**, **PostgreSQL 15** (for tests too), **Redis 7** and **Docker** (inside WSL on Windows).
@@ -16,11 +14,11 @@ uv run python manage.py seed_catalog           # 12 sample products
 uv run python manage.py runserver              # http://127.0.0.1:8000
 ```
 
-Every command runs through `uv run`, which uses the project's `.venv`.
+`uv run` uses the project's `.venv`.
 
 ## Configuration and encryption keys
 
-Settings live in `config/settings/{base,dev,prod}.py`, reading environment variables first and falling back to `.env` via `setdefault`. `manage.py` and `pytest` default to `dev`; `wsgi` and `asgi` default to `prod`, which fails startup if required hosts, TLS `SITE_URL`, SMTP credentials or distinct encryption keys are missing. Every environment variable is documented in `.env.example`, and a test fails if any setting lacks an entry there.
+Settings live in `config/settings/{base,dev,prod}.py`, reading environment variables first and falling back to `.env` via `setdefault`. `manage.py` and `pytest` default to `dev`; `wsgi` and `asgi` default to `prod`, which fails startup without HTTPS `SITE_URL` and `PANEL_URL`, SMTP credentials and distinct encryption keys. Every environment variable is documented in `.env.example`, and a test fails if any setting lacks an entry there.
 
 Every placed order encrypts its support identifier (and any activation input, delivery or claim text) with Fernet, so generate `FIELD_ENCRYPTION_KEY` before placing local orders and keep it separate from `SECRET_KEY`:
 
@@ -88,7 +86,7 @@ bash deploy/smoke.sh "premshop:$COMMIT" "$COMMIT"
 bash deploy/rehearse.sh "premshop:$COMMIT" "$COMMIT"
 ```
 
-`deploy/smoke.sh` runs the stack on ports `8443`/`8080` and `deploy/rehearse.sh` runs `scripts/deploy.py` on `8543`/`8180`; the header of each lists what it checks. Production stacks pass one external `--env-file` (`PREMSHOP_ENV_FILE`, hex DB/Redis passwords, `PREMSHOP_IMAGE`, `PREMSHOP_TLS_DIR` and `prod.py` variables).
+`deploy/smoke.sh` runs the stack on ports `8443`/`8080` and `deploy/rehearse.sh` runs the server's scripts on `8543`/`8180`; the header of each lists what it checks. CI rehearses from the archive of `deploy/pack.sh` and keeps it for each push to `main`. A weekly run fails on a known hole that has a fix (`deploy/scan.sh`), unless `deploy/accepted-holes.yaml` says why it can wait, and until when.
 
 ## Troubleshooting
 

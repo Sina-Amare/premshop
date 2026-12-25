@@ -38,9 +38,9 @@ from apps.accounts.backends import CODE_SIGN_IN, PANEL_SIGN_IN
 from apps.accounts.models import PanelSignInEvent, StaffTotp, User
 from apps.accounts.validators import normalize_mobile_phone
 from apps.core import ratelimit, sms, support
-from apps.core import telegram as core_telegram
 from apps.core.email import send_templated_email
 from apps.core.formatting import format_jalali, to_persian_digits
+from apps.core.operator_alert import tell_operator
 from apps.core.sessions import login_session
 
 logger = logging.getLogger(__name__)
@@ -113,17 +113,19 @@ TOO_MANY_PANEL_CODES = "تلاش‌های امروز برای کد احراز ه
 # asks for a sign-in this recent, so a session left open cannot add someone else's.
 SIGNED_IN_AT_KEY = "accounts.signed_in_at"
 FRESH_SIGN_IN_SECONDS = 10 * 60
-# Every panel sign-in ends after a week, regardless of activity (fixed expiry timestamp).
+# A sign-in ends this long after it, however active the session is.
 PANEL_SESSION_LIFETIME = timedelta(days=7)
+CUSTOMER_SESSION_LIFETIME = timedelta(days=30)
 
 
 def stamp_sign_in(sender: object, request: HttpRequest | None, **kwargs: object) -> None:
     """Connected to user_logged_in (AccountsConfig.ready), so every way in stamps it."""
     if request is not None and hasattr(request, "session"):
         request.session[SIGNED_IN_AT_KEY] = int(time.time())
-        if request.session.get(BACKEND_SESSION_KEY) == PANEL_SIGN_IN:
-            # Passing a timedelta stores a fixed ISO deadline, so session saves never extend it.
-            request.session.set_expiry(PANEL_SESSION_LIFETIME)
+        panel = request.session.get(BACKEND_SESSION_KEY) == PANEL_SIGN_IN
+        # Passing a timedelta stores a fixed ISO deadline, so session saves never extend it. It
+        # also takes the place of the time a guest cart gave the session (cart.services._touch).
+        request.session.set_expiry(PANEL_SESSION_LIFETIME if panel else CUSTOMER_SESSION_LIFETIME)
 
 
 def signed_in_lately(request: HttpRequest) -> bool:
@@ -138,34 +140,6 @@ CODE_BROWSER_KEY = "accounts.code_browser"
 def code_subject(request: HttpRequest, phone: str) -> str:
     """What a sign-in code is kept under: the number, and this browser's own mark."""
     return f"{phone}:{request.session.setdefault(CODE_BROWSER_KEY, secrets.token_hex(16))}"
-
-
-def password_attempt_refusal(request: HttpRequest, phone: str) -> str | None:
-    """Count a password attempt; the message to show when a budget is spent.
-
-    Only the network's budget is shared with the shop's code checks: the number's is the
-    password's alone (ratelimit.CODE_ATTEMPTS_PER_PHONE)."""
-    if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone):
-        return TOO_MANY_ATTEMPTS
-    if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_IP, ratelimit.client_ip(request)):
-        return TOO_MANY_FROM_NETWORK
-    return None
-
-
-@transaction.atomic
-def authenticate_password(request: HttpRequest, phone: str, password: str) -> User | None:
-    """Password check with rate limits and constant one-hash work."""
-    if refusal := password_attempt_refusal(request, phone):
-        raise RateLimited(refusal)
-    user = User.objects.select_for_update(no_key=True).filter(phone=phone).first()
-    if user is not None and user.is_active:
-        authenticated = user.check_password(password)
-    else:
-        check_password(password, _DUMMY_HASH)
-        authenticated = False
-    if not authenticated:
-        return None
-    return user
 
 
 def _valid_ip(raw: str) -> str | None:
@@ -219,19 +193,6 @@ def deliver_panel_sign_in_alert(
     happened_at: datetime,
 ) -> None:
     """Send operator alerts outside the panel for panel sign-ins and wrong-code attempts."""
-    telegram_ready = bool(
-        settings.TELEGRAM_BOT_TOKEN and settings.OPERATOR_TELEGRAM_CHAT_ID is not None
-    )
-    alert_email = settings.OPERATOR_ALERT_EMAIL.strip()
-    if not telegram_ready and not alert_email:
-        logger.warning(
-            "panel sign-in alert not sent: OPERATOR_TELEGRAM_CHAT_ID and OPERATOR_ALERT_EMAIL"
-            " are blank (event=%s, outcome=%s)",
-            event_id,
-            outcome,
-        )
-        return
-
     local_at = timezone.localtime(happened_at)
     when_date = format_jalali(local_at)
     when_clock = to_persian_digits(local_at.strftime("%H:%M"))
@@ -272,27 +233,18 @@ def deliver_panel_sign_in_alert(
             "اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت این حساب را عوض کنید."
         )
 
-    if telegram_ready and settings.OPERATOR_TELEGRAM_CHAT_ID is not None:
-        try:
-            core_telegram.send_message(int(settings.OPERATOR_TELEGRAM_CHAT_ID), tg_body)
-        except Exception as error:  # noqa: BLE001 - email alert still runs if Telegram fails
-            logger.error("panel sign-in Telegram alert failed: %s", type(error).__name__)
-
-    if alert_email:
-        try:
-            send_templated_email(
-                "panel_signin",
-                to=[alert_email],
-                context={
-                    "account_label": account_label,
-                    "ip": ip,
-                    "outcome": outcome,
-                    "used_backup_code": used_backup_code,
-                    "happened_at": happened_at,
-                },
-            )
-        except Exception as error:  # noqa: BLE001 - alert delivery failure stays logged
-            logger.error("panel sign-in email alert failed: %s", type(error).__name__)
+    tell_operator(
+        f"panel sign-in alert (event={event_id}, outcome={outcome})",
+        tg_body,
+        "panel_signin",
+        {
+            "account_label": account_label,
+            "ip": ip,
+            "outcome": outcome,
+            "used_backup_code": used_backup_code,
+            "happened_at": happened_at,
+        },
+    )
 
 
 def _ip_limit_logged_key(raw_ip: str, user_id: int) -> str:

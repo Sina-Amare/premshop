@@ -47,3 +47,5 @@ Product slugs are read-only in the panel while active or unavailable. Returning 
 **Amendment — 2026-12-06.** The kind «چه چیزهایی می‌گیرید» is labelled «امکانات» (catalog 0046), the heading the owner chose; its key `includes` and its template are unchanged.
 
 **Amendment — 2026-12-25.** A logo is redrawn to fit 256 pixels, always as WebP, instead of 512 in the format it came in. No page shows one above 96 pixels, and the home page shows one for nearly every product: at 512 an app icon weighed up to 200 KB, now about 4. Logos already stored stay as they are until they are uploaded again.
+
+**Amendment — 2026-12-25: a page outlives its last plan.** An unavailable product with no plan on sale keeps its page and its place in the sitemap. That is the usual state of a product the shop stopped selling, and old orders, saved links and search results still lead to it. The page says «ناموجود», shows no price, and offers support and the shop's other products. `Product.page_problems()` is the publishing rule without that one reason, and every other reason still closes the page. Publishing again still needs a plan on sale.
