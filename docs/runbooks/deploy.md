@@ -49,17 +49,17 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 
 ## When it stops
 
-- **`another command holds`**: another deploy, backup, rollback or restore is running; wait.
-- **`workers still wait`**: finish [restore.md](restore.md) first.
-- **`changes the db or redis service`**: a deploy never recreates either; see "Changing db or redis" or "Replacing secrets".
-- **`only ... MB free on the disk`**: a deploy needs 1 GB. Remove old images by name, never one in the state file.
-- **`the backup came out empty, cut short or not a pg_dump archive`**: `db` is down, refused `pg_dump`, or the disk is full (`docker compose ps db`, logs, `df -h`).
-- **`nginx refuses the files in deploy/nginx/`**: return the checkout to the running commit at once so nginx restarts cleanly, then fix on `main`.
-- **`stopped: ... migrate --noinput exited with 1`**: the old image keeps serving and ignores added tables.
-- **`the encryption key does not read every stored value`** (rollback too): the lines above name the rows. `Field encryption key <id> is missing`: restore that key to the env file (`FIELD_ENCRYPTION_KEY_FALLBACKS` during rotation). `Cannot decrypt encrypted field`: damaged data; `--accept-unreadable` proceeds without those few rows when the key is right.
-- **`returning to premshop:<old>` then `back on premshop:<old>`**: the new image failed health checks and rolled back (exit 1). Read the printed `/healthz` or worker state and its logs.
+- **`another command holds`**: nothing changed. Wait for the other run to end.
+- **`workers still wait`**: nothing changed. Finish [restore.md](restore.md) first.
+- **`changes the db or redis service`**: nothing changed; a deploy never recreates either. See "Changing db or redis" or "Replacing secrets".
+- **`only ... MB free on the disk`**: nothing changed; a deploy needs 1 GB. Remove old images by name, never one in the state file.
+- **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. `db` is down, refused `pg_dump`, or disk is full (`docker compose ps db`, logs, `df -h`).
+- **`nginx refuses the files in deploy/nginx/`**: nothing changed. Return the checkout to the running commit at once so nginx restarts cleanly, then fix on `main`.
+- **`stopped: ... migrate --noinput exited with 1`**: old image keeps serving and ignores added tables.
+- **`the encryption key does not read every stored value`** (rollback too): nothing switched; the lines above name the rows. `Field encryption key <id> is missing`: restore that key to the env file (`FIELD_ENCRYPTION_KEY_FALLBACKS` during rotation). `Cannot decrypt encrypted field`: damaged data; `--accept-unreadable` skips those few rows when the key is right.
+- **`returning to premshop:<old>` then `back on premshop:<old>`**: new image failed health checks and rolled back (exit 1). Read the printed `/healthz` or worker state and logs.
 - **`is not healthy either`**: neither image answers and visitors see maintenance; follow "When the return fails" in [rollback.md](rollback.md).
-- **Interrupted**: re-run the same deploy. The state file updates only after health checks pass, so `rollback` would step one release further back.
+- **Interrupted**: re-run the same deploy. The state file updates only after health checks pass, so `rollback` steps one release further back.
 
 ## Changing db or redis
 

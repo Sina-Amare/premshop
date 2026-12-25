@@ -174,10 +174,10 @@ class UserForm(KeepsNewerValues):
                 )
             )
         if "is_staff" in self.fields:
-            # The switch alone opens nothing: the panel signs in by password only.
+            # The switch alone opens nothing: panel sign-in needs password, key and permissions.
             self.fields["is_staff"].help_text = _(
-                "روشن کردن این گزینه به‌تنهایی کافی نیست. رمز عبور و دسترسی هر بخش روی سرور "
-                "تنظیم می‌شود."
+                "روشن کردن این گزینه به‌تنهایی کافی نیست. رمز عبور، کلید احراز هویت و دسترسی هر بخش "
+                "روی سرور تنظیم می‌شود."
             )
 
     def clean_phone(self) -> str | None:

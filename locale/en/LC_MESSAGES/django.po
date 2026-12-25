@@ -8218,8 +8218,8 @@ msgstr "If the number changes, the customer is signed out everywhere, their Tele
 msgid "این کاربر با شماره‌ی موبایل وارد پنل می‌شود. شماره‌اش را وارد کنید."
 msgstr "This user enters the panel with their mobile number. Enter their number."
 
-msgid "روشن کردن این گزینه به‌تنهایی کافی نیست. رمز عبور و دسترسی هر بخش روی سرور تنظیم می‌شود."
-msgstr "This switch is not enough on its own. The password and the access to each section are set on the server."
+msgid "روشن کردن این گزینه به‌تنهایی کافی نیست. رمز عبور، کلید احراز هویت و دسترسی هر بخش روی سرور تنظیم می‌شود."
+msgstr "This switch is not enough on its own. The password, authenticator key and access to each section are set on the server."
 
 msgid "تأیید شماره‌ی موبایل"
 msgstr "Number confirmation"
