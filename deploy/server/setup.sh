@@ -4,8 +4,8 @@
 # First the relay, a small server abroad that carries the calls the shop's server cannot make
 # itself. From any machine with the checkout:
 #
-#   ssh root@<relay> bash -s -- relay <shop server's address> [<supplier's host>...] \
-#       < deploy/server/setup.sh
+#   scp deploy/server/setup.sh root@<relay>:
+#   ssh root@<relay> bash setup.sh relay <shop server's address> [<supplier's host>...]
 #
 # Then the shop's server, from its checkout in /opt/premshop. The certificate is the relay's
 # /etc/stunnel/relay.pem, which is no secret; without the last two everything is called directly.
@@ -81,7 +81,8 @@ END
 firewall() {
     local ssh
     ssh=$(sshd -T | sed -n 's/^port //p' | paste --serial --delimiters ,)
-    ! command -v ufw >/dev/null || ufw --force disable >/dev/null
+    # Only when it is on, since switching it off also resets a rule of Docker's.
+    [[ $(ufw status 2>/dev/null || true) != *"Status: active"* ]] || ufw --force disable >/dev/null
     put $SETTINGS/firewall.nft <<END
 table inet premshop
 delete table inet premshop
@@ -350,6 +351,6 @@ setup() {
     fi
 }
 
-# Read to its last line before anything runs, as it may arrive over SSH's own input.
+# All of it is read before anything runs: a checkout may change this file meanwhile.
 setup "$@"
 exit

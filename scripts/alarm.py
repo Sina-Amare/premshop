@@ -126,7 +126,9 @@ def containers(server: Server) -> list[str]:
 
 
 def automatic_work(server: Server) -> list[str]:
-    asked = ["exec", "-T", "web", "python", "manage.py", "check_automatic_work"]
+    # Docker leaves a command running when nobody waits for it any more, so this one ends itself.
+    ends = ["timeout", str(DOCKER_WAIT - 10)]
+    asked = ["exec", "-T", "web", *ends, "python", "manage.py", "check_automatic_work"]
     stopped = server.output(*asked).split()
     return [said for name, said in STOPPED.items() if name in stopped]
 

@@ -65,6 +65,7 @@ class Docker:
         elif args[:2] == ["docker", "inspect"]:
             output = json.dumps([self.containers[name] for name in args[2:]])
         elif args[-2:] == ["manage.py", "check_automatic_work"]:
+            self.asked = args
             code, output = self.exec_code, self.stopped_work
         if check and code:
             raise subprocess.CalledProcessError(code, args)
@@ -258,6 +259,13 @@ def test_a_shop_that_cannot_say_whether_it_works_is_a_fault(server):
     server.docker.exec_code = 1
     server.run()
     assert heard(server) == "the automatic work could not be looked at (CalledProcessError)"
+
+
+def test_a_question_that_the_shop_never_answers_ends_inside_its_container(server):
+    """Giving up on `docker exec` leaves the command running, and the next one comes in minutes."""
+    server.run()
+    ends = server.docker.asked[server.docker.asked.index("web") + 1 :]
+    assert ends[0] == "timeout" and int(ends[1]) < alarm.DOCKER_WAIT
 
 
 def test_a_docker_that_hangs_is_a_fault_and_holds_up_nothing_else(server):
