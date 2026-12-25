@@ -20,7 +20,7 @@
 <aside><p>اطلاعات را طبق راهنمای صفحه‌ی سفارش بفرستید، نه در این گفت‌وگو.</p></aside>{% endif %}{% if template_name == "input_requested" %}
 <details><summary>{{ e.GUIDE }} شرط لغو در صورت نرسیدن اطلاعات</summary><p>اگر تا پایان {{ due_at|jalali }} اطلاعات به دستمان نرسد، خرید این محصول را لغو می‌کنیم و هر مبلغی را که برای آن پرداخته‌اید برمی‌گردانیم.</p></details>{% endif %}{% if template_name == "input_reminder" or template_name == "input_final_warning" %}
 <details><summary>{{ e.GUIDE }} شرط لغو در صورت نرسیدن اطلاعات</summary><p>اگر اطلاعات تا این تاریخ به دستمان نرسد، خرید این محصول را لغو می‌کنیم و هر مبلغی را که برای آن پرداخته‌اید برمی‌گردانیم.</p></details>{% endif %}{% if template_name == "item_cancelled" and cancel_reason == "input_timeout" %}
-<aside><p>اطلاعات فعال‌سازی این محصول را تا ۲۱ روز پس از درخواست دریافت نکردیم.</p></aside>{% endif %}{% if template_name == "item_cancelled" and cancel_reason == "supply_failure" %}
+<aside><p>اطلاعات فعال‌سازی این محصول تا پایان مهلت به دستمان نرسید.</p></aside>{% endif %}{% if template_name == "item_cancelled" and cancel_reason == "supply_failure" %}
 <aside><p>نتوانستیم این محصول را تهیه کنیم. بابت این مشکل عذرخواهی می‌کنیم.</p></aside>{% elif template_name == "item_cancelled" and cancel_reason == "warranty_refund" %}
 <aside><p>نتوانستیم این محصول را تعویض کنیم. بابت این مشکل عذرخواهی می‌کنیم.</p></aside>{% endif %}{% if template_name == "item_cancelled" and amount %}
 <aside><p>برای دریافت این مبلغ، شماره‌ی کارت یا شبای حسابی به نام خودتان را همراه شماره‌ی سفارش برای {{ support.telegram|tg_isolate }} بفرستید. پس از دریافت شماره‌ی کارت یا شبا، مبلغ را تا یک روز کاری واریز می‌کنیم.</p>

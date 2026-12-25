@@ -191,11 +191,12 @@ class PaymentOrderAdmin(OrderAdmin):
         if form.is_bound and form.is_valid():
             typed = form.cleaned_data["bank_ref"]
             cautions = self.reference_caution(request, typed, order.pk)
-            if any(row.status == UnmatchedMoney.Status.RETURNED for row in listed_with(typed)):
-                cautions[f"sent back {reference_key(typed)}"] = _(
-                    "پولی با همین شماره‌ی پیگیری در فهرست پول‌های بلاتکلیف بود و به فرستنده‌اش"
-                    " برگردانده شده است."
-                )
+            for row in listed_with(typed):
+                if row.status == UnmatchedMoney.Status.RETURNED and not _surplus_of(row, order):
+                    cautions[f"sent back {row.pk}"] = _(
+                        "پولی با همین شماره‌ی پیگیری در فهرست پول‌های بلاتکلیف بود و در %(day)s به"
+                        " فرستنده‌اش برگردانده شده است."
+                    ) % {"day": panel_jalali(cast(date, row.returned_on))}
             record = partial(
                 record_manual_payment,
                 order_id=order.pk,
@@ -459,9 +460,7 @@ class PaymentOrderAdmin(OrderAdmin):
     def _say_it_is_still_listed(self, request: HttpRequest, order: Order, reference: str) -> None:
         """This payment may be money of the list, which would then be counted twice."""
         for row in listed_with(reference):
-            # What came beyond this order's total stays on the list by right.
-            extra = row.order_id == order.pk and row.amount != order.total_amount
-            if row.status == UnmatchedMoney.Status.OPEN and not extra:
+            if row.status == UnmatchedMoney.Status.OPEN and not _surplus_of(row, order):
                 url = reverse("admin:orders_order_close_unmatched", args=[row.pk])
                 self.message_user(
                     request,
@@ -761,6 +760,11 @@ def _not_the_same_payment(money: UnmatchedMoney, order: Order) -> dict[str, Any]
 
 def _returned(order: Order) -> QuerySet[ReturnedTransfer]:
     return ReturnedTransfer.objects.filter(refund__order_item__order=order)
+
+
+def _surplus_of(money: UnmatchedMoney, order: Order) -> bool:
+    """What came beyond the order's total: on the list by right, and no part of its payment."""
+    return money.order_id == order.pk and money.amount != order.total_amount
 
 
 def _recorded(

@@ -104,14 +104,17 @@ def test_checkout_says_when_to_come_back_before_the_form_and_keeps_the_cart(
     assert cart.items.count() == 1
 
 
+@pytest.mark.parametrize("changed", [False, True])
 def test_a_form_opened_before_the_last_order_is_refused_and_keeps_the_cart(
-    client, buyer, plan, cart
+    client, buyer, plan, cart, changed
 ):
     place_and_cancel(buyer, plan, LIMIT - 1)
     with time_machine.travel(FIRST + timedelta(hours=LIMIT), tick=False):
         client.force_login(buyer)
         form = client.get(reverse("checkout")).context["form"].initial
         orders.cancel_unpaid_order(order_id=place(buyer, plan).pk, actor=buyer)
+        if changed:
+            cart.items.update(quantity=2)
         answer = client.post(
             reverse("checkout"),
             {
@@ -121,6 +124,8 @@ def test_a_form_opened_before_the_last_order_is_refused_and_keeps_the_cart(
             },
         )
     assert answer.status_code == 409 and f"از {AGAIN} دوباره" in answer.content.decode()
+    # One word about it, not "see the new price and order again" beside it.
+    assert answer.context["error"] == ""
     assert 'role="alert"' in answer.content.decode()
     assert Order.objects.count() == LIMIT and cart.items.count() == 1
 

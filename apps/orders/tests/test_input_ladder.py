@@ -224,11 +224,13 @@ def test_the_21st_tehran_day_cancels_with_an_owed_refund_and_claims_no_transfer(
     cancellation = item.events.latest("pk")
     assert (cancellation.from_status, cancellation.to_status) == ("AWAITING_INPUT", "CANCELLED")
     assert (cancellation.actor, cancellation.actor_user) == ("system", None)
-    assert "۲۱ روز" in cancellation.note
+    assert "تا پایان مهلت" in cancellation.note
     plan.refresh_from_db()
     assert plan.stock_quantity == 5
     [notice] = notices(item, "item_cancelled")
-    assert "۲۱ روز" in notice.text_body and "۲۱ روز" in notice.html_body
+    # No number: a late final warning gives more than 21 days, in writing.
+    for body in (notice.text_body, notice.html_body):
+        assert "تا پایان مهلت به دستمان نرسید." in body and "۲۱" not in body
     assert (
         "پس از دریافت شماره‌ی کارت یا شبا، مبلغ را تا یک روز کاری واریز می‌کنیم" in notice.text_body
     )

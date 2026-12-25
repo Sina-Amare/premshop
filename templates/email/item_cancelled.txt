@@ -4,7 +4,7 @@
 شماره‌ی سفارش: {{ order_number|fa_digits }}
 {% if pill_state %}وضعیت: {{ pill_state|state_label }}
 {% endif %}{% if products %}{% if products|length > 1 %}محصولات{% else %}محصول{% endif %}: {{ products|join:"، " }}
-{% endif %}{% if cancel_reason == "input_timeout" %}اطلاعات فعال‌سازی این محصول را تا ۲۱ روز پس از درخواست دریافت نکردیم.
+{% endif %}{% if cancel_reason == "input_timeout" %}اطلاعات فعال‌سازی این محصول تا پایان مهلت به دستمان نرسید.
 {% elif cancel_reason == "supply_failure" %}نتوانستیم این محصول را تهیه کنیم. بابت این مشکل عذرخواهی می‌کنیم.
 {% elif cancel_reason == "warranty_refund" %}نتوانستیم این محصول را تعویض کنیم. بابت این مشکل عذرخواهی می‌کنیم.
 {% endif %}{% if amount %}مبلغ بازگشت وجه: {{ amount|toman_plain }} تومان. برای دریافت آن، شماره‌ی کارت یا شبای حسابی به نام خودتان را همراه شماره‌ی سفارش در تلگرام برای پشتیبانی بفرستید. پس از دریافت شماره‌ی کارت یا شبا، مبلغ را تا یک روز کاری واریز می‌کنیم.

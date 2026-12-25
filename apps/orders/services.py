@@ -2100,7 +2100,7 @@ INPUT_REMINDER_AFTER = timedelta(hours=48)
 INPUT_ESCALATION_DAYS = 7
 INPUT_WARNING_DAYS = INPUT_TIMEOUT_DAYS - INPUT_FINAL_DAYS
 INPUT_TIMEOUT_HOUR = support.CLOSES - 1
-INPUT_TIMEOUT_NOTE = "اطلاعات فعال‌سازی تا ۲۱ روز پس از درخواست نرسید."
+INPUT_TIMEOUT_NOTE = "اطلاعات فعال‌سازی تا پایان مهلت به دستمان نرسید."
 
 
 def input_escalation_cutoff(now: datetime) -> datetime:

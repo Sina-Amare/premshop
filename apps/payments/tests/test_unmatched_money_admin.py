@@ -229,8 +229,10 @@ def test_a_payment_with_money_that_was_sent_back_is_asked_about_before_it_is_rec
     assert answer.status_code == 400 and "به فرستنده‌اش برگردانده شده است" in words(answer)
     assert not order.payments.exists()
     assert client.post(record, {**data, "told": told(answer)}).status_code == 302
-    # A row entered by mistake says nothing about its reference.
+    # A row entered by mistake says nothing about its reference, and neither does what came
+    # beyond this order's own total and was sent back.
     other = place(buyer, plan)
+    give_back(listed(clerk, bank_ref="TR-2", order_id=other.pk), clerk)
     record = reverse("admin:orders_order_record_manual_payment", args=[other.pk])
     data = {"amount": str(other.total_amount), "bank_ref": "TR-2"}
     assert client.post(record, data).status_code == 302

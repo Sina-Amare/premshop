@@ -103,6 +103,11 @@ def _check_stock(plan: Plan, quantity: int, *, renewing: bool = False) -> None:
         raise ValidationError(f"از این محصول فقط {to_persian_digits(available)} عدد موجود است.")
 
 
+def _closed_renewal(item: CartItem) -> bool:
+    """A renewal that can no longer be bought: its line gives its place to a new purchase."""
+    return item.renews is not None and bool(renewal_refusal(item.renews))
+
+
 @transaction.atomic
 def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> CartItem:
     plan = _available_plan(plan_id)
@@ -125,8 +130,7 @@ def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> Car
         .filter(plan_id=plan_id)
         .first()
     )
-    if item and item.renews and renewal_refusal(item.renews):
-        # A renewal that can no longer be bought gives its place to the new purchase.
+    if item and _closed_renewal(item):
         item.renews, item.quantity = None, 0
     new_quantity = quantity + (item.quantity if item else 0)
     _check_stock(plan, new_quantity, renewing=bool(item and item.renews_id))
@@ -233,6 +237,8 @@ def merge_carts(*, user: User, guest_cart_id: int) -> bool:
     for item in guest_items:
         plan = plans[item.plan_id]
         existing = account.items.filter(plan_id=item.plan_id).first() if account else None
+        if existing and _closed_renewal(existing):
+            existing.renews, existing.quantity = item.renews, 0
         quantity = item.quantity + (existing.quantity if existing else 0)
         renewing = (existing or item).renews_id is not None
         limit = 1 if plan.requires_customer_input or renewing else plan.max_quantity
@@ -240,7 +246,7 @@ def merge_carts(*, user: User, guest_cart_id: int) -> bool:
         quantity = min(quantity, limit)
         if existing:
             existing.quantity = quantity
-            existing.save(update_fields=["quantity"])
+            existing.save(update_fields=["quantity", "renews"])
         else:
             item.quantity = quantity
             if account:
@@ -350,7 +356,7 @@ def purchase_options(request: HttpRequest | None, plans: list[Plan]) -> list[Pur
     options = []
     for plan in plans:
         item = own.get(plan.pk)
-        quantity = item.quantity if item else 0
+        quantity = item.quantity if item and not _closed_renewal(item) else 0
         maximum = _capacity(plan)
         options.append(
             PurchaseOption(

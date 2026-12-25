@@ -721,7 +721,7 @@ def test_a_missing_details_notice_marks_the_reason_under_the_numbered_item_title
 
     body = rows("item_cancelled").get(channel="telegram").text_body
     assert f"لغو خرید در سفارش {to_persian_digits(order.order_number)}</h2>" in body
-    assert "اطلاعات فعال‌سازی این محصول را تا ۲۱ روز پس از درخواست دریافت نکردیم." in body
+    assert "اطلاعات فعال‌سازی این محصول تا پایان مهلت به دستمان نرسید." in body
 
 
 def test_a_paid_cancellation_announces_its_own_refund_not_the_order_total(

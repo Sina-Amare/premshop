@@ -2632,8 +2632,8 @@ msgstr "By this date and time, the money was sent before the cancellation was re
 msgid "طبق این تاریخ، پول پیش از برگشت واریز قبلی (%(day)s) واریز شده است."
 msgstr "By this date, the money was sent before the previous transfer came back (%(day)s)."
 
-msgid "پولی با همین شماره‌ی پیگیری در فهرست پول‌های بلاتکلیف بود و به فرستنده‌اش برگردانده شده است."
-msgstr "Money with this same bank reference was on the unmatched list and has been sent back to its sender."
+msgid "پولی با همین شماره‌ی پیگیری در فهرست پول‌های بلاتکلیف بود و در %(day)s به فرستنده‌اش برگردانده شده است."
+msgstr "Money with this same bank reference was on the unmatched list and was sent back to its sender on %(day)s."
 
 msgid "این زمان پیش از ثبت سفارش است. تاریخ و ساعت رسید بانک را بنویسید."
 msgstr "This is before the order was placed. Enter the date and time on the bank receipt."

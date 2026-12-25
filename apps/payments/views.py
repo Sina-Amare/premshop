@@ -62,7 +62,8 @@ def _page(
             existing = exc.order
         except ValidationError as exc:
             if getattr(exc, "code", None) == "order_limit":
-                order_limit = " ".join(exc.messages)
+                # Nothing can be ordered again now, whatever else changed.
+                order_limit, error = " ".join(exc.messages), ""
             else:
                 error = error or " ".join(exc.messages)
             if request.method == "POST" and status == 200:

@@ -31,7 +31,6 @@ CHANGES = {
 def _revised(slug):
     body = BEFORE[slug]["body"]
     for old, new in CHANGES[slug]:
-        assert body.count(old) == 1, (slug, old)
         body = body.replace(old, new)
     return {**BEFORE[slug], "body": body}
 

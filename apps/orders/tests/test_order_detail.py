@@ -696,8 +696,7 @@ def test_two_refunds_owed_name_each_product_with_its_own_reason_and_amount(
     assert format_toman(Decimal(500000), with_unit=False) in card
     assert "خرید سرویس نمونه را لغو کردیم چون نتوانستیم محصول را تهیه کنیم." in card
     assert (
-        "خرید سرویس دوم را لغو کردیم چون تا ۲۱ روز پس از درخواست، اطلاعات فعال‌سازی را دریافت نکردیم."
-        in card
+        "خرید سرویس دوم را لغو کردیم چون اطلاعات فعال‌سازی تا پایان مهلت به دستمان نرسید." in card
     )
     lines = line_money(body)
     assert len(lines) == 2
