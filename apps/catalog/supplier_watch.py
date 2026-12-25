@@ -1179,11 +1179,14 @@ def _follow(
         plan.cost_price = Decimal(supply.cost)
     if supply.is_decided:
         plan.supplier_stock = supply.stock
-        state.supplier_total = None
-        if supply.stock is not None and supply.supply_state != STOPPED_FOR_LOSS:
+        if supply.supply_state != STOPPED_FOR_LOSS:
             left = supply.stock or -supply.uncovered
-            state.supplier_total = left + ordered
-    elif state.supply_state == STOPPED_FOR_LOSS and supply.current_eval is not None:
+            state.supplier_total = None if supply.stock is None else left + ordered
+        elif any(OUT_CODES.intersection(ev.reasons) for ev in supply.link_evals):
+            state.supplier_total = ordered - supply.uncovered
+    elif state.supply_state == STOPPED_FOR_LOSS and supply.current_eval is None:
+        state.supplier_total = None
+    elif state.supply_state == STOPPED_FOR_LOSS and state.supplier_total is None:
         # The price had emptied it, not the supplier, who gives no count and is no longer too dear.
         plan.supplier_stock = None
     elif state.supplier_total is not None:

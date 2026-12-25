@@ -540,9 +540,30 @@ def test_without_a_count_the_sale_goes_on_but_never_at_a_loss(
     with pytest.raises(ValidationError):
         order(plan)
     suppliers.says("main", 7, None)
-    # The price had stopped it, and nobody has said since how many there are.
-    assert _now(plan) == (2_030_000, None, "main")
+    # The price had stopped it, and nobody has said since that the last number is wrong.
+    assert _now(plan) == (2_030_000, 5, "main")
     assert order(plan).cost_snapshot == 2_030_000
+
+
+def test_without_a_number_ever_a_loss_ends_as_it_began(suppliers: Suppliers, plan: Plan) -> None:
+    _link(plan, suppliers.says("main", 7, None))
+    before = _now(plan)
+    suppliers.says("main", 14, None)
+    assert _now(plan) == (4_060_000, 0, "main")
+    suppliers.says("main", 7, None)
+    assert _now(plan) == before == (2_030_000, None, "main")
+
+
+def test_a_loss_does_not_put_a_sold_out_plan_back_on_sale(suppliers: Suppliers, plan: Plan) -> None:
+    """The supplier had said none are left. A dear backup or a wrong rate then stopped the plan
+    for a loss as well, and once that ended nobody remembered the first reason."""
+    _link(plan, suppliers.says("main", 7, 2), suppliers.says("dear", 15, 9))
+    suppliers.says("main", 7, 0)
+    assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS and _now(plan)[1] == 0
+    suppliers.says("main", 7, None)
+    assert _now(plan)[1] == 0, "not knowing starts no sale"
+    suppliers.says("main", 7, 3)
+    assert _now(plan) == (2_030_000, 3, "main")
 
 
 def test_an_offer_that_became_another_product_is_shown_to_the_operator(
