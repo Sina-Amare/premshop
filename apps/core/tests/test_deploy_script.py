@@ -554,7 +554,7 @@ def test_a_restore_checks_decryption_before_the_site_opens(paths):
     assert main(docker, paths, "restore", str(paths["dump"]), NEW) == 0
     assert docker.restored == DUMP
     assert docker.steps() == ["image", "restore", "migrate", "decrypt", "switch", "health"]
-    assert recorded(paths) == {"current": NEW, "previous": None}
+    assert recorded(paths) == {"current": NEW, "previous": None, "workers_wait": True}
 
 
 def test_a_restore_that_cannot_decrypt_fails_and_the_site_stays_closed(paths):
@@ -663,6 +663,20 @@ def test_a_restore_starts_no_worker_until_the_operator_says_so(paths, capsys):
     assert main(docker, paths, "start-workers") == 0
     last_up = [args for args in docker.calls if "up" in args][-1]
     assert last_up[-2:] == ["worker", "supplier-worker"]
+
+
+def test_nothing_else_starts_the_workers_of_a_restored_shop(paths, capsys):
+    paths["dump"].write_bytes(DUMP)
+    docker = Docker()
+    assert main(docker, paths, "restore", str(paths["dump"]), OLD) == 0
+    before = len(docker.calls)
+    assert main(docker, paths, "deploy", NEW) != 0
+    assert len(docker.calls) == before and "run start-workers first" in capsys.readouterr().out
+    assert main(docker, paths, "start-workers") == 0
+    assert main(docker, paths, "deploy", NEW) == 0
+    # Asked for on a shop that runs, it keeps the image a rollback returns to.
+    assert main(docker, paths, "start-workers") == 0
+    assert recorded(paths) == {"current": NEW, "previous": OLD}
 
 
 def test_start_workers_needs_a_running_image(paths):

@@ -24,7 +24,7 @@ Every hour, from root's crontab, back the database up and drop copies older than
 . <file that exports the settings above> && cd <checkout> && python3 scripts/deploy.py backup && find "$PREMSHOP_BACKUP_DIR" -name 'premshop-*.dump' -mtime +14 -delete
 ```
 
-Copy the newest one off the server every day: a copy beside the database is lost with it.
+Copy each one off the server as well: beside the database it is lost with it.
 
 The clock decides what is cancelled and deleted. Keep `timedatectl` at `System clock synchronized: yes`, with a time server the server can reach, and make Docker wait for `time-sync.target` at boot. After a clock that was wrong, empty the limits it left: `docker compose exec redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli --scan --pattern "*rl:*" | xargs redis-cli del'`.
 
@@ -49,6 +49,7 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 ## When it stops
 
 - **`another command holds`**: nothing changed. A deploy, backup, rollback or restore is running: wait for it to end.
+- **`workers still wait`**: nothing changed. The shop was restored: finish [restore.md](restore.md) first.
 - **`changes the db or redis service`**: nothing changed. The compose file defines the database or Redis differently from the containers running, and a deploy never recreates either: see "Changing db or redis" below.
 - **`only ... MB free on the disk`**: nothing changed. A deploy needs 1 GB. Remove old images by name, never one the state file names.
 - **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. The database container is down or refused `pg_dump`, or the disk is full: `docker compose ps db`, then its logs, and `df -h`.

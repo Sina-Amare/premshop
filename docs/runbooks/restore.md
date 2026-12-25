@@ -19,7 +19,7 @@
 
 ## What the copy does not know
 
-The shop is open again as it was when the copy was made. Until `start-workers` nobody is written to and no order is cancelled, and the panel says that the shop's automatic work is stopped. When the old database still answered in step 1, this lists what it knew beyond the copy:
+The shop is open again as it was when the copy was made. Until `start-workers` nobody is written to and no deadline cancels an order, a deploy refuses to run, and the panel says that the shop's automatic work is stopped. When the old database still answered in step 1, this lists the orders it knew more about than the copy; its `accounts_user` table has the numbers, Telegram links and staff to compare:
 
 ```bash
 docker compose exec -T db psql --username premshop --dbname premshop --command "
@@ -30,7 +30,10 @@ JOIN accounts_user u ON u.id = o.user_id
 LEFT JOIN payments_payment p ON p.order_id = o.id
 LEFT JOIN payments_refund r ON r.order_item_id = i.id
 WHERE greatest(o.created_at, p.verified_at, r.created_at, r.executed_at, i.delivered_at,
-               o.cancelled_at) > '<time of the copy>' ORDER BY 1"
+               o.cancelled_at) > '<time of the copy>'
+   OR EXISTS (SELECT FROM orders_orderitemevent e
+              WHERE e.order_item_id = i.id AND e.created_at > '<time of the copy>')
+ORDER BY 1"
 ```
 
 Otherwise use the bank statement, the mail and SMS services' lists of sent messages, the shop's Telegram chat and the suppliers' order lists.
@@ -38,7 +41,7 @@ Otherwise use the bank statement, the mail and SMS services' lists of sent messa
 1. **Accounts, first, since the shop is already open:** a changed number is the old one again, a disconnected Telegram is connected again, and staff who left, or whose password changed, sign in as before. Repeat each change.
 2. **Money received:** record each transfer on its order. An order the copy lacks no longer exists: write to its customer, who orders again, and record the payment there.
 3. **Refunds sent** still show as owed. Record each with the bank's reference and time, and compare every owed refund with the statement before sending one.
-4. **Deliveries made** still wait in the queue. Record the details already sent; never buy or send twice.
+4. **Deliveries made** still wait in the queue. Record the details already sent; never buy or send twice. **Details customers sent** are missing: record them, or day 21 cancels a paid order for good.
 5. **Prices, stock, discount codes and content** are the copy's. Check what is on sale.
 
 ## When it stops

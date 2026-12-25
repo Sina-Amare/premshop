@@ -69,7 +69,7 @@ def fetch_page(url: str) -> bytes:
         return response.read()
 
 
-def read_state(path: str) -> dict[str, str | None]:
+def read_state(path: str) -> dict[str, Any]:
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -89,11 +89,12 @@ def exclusive(path: Path) -> Iterator[None]:
         yield
 
 
-def write_state(path: str, current: str, previous: str | None) -> None:
+def write_state(path: str, current: str, previous: str | None, **more: bool) -> None:
     state = Path(path)
     state.parent.mkdir(parents=True, exist_ok=True)
     partial = state.with_name(state.name + ".partial")
-    partial.write_text(json.dumps({"current": current, "previous": previous}) + "\n", "utf-8")
+    state_now = {"current": current, "previous": previous, **more}
+    partial.write_text(json.dumps(state_now) + "\n", "utf-8")
     os.replace(partial, state)
 
 
@@ -324,7 +325,10 @@ def take_backup(stack: Stack, options: argparse.Namespace) -> int:
 
 
 def deploy(stack: Stack, options: argparse.Namespace) -> int:
-    image, current = options.image, read_state(options.state_file).get("current")
+    state = read_state(options.state_file)
+    image, current = options.image, state.get("current")
+    if state.get("workers_wait"):
+        raise Failed("the restored shop's workers still wait; run start-workers first (restore.md)")
     if image == current:
         raise Failed(f"{image} is already the running image")
     # shortcut: the disk of this checkout, the server's only one; ask Docker once it has its own.
@@ -419,7 +423,7 @@ def restore(stack: Stack, options: argparse.Namespace) -> int:
     stack.database(image, "psql", "--command", move, capture_output=True)
     if not stack.switch_or_return(image, None):
         return 1
-    write_state(options.state_file, image, None)
+    write_state(options.state_file, image, None, workers_wait=True)
     say(f"restored {dump.name}; {image} is running and healthy")
     say(
         f"the copy is {str(age).partition('.')[0]} old and knows nothing since; no worker runs, so "
@@ -430,10 +434,13 @@ def restore(stack: Stack, options: argparse.Namespace) -> int:
 
 
 def start_workers(stack: Stack, options: argparse.Namespace) -> int:
-    image = read_state(options.state_file).get("current")
+    state = read_state(options.state_file)
+    image = state.get("current")
     if not image:
         raise Failed("no image is recorded as running, so there are no workers to start")
     stack.compose(image, "up", "--detach", "--no-deps", *stack.workers(image))
+    # Before the check: when it fails, a deploy of the repair has to be able to run.
+    write_state(options.state_file, image, state.get("previous"))
     if not stack.healthy(image):
         return 1
     say("the workers are running")
