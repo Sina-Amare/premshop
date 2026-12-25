@@ -19,3 +19,5 @@
 **Revisit when** the panel moves to its own subdomain. Its cookie then becomes host-only, and the routing check stays as a second line.
 
 **Amendment — 2026-12-24.** The CSRF cookie is split the same way, as `panel_csrftoken` (`CsrfCookiePerSide`). A sign-in rotates it, and with one cookie for both, a sign-in on the shop refused every form open in the panel. The panel's language switch moved to the panel's own address, so that it carries the panel's token.
+
+**Amendment — 2026-12-25.** The panel has a host of its own in production ([ADR-0037](0037-panel-address-and-database-role.md)). Its cookies name no domain, so the browser keeps them to that host, and the routing check stays as the second line. Development keeps one address.

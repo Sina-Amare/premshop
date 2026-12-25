@@ -11,8 +11,8 @@ The script needs only the server's own `python3` and Docker. It reads these from
 | `PREMSHOP_ENV_FILE` | the environment file with every secret, readable by root alone ([development](../development.md#production-image) lists what it needs) |
 | `PREMSHOP_STATE_FILE` | the record of the image running now and the one before it; only the script writes it |
 | `PREMSHOP_BACKUP_DIR` | where each deploy's backup goes, `premshop-<time>.dump`, readable by its owner alone; `python3 scripts/deploy.py backup` writes one at any time |
-| `PREMSHOP_HEALTH_URL` | the address of `/healthz` the script checks, on a host `ALLOWED_HOSTS` accepts |
-| `PREMSHOP_TLS_DIR` | the directory of `fullchain.pem` and `privkey.pem`, as copies: certbot's `live` folder holds links that lead out of it |
+| `PREMSHOP_HEALTH_URL` | the address of `/healthz` the script checks, on `SITE_URL`'s host |
+| `PREMSHOP_TLS_DIR` | the directory of `fullchain.pem` and `privkey.pem` for the shop's name, its `www.` and the panel's, as copies: certbot's `live` folder holds links out of it |
 
 After each renewal copy both files there and run `docker compose exec nginx kill -HUP 1`. Until then nginx serves the old certificate.
 
@@ -55,7 +55,7 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 - **`only ... MB free on the disk`**: nothing changed; a deploy needs 1 GB. Remove old images by name, never one in the state file.
 - **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. `db` is down, refused `pg_dump`, or disk is full (`docker compose ps db`, logs, `df -h`).
 - **`nginx refuses the files in deploy/nginx/`**: nothing changed. Return the checkout to the running commit at once so nginx restarts cleanly, then fix on `main`.
-- **`stopped: ... migrate --noinput exited with 1`**: old image keeps serving and ignores added tables.
+- **`stopped: ... migrate exited with 1`**: old image keeps serving and ignores added tables.
 - **`the encryption key does not read every stored value`** (rollback too): nothing switched; the lines above name the rows. `Field encryption key <id> is missing`: restore that key to the env file (`FIELD_ENCRYPTION_KEY_FALLBACKS` during rotation). `Cannot decrypt encrypted field`: damaged data; `--accept-unreadable` skips those few rows when the key is right.
 - **`returning to premshop:<old>` then `back on premshop:<old>`**: new image failed health checks and rolled back (exit 1). Read the printed `/healthz` or worker state and logs.
 - **`is not healthy either`**: neither image answers and visitors see maintenance; follow "When the return fails" in [rollback.md](rollback.md).
@@ -75,11 +75,11 @@ For an environment file that leaked. When the server itself was entered, build a
 
 1. Take a backup. Make new SMS, mail and supplier keys beside the old ones.
 2. Write the new values in the file, the old field key in `FIELD_ENCRYPTION_KEY_FALLBACKS`, and test them with `dc run --rm --no-deps web python manage.py check`.
-3. Run these in order. Postgres reads its password from the file only once, when its volume is made, so it is told by hand:
+3. Run these in order. Postgres reads its passwords only when its volume is made, so `deploy/roles.sql` tells it:
 
    ```bash
    dc up --detach --wait db redis
-   printf '%s\n' '\getenv pw POSTGRES_PASSWORD' "ALTER ROLE premshop PASSWORD :'pw';" | dc exec -T db psql --username premshop --dbname premshop
+   dc exec -T db psql --username premshop --dbname premshop < deploy/roles.sql
    dc up --detach --no-deps web
    dc up --detach --no-deps worker supplier-worker
    dc run --rm --no-deps web python manage.py reencrypt_fields

@@ -20,7 +20,7 @@ Every command runs through `uv run`, which uses the project's `.venv`.
 
 ## Configuration and encryption keys
 
-Settings live in `config/settings/{base,dev,prod}.py`, reading environment variables first and falling back to `.env` via `setdefault`. `manage.py` and `pytest` default to `dev`; `wsgi` and `asgi` default to `prod`, which fails startup if required hosts, TLS `SITE_URL`, SMTP credentials or distinct encryption keys are missing. Every environment variable is documented in `.env.example`, and a test fails if any setting lacks an entry there.
+Settings live in `config/settings/{base,dev,prod}.py`, reading environment variables first and falling back to `.env` via `setdefault`. `manage.py` and `pytest` default to `dev`; `wsgi` and `asgi` default to `prod`, which fails startup without HTTPS `SITE_URL` and `PANEL_URL`, SMTP credentials and distinct encryption keys. Every environment variable is documented in `.env.example`, and a test fails if any setting lacks an entry there.
 
 Every placed order encrypts its support identifier (and any activation input, delivery or claim text) with Fernet, so generate `FIELD_ENCRYPTION_KEY` before placing local orders and keep it separate from `SECRET_KEY`:
 

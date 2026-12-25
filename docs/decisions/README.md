@@ -38,14 +38,15 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0030](0030-legal-page-drafts.md) | Legal pages with protected drafts | Accepted, amended | 2026-12-03 |
 | [0031](0031-sign-in-by-phone.md) | Sign-in by mobile number and SMS code | Accepted, amended | 2026-12-24 |
 | [0032](0032-catalogue-categories-by-use.md) | Catalogue categories by use | Accepted | 2026-11-29 |
-| [0033](0033-panel-and-shop-sessions.md) | The panel and the shop keep separate sessions | Accepted, amended | 2026-12-24 |
+| [0033](0033-panel-and-shop-sessions.md) | The panel and the shop keep separate sessions | Accepted, amended | 2026-12-25 |
 | [0034](0034-panel-organised-by-task.md) | The panel is organised by task, with one answer for each fact | Accepted, amended | 2026-12-23 |
 | [0035](0035-plan-follows-its-suppliers.md) | A plan is sold from its suppliers: their cost and their stock | Accepted; how long an unpaid order holds a unit: [0029](0029-unpaid-claims-and-scheduled-release.md) | 2026-12-23 |
 | [0036](0036-panel-authenticator-lock.md) | Panel sign-in requires a TOTP or backup code, weekly re-auth, audit log and alerts | Accepted | 2026-12-25 |
+| [0037](0037-panel-address-and-database-role.md) | The panel on a host of its own, and a database role that owns nothing | Accepted | 2026-12-25 |
 
 ## Writing a record
 
-1. Take the next number, `0037`, and name the file `NNNN-short-title.md`.
+1. Take the next number, `0038`, and name the file `NNNN-short-title.md`.
 2. Follow the shape of the existing records: status, context, decision, alternatives considered, consequences, and when to revisit.
 3. Add a row to the table above.
 4. To change an accepted decision, append `**Amendment — YYYY-MM-DD.**` with what changed and why, and update its row here. To replace one, write a new record and mark the old one superseded.
