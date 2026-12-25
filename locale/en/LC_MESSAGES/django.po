@@ -9581,6 +9581,9 @@ msgstr "Panel sign-in attempts for staff accounts and their outcomes."
 msgid "هشدار ورود به پنل"
 msgstr "Panel sign-in alert"
 
+msgid "هشدار باز شدن اطلاعات محرمانه"
+msgstr "Opened details alert"
+
 msgid "تاریخچه‌ی دیدن اطلاعات محرمانه"
 msgstr "Who opened confidential details"
 

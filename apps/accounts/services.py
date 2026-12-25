@@ -38,9 +38,9 @@ from apps.accounts.backends import CODE_SIGN_IN, PANEL_SIGN_IN
 from apps.accounts.models import PanelSignInEvent, StaffTotp, User
 from apps.accounts.validators import normalize_mobile_phone
 from apps.core import ratelimit, sms, support
-from apps.core import telegram as core_telegram
 from apps.core.email import send_templated_email
 from apps.core.formatting import format_jalali, to_persian_digits
+from apps.core.operator_alert import tell_operator
 from apps.core.sessions import login_session
 
 logger = logging.getLogger(__name__)
@@ -219,19 +219,6 @@ def deliver_panel_sign_in_alert(
     happened_at: datetime,
 ) -> None:
     """Send operator alerts outside the panel for panel sign-ins and wrong-code attempts."""
-    telegram_ready = bool(
-        settings.TELEGRAM_BOT_TOKEN and settings.OPERATOR_TELEGRAM_CHAT_ID is not None
-    )
-    alert_email = settings.OPERATOR_ALERT_EMAIL.strip()
-    if not telegram_ready and not alert_email:
-        logger.warning(
-            "panel sign-in alert not sent: OPERATOR_TELEGRAM_CHAT_ID and OPERATOR_ALERT_EMAIL"
-            " are blank (event=%s, outcome=%s)",
-            event_id,
-            outcome,
-        )
-        return
-
     local_at = timezone.localtime(happened_at)
     when_date = format_jalali(local_at)
     when_clock = to_persian_digits(local_at.strftime("%H:%M"))
@@ -272,27 +259,18 @@ def deliver_panel_sign_in_alert(
             "اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت این حساب را عوض کنید."
         )
 
-    if telegram_ready and settings.OPERATOR_TELEGRAM_CHAT_ID is not None:
-        try:
-            core_telegram.send_message(int(settings.OPERATOR_TELEGRAM_CHAT_ID), tg_body)
-        except Exception as error:  # noqa: BLE001 - email alert still runs if Telegram fails
-            logger.error("panel sign-in Telegram alert failed: %s", type(error).__name__)
-
-    if alert_email:
-        try:
-            send_templated_email(
-                "panel_signin",
-                to=[alert_email],
-                context={
-                    "account_label": account_label,
-                    "ip": ip,
-                    "outcome": outcome,
-                    "used_backup_code": used_backup_code,
-                    "happened_at": happened_at,
-                },
-            )
-        except Exception as error:  # noqa: BLE001 - alert delivery failure stays logged
-            logger.error("panel sign-in email alert failed: %s", type(error).__name__)
+    tell_operator(
+        f"panel sign-in alert (event={event_id}, outcome={outcome})",
+        tg_body,
+        "panel_signin",
+        {
+            "account_label": account_label,
+            "ip": ip,
+            "outcome": outcome,
+            "used_backup_code": used_backup_code,
+            "happened_at": happened_at,
+        },
+    )
 
 
 def _ip_limit_logged_key(raw_ip: str, user_id: int) -> str:

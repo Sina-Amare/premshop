@@ -243,6 +243,12 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
         "used_backup_code": False,
         "happened_at": datetime(2026, 12, 25, 11, 2, tzinfo=UTC),
     },
+    "many_openings": {
+        "account_label": "09120000000",
+        "orders": 10,
+        "since": datetime(2026, 12, 25, 11, 2, tzinfo=UTC),
+        "addresses": ["198.51.100.14", "2001:db8:85a3:1234:5678:8a2e:370:7334"],
+    },
 }
 
 

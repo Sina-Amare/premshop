@@ -88,28 +88,29 @@ All Huey crontabs run in UTC (`flush_locks` clears stale Redis locks on startup)
 
 | Task | Schedule | Purpose |
 |---|---|---|
-| `notifications.tasks.send_order_notifications` | every minute (+ on commit) | Discovers confirmations and customer claims, drops superseded delay notices, releases 15-minute email fallbacks, sends due email/Telegram rows. |
+| `notifications.tasks.send_order_notifications` | every minute (+ on commit) | Discovers confirmations and claims, drops superseded delay notices, releases 15-minute email fallbacks, sends due rows. |
 | `accounts.tasks.poll_telegram` | continuous (+ minute restart) | 55-second Bot API long-poll; `send_telegram_code` and `delete_login_message` run as queued tasks. |
-| `orders.tasks.sweep_unpaid_orders` | every minute | Expires up to 100 overdue unpaid orders in isolated transactions and updates `UnpaidExpirySweep`. |
+| `orders.tasks.sweep_unpaid_orders` | every minute | Expires up to 100 overdue unpaid orders, each in its own transaction; updates `UnpaidExpirySweep`. |
+| `orders.tasks.report_many_openings` | every minute | Alerts the operator when one account opens ten orders' details within an hour. |
 | `core.tasks.read_mail_cycle` | every 5 minutes | Polls SMTP2GO's billing-cycle usage into `MailCycleReading`. |
 | `orders.tasks.climb_input_ladder` | hourly (acts 10:00–22:00 Tehran) | Sends 48h and day-14 missing-input reminders and cancels at 21:00 on day 21. |
 | `notifications.tasks.remind_renewals` | daily 06:30 (10:00 Tehran) | Queues one renewal reminder 7–3 days before expiry, one that day. |
 | `cart.tasks.clean_guest_carts` | daily 03:00 | Purges guest carts idle over 30 days. |
 | `core.tasks.clean_expired_sessions` / `clean_mail_attempts` | daily 03:10 / 03:15 | Purges expired sessions and >90-day mail attempt/cycle rows. |
-| `orders.tasks.clean_credential_access_logs` / `clean_delivered_details` | daily 03:20 / 03:25 | Purges >365-day reveal logs and wipes encrypted deliveries, inputs and claim text past ADR-0007 retention. |
-| `catalog.supplier_queue.run_supplier_watch_tick` (`supplier-worker`) | every minute | Queues due refreshes of linked suppliers, settles the cost and stock of every linked plan, recovers expired alert leases and delivers `SupplierAlert` rows to the operator Telegram channel. |
-| `catalog.supplier_queue.reconcile_stalled_supplier_jobs` / `clean_supplier_history` (`supplier-worker`) | every minute / daily 03:30 | Recovers dead-worker supplier refresh claims and prunes supplier changes, jobs, sent alerts and unlinked offers off their list after 90 days. |
+| `orders.tasks.clean_credential_access_logs` / `clean_delivered_details` | daily 03:20 / 03:25 | Purges >365-day reveal logs; wipes deliveries, inputs and claim text past ADR-0007 retention. |
+| `catalog.supplier_queue.run_supplier_watch_tick` (`supplier-worker`) | every minute | Queues due supplier refreshes, settles linked plans' cost and stock, recovers expired alert leases and delivers `SupplierAlert` rows to the operator Telegram channel. |
+| `catalog.supplier_queue.reconcile_stalled_supplier_jobs` / `clean_supplier_history` (`supplier-worker`) | every minute / daily 03:30 | Recovers dead-worker refresh claims and prunes supplier changes, jobs, sent alerts and delisted unlinked offers after 90 days. |
 
 ## Notifications, email and Telegram
 
-Every email template is a trio in `templates/email/` (`<name>.{subject.txt,txt,html}`) registered in `EMAIL_PREVIEWS` (`apps/core/views.py`). `core.MailAttempt` logs each recipient submission on a separate DB connection using a keyed address hash and brakes ordinary mail against the higher of local and SMTP2GO usage while holding a security reserve.
+Each email is a trio in `templates/email/` (`<name>.{subject.txt,txt,html}`) registered in `EMAIL_PREVIEWS` (`apps/core/views.py`). `core.MailAttempt` logs each recipient submission on a separate DB connection using a keyed address hash and brakes ordinary mail against the higher of local and SMTP2GO usage while holding a security reserve.
 
-`notifications.Notification` stores frozen content-free messages ([ADR-0008](decisions/0008-content-free-messages-and-magic-link.md), [ADR-0010](decisions/0010-event-log-and-notification-outbox.md)) with retries for ten days. A linked buyer hears on Telegram first, and by email when that fails for 15 minutes; refunds and purchase confirmations always go by email too, when there is an address. A single-use token of 10 minutes links a Telegram, confirmed by a button in the bot. Bot tokens never reach a log.
+`notifications.Notification` stores frozen content-free messages ([ADR-0008](decisions/0008-content-free-messages-and-magic-link.md), [ADR-0010](decisions/0010-event-log-and-notification-outbox.md)) retried for ten days. A linked buyer hears on Telegram first, by email when that fails for 15 minutes; refunds and purchase confirmations always go by email too, given an address. A single-use token of 10 minutes links a Telegram, confirmed by a button in the bot. Bot tokens never reach a log.
 
 ## Security and database invariants
 
 - **Object-level authorization and privacy:** every customer query filters by owner in SQL; services check model permissions again; private pages are `no-store`; logs and error reports lose tracking and bot tokens.
-- **Encryption and audit triggers:** `customer_input`, `DeliveryField.value`, `Delivery.note`, `ClaimDetail.text` and `OrderSupportIdentifier.support_token` use Fernet (`FIELD_ENCRYPTION_KEY` + rotation fallbacks); every reveal writes `CredentialAccessLog` before decrypting. In PostgreSQL, trigger `orders_event_immutable` blocks `UPDATE`/`DELETE` on `OrderItemEvent`, and `payments_refund` triggers block deleting refunds, editing executed refunds, exceeding verified payment totals or setting `REFUNDED` without an executed `Refund` row.
+- **Encryption and audit triggers:** `customer_input`, `DeliveryField.value`, `Delivery.note`, `ClaimDetail.text` and `OrderSupportIdentifier.support_token` use Fernet (`FIELD_ENCRYPTION_KEY` + rotation fallbacks); every reveal writes `CredentialAccessLog` before decrypting. Trigger `orders_event_immutable` blocks `UPDATE`/`DELETE` on `OrderItemEvent`, and `payments_refund` triggers block deleting refunds, editing executed refunds, exceeding verified payment totals or setting `REFUNDED` without an executed `Refund` row.
 - **Content Security Policy and the panel's preview:** `core.middleware.ContentSecurityPolicy` lets every shop answer, error pages included, load only this host's files, `data:` images and style attributes; the panel, `/styleguide/` and `/dev/emails/` go without. The panel's live preview runs in a frame sandboxed to `allow-scripts`, so static files answer with `Access-Control-Allow-Origin: *` for its fonts.
 - **Safe HTML, uploads and startup checks:** `test_safe_markup.py` restricts `mark_safe` to three audited helpers; `ReencodedImageField` and banner uploads decode with Pillow and write fresh images under random names; `RejectNul` 404s NUL bytes early; `config/settings/prod.py` refuses startup without valid hosts, HTTPS `SITE_URL`, SMTP settings and distinct encryption keys.
 
