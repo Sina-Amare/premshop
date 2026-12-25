@@ -108,6 +108,7 @@ def test_the_queues_keep_their_long_wait_on_redis(reload_base):
 def test_a_database_that_never_answers_is_given_up_in_seconds(reload_base, silent_port):
     options = reload_base().DATABASES["default"]["OPTIONS"]
     assert "word_similarity_threshold" in options["options"]
+    assert "jit=off" in options["options"]
     assert options["connect_timeout"] <= 5
     frozen = connection.copy()
     frozen.settings_dict.update(HOST="127.0.0.1", PORT=str(silent_port), OPTIONS=options)

@@ -490,7 +490,8 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASES = {"default": database_from_url(env("DATABASE_URL", required=True))}
 DATABASES["default"]["OPTIONS"] = {
-    "options": "-c pg_trgm.word_similarity_threshold=0.3",
+    # Without the compiling of queries: for the shop's it takes longer than it saves.
+    "options": "-c pg_trgm.word_similarity_threshold=0.3 -c jit=off",
     # Seconds, for a new connection only.
     # shortcut: one already open waits as long as a frozen server does; libpq has no read limit.
     "connect_timeout": 3,
