@@ -711,6 +711,16 @@ def test_a_backup_with_a_damaged_value_can_be_restored_once_that_is_accepted(pat
     assert docker.running == NEW and recorded(paths)["workers_wait"]
 
 
+def test_the_workers_start_with_an_empty_log(paths):
+    """The check reads all of it, and a reboot leaves tracebacks: Redis stops before they do."""
+    record(paths, OLD)
+    docker = Docker(running=OLD)
+    assert main(docker, paths, "deploy", NEW) == 0
+    assert main(docker, paths, "start-workers") == 0
+    ups = [args for args in docker.calls if "up" in args and "worker" in args]
+    assert len(ups) == 2 and all("--force-recreate" in args for args in ups)
+
+
 def test_nothing_else_starts_the_workers_of_a_restored_shop(paths, capsys):
     paths["dump"].write_bytes(DUMP)
     docker = Docker()

@@ -216,12 +216,21 @@ class Stack:
         # On the way back the web that would serve may be the broken one, so it goes first.
         steps = [workers, ("web", "nginx")]
         for services in reversed(steps) if back else steps:
-            if services:
+            if services == workers:
+                self.start_workers(image)
+            else:
                 self.compose(image, "up", "--detach", "--no-deps", *services)
         # nginx reloads its configuration on SIGHUP. Sent from inside: a signal sent with
         # `docker kill` marks the container as stopped by hand, and Docker would not start
         # it again after a crash or a reboot.
         self.compose(image, "exec", "-T", "nginx", "kill", "-HUP", "1")
+
+    def start_workers(self, image: str) -> None:
+        # New containers also for the image they run: `worker_running` reads their whole log,
+        # and a reboot leaves tracebacks in it, because Redis stops before they do.
+        if workers := self.workers(image):
+            up = ["up", "--detach", "--force-recreate", "--no-deps"]
+            self.compose(image, *up, *workers)
 
     def worker_running(self, image: str) -> bool:
         # A crash-looping worker is "running" between its restarts, and one that
@@ -451,7 +460,7 @@ def start_workers(stack: Stack, options: argparse.Namespace) -> int:
     image = state.get("current")
     if not image:
         raise Failed("no image is recorded as running, so there are no workers to start")
-    stack.compose(image, "up", "--detach", "--no-deps", *stack.workers(image))
+    stack.start_workers(image)
     # Before the check: when it fails, a deploy of the repair has to be able to run.
     write_state(options.state_file, image, state.get("previous"))
     if not stack.healthy(image):
