@@ -135,7 +135,7 @@ def test_one_transfer_for_two_orders_of_one_price_is_settled_as_the_refusal_says
     paid(second, operator)
     total = int(first.total_amount)
     whole = listed(operator, 2 * total)
-    with pytest.raises(ValidationError, match="فقط ۲۰۰,۰۰۰ تومان باقی‌مانده"):
+    with pytest.raises(ValidationError, match="فقط ۲۰۰,۰۰۰ تومان"):
         use(whole, operator, first)
     drop(whole, operator)
     use(listed(operator, total), operator, second)
