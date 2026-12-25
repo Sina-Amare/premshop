@@ -1399,6 +1399,18 @@ msgstr "Say why you are undoing this payment."
 msgid "ثبت پرداخت لغو شد. اگر پول به حساب رسیده است، آن را برای سفارش خودش یا در پول‌های بلاتکلیف ثبت کنید."
 msgstr "Payment undone. If the money reached the account, record it on its own order or under unmatched money."
 
+msgid "%(total)s پول بلاتکلیف که در این پرداخت حساب شده است، دوباره باز می‌شود."
+msgstr "%(total)s of unmatched money counted in this payment opens again."
+
+msgid "ثبت پرداخت لغو شد. %(total)s پول بلاتکلیف که در آن حساب شده بود، دوباره باز شد."
+msgstr "Payment undone. %(total)s of unmatched money that it counted is open again."
+
+msgid "اگر بقیه‌ی پول هم به حساب رسیده است، آن را برای سفارش خودش یا در پول‌های بلاتکلیف ثبت کنید."
+msgstr "If the rest of the money also reached the account, record it on its own order or under unmatched money."
+
+msgid "مشاهده‌ی پول‌های بلاتکلیف"
+msgstr "Open unmatched money"
+
 msgid "ثبت پرداخت لغو شد"
 msgstr "Payment undone"
 
@@ -1942,8 +1954,8 @@ msgstr "Transfer reference"
 msgid "ثبت پول بلاتکلیف"
 msgstr "Record unmatched money"
 
-msgid "ثبت پولی که پرداخت هیچ سفارشی نیست"
-msgstr "Record money that is no order's payment"
+msgid "ثبت و تعیین تکلیف پول‌های بلاتکلیف"
+msgstr "Record and settle unmatched money"
 
 msgid "تعیین تکلیف"
 msgstr "Settle"

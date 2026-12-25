@@ -254,6 +254,32 @@ class PaymentOrderAdmin(OrderAdmin):
             if reopened_by_payment(order)
             else _("سفارش از لحظه‌ی لغو تا ۲۴ ساعت منتظر پرداخت می‌ماند.")
         )
+        effects: list[object] = [after, told]
+        done: list[object] = [
+            _(
+                "ثبت پرداخت لغو شد. اگر پول به حساب رسیده است، آن را برای سفارش خودش یا در پول‌های"
+                " بلاتکلیف ثبت کنید."
+            )
+        ]
+        # What this payment took from the list goes back to it; only the rest is still to record.
+        if listed := sum(payment.unmatched_money.values_list("amount", flat=True)):
+            total = {"total": panel_toman(listed)}
+            effects.insert(
+                1,
+                _("%(total)s پول بلاتکلیف که در این پرداخت حساب شده است، دوباره باز می‌شود.")
+                % total,
+            )
+            done = [
+                _("ثبت پرداخت لغو شد. %(total)s پول بلاتکلیف که در آن حساب شده بود، دوباره باز شد.")
+                % total
+            ]
+            if listed < payment.amount:
+                done.append(
+                    _(
+                        "اگر بقیه‌ی پول هم به حساب رسیده است، آن را برای سفارش خودش یا در پول‌های"
+                        " بلاتکلیف ثبت کنید."
+                    )
+                )
         return self._reason_page(
             request,
             order,
@@ -283,10 +309,15 @@ class PaymentOrderAdmin(OrderAdmin):
             ],
             label=_("دلیل لغو ثبت"),
             missing=_("بنویسید چرا ثبت این پرداخت را لغو می‌کنید."),
-            effects=format_html("{} {}", after, told),
-            done=_(
-                "ثبت پرداخت لغو شد. اگر پول به حساب رسیده است، آن را برای سفارش خودش یا در پول‌های"
-                " بلاتکلیف ثبت کنید."
+            effects=" ".join(map(str, effects)),
+            done=format_html(
+                '{} <a href="{}">{}</a>',
+                " ".join(map(str, done)),
+                with_return_to(
+                    reverse("admin:orders_order_unmatched"),
+                    panel_steps.order_url(order.pk, read_return_to(request)),
+                ),
+                _("مشاهده‌ی پول‌های بلاتکلیف"),
             ),
         )
 

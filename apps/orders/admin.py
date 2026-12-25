@@ -113,7 +113,7 @@ from apps.orders.services import (
 )
 from apps.orders.work import expiry_check, order_jobs, stopped_jobs, unmatched_job
 from apps.payments.models import Payment, Refund, UnmatchedMoney
-from apps.payments.selectors import reference_search
+from apps.payments.selectors import listed_with, reference_search
 
 admin.site.register(Review, ReviewAdmin)
 admin.site.register(DiscountCode, DiscountAdmin)
@@ -1955,7 +1955,7 @@ _SUPPORT_WORDS = ("پشتیبانی", "شناسه", "support", "token", "کد پ
 
 def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchResult]:
     """Permission-checked palette shortcuts: POST support lookup, the panel's jobs, some of which
-    no menu item opens, and owner-only supplier offers.
+    no menu item opens, unmatched money by its bank reference, and owner-only supplier offers.
 
     The support lookup leads when it is asked for by name. A term that only looks like an
     identifier (they mix digits and letters) gets it below what was found, so a product's name
@@ -1994,6 +1994,7 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
                 )
             )
 
+    jobs = panel_jobs(request)
     results.extend(
         PanelSearchResult(
             title=str(job["label"]),
@@ -2002,9 +2003,20 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
             icon="task_alt",
             is_page=True,
         )
-        for job in panel_jobs(request)
+        for job in jobs
         if names(raw, job["label"])
     )
+    if any(job["key"] == "unmatched" for job in jobs):
+        results.extend(
+            PanelSearchResult(
+                title=panel_join((row.bank_ref, panel_toman(row.amount))),
+                description=str(_("پول‌های بلاتکلیف")),
+                link=reverse("admin:orders_order_close_unmatched", args=[row.pk]),
+                icon="payments",
+                is_private=True,
+            )
+            for row in listed_with(raw)
+        )
 
     if request.user.is_active and request.user.is_superuser:
         offers = (

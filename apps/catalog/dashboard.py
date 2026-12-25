@@ -529,7 +529,7 @@ def panel_jobs(request: HttpRequest) -> list[dict[str, Any]]:
             _records_payments(request),
             False,
             "unmatched",
-            _("ثبت پولی که پرداخت هیچ سفارشی نیست"),
+            _("ثبت و تعیین تکلیف پول‌های بلاتکلیف"),
             reverse("admin:orders_order_unmatched"),
             reverse("admin:orders_order_report"),
         ),
