@@ -1184,15 +1184,18 @@ def _follow(
             state.supplier_total = None if supply.stock is None else left + ordered
         else:
             # The end of the loss sells no more than the last count. Only a smaller one replaces
-            # it: by the next minute the supplier in use may be a dearer one that has more.
+            # it, and only as the loss begins is there a first: by the next minute the supplier
+            # in use may be a dearer one.
             used = state.current_link_id or cast(Any, supply.current_eval).link.pk
             seen = next((ev for ev in supply.link_evals if ev.link.pk == used), None)
             if seen is not None and OUT_CODES.intersection(seen.reasons):
                 state.supplier_total = ordered - supply.uncovered
             elif seen is not None and seen.units is not None:
                 count = seen.units + gone - cast(Any, seen.link).units_delivered
-                known = state.supplier_total
-                state.supplier_total = count if known is None else min(known, count)
+                if state.supplier_total is not None:
+                    state.supplier_total = min(state.supplier_total, count)
+                elif state.supply_state != STOPPED_FOR_LOSS:
+                    state.supplier_total = count
     elif state.supply_state == STOPPED_FOR_LOSS and supply.current_eval is None:
         state.supplier_total = None
     elif state.supply_state == STOPPED_FOR_LOSS and state.supplier_total is None:

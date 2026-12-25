@@ -592,6 +592,17 @@ def test_a_count_first_given_during_a_loss_is_remembered(suppliers: Suppliers, p
     assert _now(plan) == (2_030_000, 1, "main")
 
 
+def test_the_count_of_a_dearer_spare_does_not_limit_a_supplier_that_gives_none(
+    suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("main", 7, None), suppliers.says("spare", 15, 1))
+    suppliers.says("main", 16, None)
+    assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS
+    _check()  # by now the spare counts as the supplier in use
+    suppliers.says("main", 7, None)
+    assert _now(plan) == (2_030_000, None, "main")
+
+
 def test_an_empty_spare_does_not_keep_a_plan_closed_after_a_loss(
     suppliers: Suppliers, plan: Plan
 ) -> None:
