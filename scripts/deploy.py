@@ -319,11 +319,13 @@ def backup(stack: Stack, image: str, directory: str) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
     path = folder / f"premshop-{stamp}.dump"
-    try:
-        # The dump holds personal data and ciphertext: readable by its owner alone.
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        raise Failed(f"{path} already exists; nothing was changed") from None
+    if path.exists():
+        raise Failed(f"{path} already exists; nothing was changed")
+    # It gets its name once it is whole: one that a power cut left half written
+    # must not look like a backup.
+    partial = path.with_name(f"{path.name}.partial")
+    # The dump holds personal data and ciphertext: readable by its owner alone.
+    descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     kept = False
     try:
         with open(descriptor, "wb") as file:
@@ -332,15 +334,15 @@ def backup(stack: Stack, image: str, directory: str) -> Path:
             no_sessions = "--exclude-table-data=django_session"
             stack.database(image, "pg_dump", "--format", "custom", no_sessions, stdout=file)
         # pg_restore reads the whole archive, so one cut short fails here too.
-        with path.open("rb") as file:
+        with partial.open("rb") as file:
             whole = ["exec", "-T", "db", "pg_restore", "--file", "/dev/null"]
             kept = not stack.compose(image, *whole, stdin=file, check=False).returncode
     finally:
         if not kept:
-            path.unlink(missing_ok=True)
+            partial.unlink(missing_ok=True)
     if not kept:
         raise Failed("the backup came out empty, cut short or not a pg_dump archive")
-    return path
+    return partial.rename(path)
 
 
 def take_backup(stack: Stack, options: argparse.Namespace) -> int:

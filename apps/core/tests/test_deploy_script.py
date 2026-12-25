@@ -505,6 +505,24 @@ def test_a_backup_never_removes_a_file_already_at_its_name(paths, monkeypatch):
     assert docker.running == OLD
 
 
+def test_a_backup_has_its_name_only_once_it_is_whole(paths):
+    """One that a power cut left half written must not look like a backup."""
+    record(paths, OLD)
+    docker = Docker(running=OLD)
+    seen = []
+
+    def run(args, **kwargs):
+        if "pg_dump" in args or "/dev/null" in args:
+            seen.append(sorted(paths["backups"].glob("premshop-*.dump")))
+        return Docker.run(docker, args, **kwargs)
+
+    docker.run = run
+    assert main(docker, paths, "backup") == 0
+    assert seen == [[], []]
+    [backup] = paths["backups"].iterdir()
+    assert backup.name.endswith(".dump")
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps no Unix file mode")
 def test_a_backup_is_readable_by_its_owner_alone(paths):
     assert main(Docker(), paths, "deploy", NEW) == 0
