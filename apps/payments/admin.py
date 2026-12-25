@@ -47,7 +47,12 @@ from apps.orders.templatetags.order_tones import payment_tone
 from apps.payments.forms import ManualPaymentForm, ReconciliationForm, RefundTransferForm
 from apps.payments.models import Payment, Refund
 from apps.payments.selectors import reconciliation, reference_matches, reference_search
-from apps.payments.services import execute_refunds, record_manual_payment
+from apps.payments.services import (
+    SENT_EARLY,
+    execute_refunds,
+    record_manual_payment,
+    sent_early,
+)
 
 # Keep the payment presentation downstream of orders, like its services.
 admin.site.unregister(Order)
@@ -219,11 +224,20 @@ class PaymentOrderAdmin(OrderAdmin):
         form = RefundTransferForm(
             request.POST if request.method == "POST" else None, refunds=refunds
         )
+        cautions: dict[str, Any] = {}
         if request.method == "POST" and form.is_valid():
+            sent = form.cleaned_data["executed_at"]
+            chosen = [row for row in refunds if row.pk in form.cleaned_data["refund_ids"]]
+            # Before the order itself it is a slip in the date, which the service refuses.
+            slip = sent < order.created_at.replace(microsecond=0)
+            if not slip and (facts := sent_early(chosen, sent)):
+                cautions[f"sent {sent.isoformat()}"] = SENT_EARLY % facts
+        if form.is_bound and form.is_valid() and _told(request, cautions):
             try:
                 execute_refunds(
                     order_id=order.pk,
                     actor=cast(User, request.user),
+                    early=bool(cautions),
                     **{
                         key: form.cleaned_data[key]
                         for key in (
@@ -252,6 +266,7 @@ class PaymentOrderAdmin(OrderAdmin):
                 "order": order,
                 "title": _("ثبت واریز بازپرداخت"),
                 "form": form,
+                "cautions": cautions,
                 "refund_transfer": True,
                 "amount": owed,
                 "closed": "" if form.is_bound or owed else _("بازپرداختی در انتظار واریز نیست."),
@@ -315,9 +330,17 @@ class PaymentOrderAdmin(OrderAdmin):
 
 def _box_of(error: ValidationError) -> str | None:
     """The box a refusal of the service is about, so that box says it itself."""
-    return {"amount_mismatch": "amount", "before_debt": "bank_time"}.get(
-        getattr(error, "code", None) or ""
-    )
+    return {
+        "amount_mismatch": "amount",
+        "before_debt": "bank_time",
+        "before_order": "bank_time",
+    }.get(getattr(error, "code", None) or "")
+
+
+def _told(request: HttpRequest, cautions: dict[str, Any]) -> bool:
+    """Whether the page this form came from had already said all of these. Each is named by the
+    value it is about, so a value changed since is asked about again."""
+    return cautions.keys() <= set(request.POST.getlist("told"))
 
 
 def _day_links(day: date) -> list[dict[str, Any]]:

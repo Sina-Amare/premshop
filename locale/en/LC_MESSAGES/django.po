@@ -2283,8 +2283,17 @@ msgstr "A transfer is already recorded for one of the selected refunds. No new t
 msgid "مبلغ واریز باید با جمع بازپرداخت‌های انتخاب‌شده یکی باشد."
 msgstr "The transfer amount must match the sum of the selected refunds."
 
-msgid "زمان واریز نمی‌تواند پیش از لغو خرید باشد."
-msgstr "The transfer cannot predate the refund obligation."
+msgid "طبق این تاریخ و ساعت، پول پیش از ثبت لغو خرید (%(moment)s) واریز شده است."
+msgstr "By this date and time, the money was sent before the cancellation was recorded (%(moment)s)."
+
+msgid "این زمان پیش از ثبت سفارش است. تاریخ و ساعت رسید بانک را بنویسید."
+msgstr "This is before the order was placed. Enter the date and time on the bank receipt."
+
+msgid "اگر در گردش حساب بانکی هم همین را می‌بینید، «ثبت با همین مشخصات» را بزنید."
+msgstr "If the bank statement shows the same, press “Record with these details”."
+
+msgid "ثبت با همین مشخصات"
+msgstr "Record with these details"
 
 msgid "برای «درصدی» عدد درصد را بنویسید و برای «مبلغ ثابت» مبلغ را به تومان."
 msgstr "Percent for percentage discounts, toman for fixed discounts."

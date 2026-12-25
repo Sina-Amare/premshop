@@ -14,7 +14,7 @@ from django.utils.translation import override
 from django.views.debug import ExceptionReporter
 
 from apps.accounts.models import User
-from apps.core.formatting import format_jalali
+from apps.core.formatting import format_jalali, panel_moment
 from apps.core.middleware import PANEL_CSRF_COOKIE
 from apps.orders.clock import TEHRAN
 from apps.orders.models import Order, OrderItemEvent
@@ -407,14 +407,50 @@ def test_the_refund_form_says_what_to_do_and_what_cannot_be_undone(client, owed,
     assert after.lstrip().startswith('<button type="submit"')
 
 
-def test_a_transfer_older_than_the_debt_is_refused_under_its_own_box(client, owed, operator):
+def told(response):
+    """What the refused page's own hidden boxes send back with the next press."""
+    return re.findall(r'name="told" value="([^"]*)"', response.content.decode())
+
+
+def test_a_transfer_older_than_the_cancellation_is_asked_about_once_then_recorded(
+    client, buyer, plan, operator
+):
+    with time_machine.travel(timezone.now() - timedelta(days=3)):
+        order, items = paid_order(buyer, operator, [OrderLine(plan, 1)])
+    cancel(items[0], operator)
+    refund = Refund.objects.get()
+    client.force_login(operator)
+
+    def sent(days):
+        day = timezone.localtime() - timedelta(days=days)
+        return {**post_data([refund]), "bank_date": format_jalali(day, with_month_name=False)}
+
+    data = sent(1)
+    response = client.post(url(order), data)
+    body = response.content.decode()
+    assert response.status_code == 400 and not response.context["form"].errors
+    assert (
+        "پول پیش از ثبت لغو خرید" in body and panel_moment(refund.created_at, seconds=True) in body
+    )
+    assert response.context["form"]["bank_ref"].value() == data["bank_ref"]
+    assert ">ثبت با همین مشخصات</button>" in body
+    assert Refund.objects.get().status == "owed"
+    # It is about the time that was typed: another early one is asked about again.
+    again = client.post(url(order), {**sent(2), "told": told(response)})
+    assert again.status_code == 400 and Refund.objects.get().status == "owed"
+    assert client.post(url(order), {**data, "told": told(response)}).status_code == 302
+    refund.refresh_from_db()
+    assert refund.status == "executed" and refund.executed_at < refund.created_at
+
+
+def test_a_transfer_older_than_its_order_is_a_slip_at_the_time_box(client, owed, operator):
     order, refunds = owed
     client.force_login(operator)
     yesterday = timezone.localtime() - timedelta(days=1)
     data = post_data(refunds) | {"bank_date": format_jalali(yesterday, with_month_name=False)}
     response = client.post(url(order), data)
     form = response.context["form"]
-    assert response.status_code == 400
+    assert response.status_code == 400 and not told(response)
     assert list(form.errors) == ["bank_time"] and not form.non_field_errors()
     assert '<ul class="errorlist" id="id_bank_time_error">' in response.content.decode()
     assert Refund.objects.filter(status="owed").count() == 3

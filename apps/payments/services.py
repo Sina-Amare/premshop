@@ -23,7 +23,7 @@ from apps.accounts.models import User
 from apps.accounts.otp import normalize_digits, normalize_email
 from apps.cart.models import Cart, CartItem
 from apps.catalog.inputs import normalize_customer_input
-from apps.core.formatting import panel_toman, to_latin_digits
+from apps.core.formatting import panel_moment, panel_toman, to_latin_digits
 from apps.orders import holiday
 from apps.orders.models import Order, OrderItem
 from apps.orders.selectors import current_unpaid_order
@@ -125,6 +125,19 @@ def confirm_payment(*, payment_id: int, actor: User) -> Payment:
     return payment
 
 
+SENT_EARLY = _("طبق این تاریخ و ساعت، پول پیش از ثبت لغو خرید (%(moment)s) واریز شده است.")
+
+
+def sent_early(refunds: Sequence[Refund], executed_at: datetime) -> dict[str, str] | None:
+    """The moment these refunds became owed, for `SENT_EARLY`, when the transfer came before it."""
+    # The bank-time field displays seconds, not the database's fractional seconds.
+    owed_since = max(refund.created_at for refund in refunds).replace(microsecond=0)
+    # Only a wrong clock dates a debt ahead of now, and it is still owed.
+    if executed_at < owed_since <= timezone.now():
+        return {"moment": panel_moment(owed_since, seconds=True)}
+    return None
+
+
 @sensitive_variables()
 @transaction.atomic
 def execute_refunds(
@@ -137,7 +150,9 @@ def execute_refunds(
     destination_last4: str,
     bank_ref: str,
     executed_at: datetime,
+    early: bool = False,
 ) -> list[Refund]:
+    """`early` says the operator knows the transfer was made before the cancellation was entered."""
     account = _payment_operator(actor, "payments.change_refund")
     if (
         not isinstance(refund_ids, (list, tuple))
@@ -205,11 +220,13 @@ def execute_refunds(
             code="amount_mismatch",
             params={"total": panel_toman(total), "amount": panel_toman(amount)},
         )
-    # The bank-time field displays seconds, not the database's fractional seconds.
-    owed_since = max(refund.created_at for refund in refunds).replace(microsecond=0)
-    # Only a wrong clock dates a debt ahead of now, and it is still owed.
-    if executed_at < owed_since <= timezone.now():
-        raise ValidationError(_("زمان واریز نمی‌تواند پیش از لغو خرید باشد."), code="before_debt")
+    if executed_at < order.created_at.replace(microsecond=0):
+        raise ValidationError(
+            _("این زمان پیش از ثبت سفارش است. تاریخ و ساعت رسید بانک را بنویسید."),
+            code="before_order",
+        )
+    if not early and (facts := sent_early(refunds, executed_at)):
+        raise ValidationError(SENT_EARLY, code="before_debt", params=facts)
     for refund in refunds:
         refund.status = Refund.Status.EXECUTED
         refund.destination_kind, refund.destination_last4 = destination_kind, destination_last4
