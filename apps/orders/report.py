@@ -86,7 +86,9 @@ def grouped_orders(start: datetime | None, orders: QuerySet[Order]) -> list[dict
         )
     )
     groups: dict[str, list[Order]] = {key: [] for key in order_status.TABS}
-    for order in placed.order_by("-created_at", "-pk"):
+    counts = dict.fromkeys(groups, 0)
+    # In parts, and only the orders shown are kept: «از ابتدا» goes through every order there is.
+    for order in placed.order_by("-created_at", "-pk").iterator(chunk_size=500):
         items = order.items.all()
         states = [
             order_status.item_state(
@@ -99,13 +101,15 @@ def grouped_orders(start: datetime | None, orders: QuerySet[Order]) -> list[dict
         # check cancels it.
         if any(item.status == OrderItem.Status.PENDING_PAYMENT for item in items):
             group = "unpaid"
-        groups[group].append(order)
+        counts[group] += 1
+        if counts[group] <= GROUP_ROWS:
+            groups[group].append(order)
     return [
         {
             "key": key,
             "label": GROUP_LABELS[key],
-            "count": len(rows),
-            "orders": rows[:GROUP_ROWS],
+            "count": counts[key],
+            "orders": rows,
         }
         for key, rows in groups.items()
     ]
@@ -119,7 +123,7 @@ def top_products(start: datetime | None, orders: QuerySet[Order]) -> list[dict[s
     if start is not None:
         items = items.filter(order__created_at__gte=start)
     tally: dict[str, list[Any]] = defaultdict(lambda: [0, Decimal(0)])
-    for item in items:
+    for item in items.iterator():
         row = tally[item.product_snapshot["name"]]
         row[0] += 1
         row[1] += item.price_snapshot - item.discount_share
