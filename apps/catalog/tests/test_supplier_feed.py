@@ -2161,14 +2161,14 @@ class TestSupplierPanelView:
             importlib.reload(root_urls)
 
         # Production nginx config must deny /media/suppliers (all case/slash forms) before /media/.
-        nginx_conf = (Path(settings.BASE_DIR) / "deploy" / "nginx" / "premshop.conf").read_text(
-            encoding="utf-8"
-        )
+        nginx = Path(settings.BASE_DIR) / "deploy" / "nginx"
+        nginx_conf = (nginx / "files.conf").read_text(encoding="utf-8")
         deny_pos = nginx_conf.find("location ~* ^/media/suppliers(?:/|$)")
         media_pos = nginx_conf.find("location /media/")
         assert deny_pos != -1 and media_pos != -1 and deny_pos < media_pos
         assert "return 404;" in nginx_conf[deny_pos:media_pos]
-        assert "merge_slashes off" not in nginx_conf
+        for name in ("files.conf", "premshop.conf"):
+            assert "merge_slashes off" not in (nginx / name).read_text(encoding="utf-8")
 
         # Migration 0055 retires every legacy/orphan file under suppliers/ cleanly,
         # and an injected failure mid-cleanup leaves committed DB avatars untouched.

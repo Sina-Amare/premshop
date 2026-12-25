@@ -72,9 +72,8 @@ umask 077
 # EMAIL_HOST is under .invalid, which never resolves (RFC 2606): no message leaves.
 cat >"$PREMSHOP_ENV_FILE" <<EOF
 SECRET_KEY=$(secret)
-ALLOWED_HOSTS=localhost
 SITE_URL=https://localhost
-CSRF_TRUSTED_ORIGINS=https://localhost
+PANEL_URL=https://panel.localhost
 EMAIL_HOST=smtp.invalid
 EMAIL_HOST_USER=rehearsal
 EMAIL_HOST_PASSWORD=$(secret)
@@ -150,8 +149,8 @@ echo "rehearse: a compose file that changes db and redis stopped the deploy befo
 
 # A changed nginx file takes effect with the deploy that brings it, though nginx
 # itself is not recreated.
-sed -i 's|^    location = /maintenance.html {|    location = /rehearsal { return 200 changed; }\n&|' \
-    "$checkout/deploy/nginx/premshop.conf"
+sed -i 's|^location = /maintenance.html {|location = /rehearsal { return 200 changed; }\n&|' \
+    "$checkout/deploy/nginx/files.conf"
 # A switch cut off halfway: the old containers are gone, the new ones never started.
 PREMSHOP_IMAGE=$second stack up --no-start --no-deps web worker supplier-worker >/dev/null 2>&1
 [ "$(serving)" != "${image#premshop:}" ] || fail "the cut-off switch still serves"

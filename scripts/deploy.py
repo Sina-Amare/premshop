@@ -41,8 +41,8 @@ except ImportError:  # shortcut: no lock on Windows, where only the tests run; t
     fcntl = None  # type: ignore[assignment]
 
 COMPOSE_FILE = Path(__file__).resolve().parent.parent / "deploy" / "compose.yaml"
-# The main file the nginx service starts with; without it nginx would test the image's own.
-NGINX_CONF = "/etc/nginx/conf.d/nginx.conf"
+# What the nginx service starts with: it writes the site's names into nginx's files first.
+NGINX = ("sh", "/etc/nginx/conf.d/nginx.sh")
 # pg_dump --format custom starts every archive with this; an error message, an empty
 # file or a plain SQL dump does not. A restore checks it before starting anything.
 DUMP_SIGNATURE = b"PGDMP"
@@ -156,7 +156,7 @@ class Stack:
         # failed image up instead of returning to the one before it. Pulled apart from
         # the test, so a registry that cannot be reached does not read as a bad file.
         self.compose(image, "pull", "--policy", "missing", "nginx")
-        test = ["run", "--rm", "--no-deps", "nginx", "nginx", "-t", "-c", NGINX_CONF]
+        test = ["run", "--rm", "--no-deps", "nginx", *NGINX, "-t"]
         if self.compose(image, *test, check=False).returncode:
             raise Failed("nginx refuses the files in deploy/nginx/; nothing was changed")
 
@@ -220,10 +220,9 @@ class Stack:
                 self.start_workers(image)
             else:
                 self.compose(image, "up", "--detach", "--no-deps", *services)
-        # nginx reloads its configuration on SIGHUP. Sent from inside: a signal sent with
-        # `docker kill` marks the container as stopped by hand, and Docker would not start
-        # it again after a crash or a reboot.
-        self.compose(image, "exec", "-T", "nginx", "kill", "-HUP", "1")
+        # From inside: a signal sent with `docker kill` marks the container as stopped by
+        # hand, and Docker would not start it again after a crash or a reboot.
+        self.compose(image, "exec", "-T", "nginx", *NGINX, "reload")
 
     def start_workers(self, image: str) -> None:
         # New containers also for the image they run: `worker_running` reads their whole log,

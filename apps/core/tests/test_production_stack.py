@@ -18,7 +18,7 @@ import yaml
 from django.conf import settings
 
 from apps.core.support import TELEGRAM_HANDLE
-from scripts.deploy import NGINX_CONF
+from scripts.deploy import NGINX
 
 ROOT = Path(settings.BASE_DIR)
 DEPLOY = ROOT / "deploy"
@@ -40,26 +40,37 @@ def test_only_nginx_publishes_a_port():
     assert all(port.startswith("0.0.0.0:") for port in services()["nginx"]["ports"])
 
 
-def test_nginx_starts_with_the_main_file_that_a_deploy_tests():
+def nginx_file(name: str) -> str:
+    """A file of deploy/nginx/ with those it includes from the same directory."""
+    text = (DEPLOY / "nginx" / name).read_text(encoding="utf-8")
+    return re.sub(r"include /etc/nginx/conf\.d/([\w.]+);", lambda found: nginx_file(found[1]), text)
+
+
+def test_nginx_starts_with_the_files_that_a_deploy_tests():
     """The image's own main file gives each process 1,024 connections, too few to stay open."""
     command = services()["nginx"]["command"]
-    assert command[command.index("-c") + 1] == NGINX_CONF
+    assert tuple(command[: len(NGINX)]) == NGINX
+    script = (DEPLOY / "nginx" / Path(NGINX[-1]).name).read_text(encoding="utf-8")
+    assert "exec nginx -c /etc/nginx/conf.d/nginx.conf" in script
     main = (DEPLOY / "nginx" / "nginx.conf").read_text(encoding="utf-8")
     assert re.search(r"^\s*worker_connections 4096;", main, re.M)
     # A proxied connection holds two files.
     assert re.search(r"^worker_rlimit_nofile 8192;", main, re.M)
-    assert "include /etc/nginx/conf.d/premshop.conf;" in main
+    # What the script makes of premshop.conf and the two addresses.
+    assert "include /run/premshop.conf;" in main and "/run/premshop.conf" in script
 
 
 def test_one_address_can_hold_only_so_many_requests_to_web():
     """nginx stores a body until it is complete, and waits a minute for each next byte."""
-    shop = (DEPLOY / "nginx" / "premshop.conf").read_text(encoding="utf-8")
+    shop = nginx_file("premshop.conf")
     assert re.search(r"^client_header_timeout 15s;", shop, re.M)
     assert "limit_conn_zone $binary_remote_addr zone=visitor:" in shop
     proxied = [
-        block for block in re.findall(r"location [^{]+\{([^{}]*)\}", shop) if "proxy_pass" in block
+        block
+        for block in re.findall(r"location [^{]+\{([^{}]*)\}", shop.replace("${", ""))
+        if "proxy_pass" in block
     ]
-    assert len(proxied) == shop.count("proxy_pass $web;") == 2
+    assert len(proxied) == shop.count("proxy_pass $web;") > 2
     assert all(re.search(r"limit_conn visitor \d+;", block) for block in proxied)
     # Or a request that is asked for and left at once is drawn by web and never counted.
     assert "proxy_ignore_client_abort on;" in shop
@@ -151,9 +162,10 @@ def test_the_application_reaches_the_image(path):
     assert not dockerignored(path)
 
 
-def nginx_directives() -> list[tuple[tuple[str, ...], str]]:
+def nginx_directives(text: str = "") -> list[tuple[tuple[str, ...], str]]:
     """Each directive of the nginx config with the blocks it sits in."""
-    text = (DEPLOY / "nginx" / "premshop.conf").read_text(encoding="utf-8")
+    # A name that nginx.sh writes in is one word to nginx.
+    text = re.sub(r"\$\{(\w+)\}", r"<\1>", text or nginx_file("premshop.conf"))
     directives, blocks, word, quote = [], [], "", ""
     for line in text.splitlines():
         for char in line:
@@ -176,6 +188,60 @@ def nginx_directives() -> list[tuple[tuple[str, ...], str]]:
                 word += char
         word += " "
     return directives
+
+
+def nginx_servers() -> dict[str, dict[str, set[str]]]:
+    """Each server by its name and port: the directives of each location, and its own under
+    an empty name."""
+    servers = {}
+    for text in re.split(r"(?m)^(?=server \{)", nginx_file("premshop.conf"))[1:]:
+        found: dict[str, set[str]] = {}
+        for blocks, line in nginx_directives(text):
+            found.setdefault(" ".join(blocks[1:]), set()).add(line)
+        name = next((line for line in found[""] if line.startswith("server_name")), "any name")
+        port = "443" if any(line.startswith("listen 443") for line in found[""]) else "80"
+        servers[f"{name.removeprefix('server_name ')} {port}"] = found
+    return servers
+
+
+def test_the_panels_name_passes_only_the_panel():
+    """Everything else there leads on to the shop, whose pages so never run on that name."""
+    panel = nginx_servers()["<PANEL_HOST> 443"]
+    passed = {place for place, lines in panel.items() if "proxy_pass $web" in lines}
+    assert passed == {
+        "location = /healthz",
+        "location /<ADMIN_PATH>",
+        "location /<ADMIN_PATH>catalog/product/",
+    }
+    assert panel["location /"] == {"return 302 <SITE_URL>$request_uri"}
+    # Product pictures and the panel's own styles are files on its own name.
+    assert {"location /static/", "location /media/"} <= set(panel)
+
+
+def test_only_the_panels_product_form_takes_a_large_body():
+    large = {
+        (server, place)
+        for server, places in nginx_servers().items()
+        for place, lines in places.items()
+        if "client_max_body_size 40m" in lines
+    }
+    assert large == {("<PANEL_HOST> 443", "location /<ADMIN_PATH>catalog/product/")}
+
+
+def test_a_name_that_is_not_the_sites_gets_no_page():
+    servers = nginx_servers()
+    unknown = servers["any name 443"][""]
+    # Not even a certificate, which names the site to whoever tries addresses in turn.
+    assert "ssl_reject_handshake on" in unknown and "return 444" in unknown
+    assert {"listen 80 default_server", "listen 443 ssl default_server"} <= unknown
+
+
+def test_the_sites_two_names_are_written_in_the_environment_file_alone():
+    environment = services()["nginx"]["environment"]
+    assert set(environment) == {"SITE_URL", "PANEL_URL", "ADMIN_PATH"}
+    assert all(REFERENCE.fullmatch(value) for value in environment.values())
+    for path in (*(DEPLOY / "nginx").iterdir(), DEPLOY / "compose.yaml"):
+        assert "premshop.ir" not in path.read_text(encoding="utf-8"), path.name
 
 
 def test_nginx_compresses_only_static_files():
