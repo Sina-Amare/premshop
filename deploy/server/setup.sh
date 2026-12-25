@@ -223,6 +223,8 @@ END
     systemctl --quiet enable stunnel@premshop
     systemctl restart stunnel@premshop
     sed --in-place 's|^\(# \)\?HTTPS_PROXY=.*|HTTPS_PROXY=http://172.17.0.1:3128|' $SETTINGS/shop.env
+    # systemd calls it started a moment before it listens.
+    timeout 20 bash -c 'until : </dev/tcp/172.17.0.1/3128; do sleep 1; done' 2>/dev/null || true
     local host
     for host in "${LEADS_TO[@]}"; do
         if curl --silent --show-error --output /dev/null --max-time 20 --proxy http://172.17.0.1:3128 \
