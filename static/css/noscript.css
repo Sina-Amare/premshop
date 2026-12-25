@@ -4,3 +4,8 @@
 .buybox__selection {
   display: none !important;
 }
+
+/* The same script moves this notice with the plan. Here it leaves with the plan it is about. */
+.buybox__form:not(:has(input[data-telegram]:checked)) #telegram-note {
+  display: none !important;
+}

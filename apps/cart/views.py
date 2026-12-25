@@ -15,6 +15,7 @@ from apps.catalog.models import Plan, Product
 from apps.catalog.templatetags.prices import monthly_price_key
 from apps.core import ratelimit
 from apps.core.formatting import format_toman, to_persian_digits
+from apps.orders import holiday
 
 
 class LineForm(forms.Form):
@@ -133,6 +134,7 @@ def _state(request: HttpRequest, plans: list[Plan]) -> dict[str, object]:
         "count": count,
         "count_text": to_persian_digits(count),
         "count_label": f"سبد خرید، {to_persian_digits(count)} عدد",
+        "holiday": holiday.checkout_closed(has_items=count > 0),
         "options": {
             str(option.plan.pk): {
                 "max_add": option.max_add,

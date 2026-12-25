@@ -127,6 +127,26 @@ def test_unavailable_plan_promotion_fields_have_visible_preview_targets(
 
 
 @pytest.mark.parametrize("width", [390, 1440])
+def test_the_telegram_field_shows_its_notice_or_the_place_for_it(open_panel, product, width):
+    Plan.objects.filter(product=product).update(telegram_required=True)
+    page = open_panel(change_form(product), width=width)
+    frame = page.frame_locator(".snapshot-panel iframe")
+    open_fold(page, "plans-0-telegram_required")
+    button = page.locator('[data-snapshot-field="plans-0-telegram_required"]')
+    button.click()
+    expect(frame.locator("#telegram-note")).to_have_class(re.compile("snapshot-highlight"))
+    expect(frame.locator("#telegram-note")).to_contain_text("باید در تلگرام با پشتیبانی هماهنگ")
+
+    page.locator("[data-snapshot-close]").click()
+    page.locator("#id_plans-0-telegram_required").select_option("False")
+    button.click()
+    page.locator("[data-snapshot-refresh]").click()
+    expect(frame.locator("#telegram-note")).to_be_hidden()
+    button.click()
+    expect(frame.locator(".snapshot-placeholder.snapshot-highlight")).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [390, 1440])
 def test_unsaved_preview_refresh_errors_and_close_preserve_editor(open_panel, product, width):
     page = open_panel(change_form(product), width=width)
     page.fill("#id_name", "Unsaved service")
