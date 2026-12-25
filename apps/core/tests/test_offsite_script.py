@@ -110,6 +110,17 @@ def test_old_copies_are_dropped_although_each_has_another_name(paths):
     assert all(kept.values())
 
 
+def test_a_backup_dated_in_the_future_stops_the_copies_and_is_named(paths, capsys):
+    """Taken while the clock was ahead, it would stay the newest and be sent again every hour."""
+    ahead = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=400)
+    name = ahead.strftime(offsite.BACKUP_NAME)
+    back_up(paths, NEWEST, name)
+    restic = Restic()
+    assert main(restic, paths, "copy") == 1
+    assert restic.commands == [] and not offsite.record_of(paths["state"]).exists()
+    assert f"{name} is dated in the future" in capsys.readouterr().out
+
+
 def test_a_run_that_was_cut_off_does_not_stop_the_later_ones(paths):
     """It leaves its lock in the storage; `unlock` drops only those that nobody holds."""
     back_up(paths, NEWEST)

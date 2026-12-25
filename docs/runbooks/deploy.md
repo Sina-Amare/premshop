@@ -7,16 +7,16 @@
 `deploy/server/setup.sh` makes an empty Ubuntu 24.04 ready; its first lines say how it is called, for the relay and then for the shop's own server ([ADR-0039](../decisions/0039-the-server-and-its-relay.md)). The checkout goes to `/opt/premshop`. After it, on the shop's server, in the checkout:
 
 1. Fill in `/etc/premshop/shop.env` in an editor. The setup has made its secrets: write the escrow's copy now ([restore.md](restore.md)).
-2. Run `. /etc/premshop/settings`, in this and in every later session: it exports where the scripts find the environment file, the state file, the backups, the certificate and `/healthz`. No script or command below works without it.
+2. Run `. /etc/premshop/settings`, in this and in every later session: it tells the scripts where everything is, and nothing below works without it.
 3. `python3 scripts/environment.py check` names what the file still lacks; `paper` compares the escrow's copy.
 4. Once the shop's name, its `www.` and the panel's lead to the server: `python3 scripts/certificate.py issue --dry-run`, then without `--dry-run`. Its `--help` says what to do when Let's Encrypt cannot be reached.
 5. `docker load < <archive>`, `python3 scripts/environment.py check premshop:<commit>`, and the first deploy, as below.
-6. Make the panel's first account: `docker exec -it premshop-web-1 python manage.py createsuperuser`, with a long random password (never `--noinput`, which skips password rules). Then run `manage.py setup_panel_totp <number>` the same way, yourself, in your own terminal, never through an agent: it prints the authenticator key and ten single-use backup codes once, ends that account's sessions, and clears its spent tries. Re-run it when phone and paper codes are both lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
+6. Make the panel's first account: `docker exec -it premshop-web-1 python manage.py createsuperuser`, with a long random password (`--noinput` skips its rules). Then run `manage.py setup_panel_totp <number>` the same way, yourself, never through an agent: it prints the authenticator key and ten single-use backup codes once. Re-run it when phone and paper codes are both lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
 7. `--help` of `offsite.py` and `alarm.py` says what each needs before its first run.
 
 `/etc/cron.d/premshop` then runs the backup and its copy every hour, the alarm every five minutes and the certificate once a day; `journalctl -t premshop-backup`, `-t premshop-alarm` and `-t premshop-certificate` show what they said. Until the first deploy the first two fail, which is right.
 
-The clock decides what is cancelled and deleted. After one that was wrong, empty the limits it left: `docker compose exec redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli --scan --pattern "*rl:*" | xargs redis-cli del'`.
+The clock decides what is cancelled and deleted. After one that was ahead, delete the backups it dated in the future, here and off the server (`offsite.py restic forget <id>`), and empty the limits it left: `docker compose exec redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli --scan --pattern "*rl:*" | xargs redis-cli del'`.
 
 Keep every image the state file names: `docker image prune` would remove the one a failed deploy returns to.
 
@@ -41,7 +41,7 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 - **`another command holds`**: nothing changed. Wait for it to end.
 - **`workers still wait`**: nothing changed. Finish [restore.md](restore.md) first.
 - **`changes the db or redis service`**: nothing changed; a deploy never recreates either. See "Changing db or redis" or "Replacing secrets".
-- **`only ... MB free on the disk`**: nothing changed; a deploy needs 1 GB. Remove old `premshop` images the state file does not name.
+- **`only ... MB free on the disk`**: nothing changed; a deploy needs 2 GB. Remove old `premshop` images the state file does not name.
 - **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. `db` is down, refused `pg_dump`, or disk is full (`docker compose ps db`, logs, `df -h`).
 - **`nginx refuses the files in deploy/nginx/`**: nothing changed. Return the checkout to the running commit at once so nginx restarts cleanly, then fix on `main`.
 - **`stopped: ... migrate exited with 1`**: old image keeps serving and ignores added tables.

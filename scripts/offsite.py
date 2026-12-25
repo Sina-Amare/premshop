@@ -58,6 +58,11 @@ def taken_at(backup: str) -> datetime.datetime:
     return datetime.datetime.strptime(backup, BACKUP_NAME).replace(tzinfo=datetime.UTC)
 
 
+def from_the_future(backup: str) -> bool:
+    """Taken while the clock was ahead: it stays the newest however many real ones follow."""
+    return taken_at(backup) > datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)
+
+
 class Restic(Compose):
     def __init__(self, options: argparse.Namespace, run: Callable) -> None:
         super().__init__(options.env_file, run)
@@ -79,6 +84,8 @@ def copy(restic: Restic, options: argparse.Namespace) -> None:
     if not backups:
         raise Failed(f"{restic.directory} holds no backup; nothing was copied")
     newest = backups[-1]
+    if from_the_future(newest):
+        raise Failed(f"{newest} is dated in the future, since the clock was ahead; delete it")
     # A run that was cut off left its lock in the storage. Only locks that nobody holds go.
     restic("unlock")
     restic("backup", f"{DATABASE}/{newest}", UPLOADS, *ONE_SERIES)

@@ -53,9 +53,10 @@ STORES = ("db", "redis")
 WORKERS = ("worker", "supplier-worker")
 # What an image's worker logs, with one traceback, for a waiting task only another image has.
 UNKNOWN_TASK = "not found in TaskRegistry"
-# An image takes about 400 MB, beside the backup. Below this the last of the disk is what only
-# root may write: the image fits, then the database stops and static files end up empty.
-FREE_BYTES = 1024**3
+# Below these the last of the disk is what only root may write: the image or the backup fits, then
+# the database stops and static files end up empty. An archive whose five images are all new takes
+# up to 1.25 GB while it is loaded.
+DEPLOY_BYTES, BACKUP_BYTES = 2 * 1024**3, 1024**3
 
 
 class Failed(Exception):
@@ -310,16 +311,16 @@ class Stack(Compose):
         return False
 
 
-def require_space() -> None:
+def require_space(needed: int) -> None:
     # shortcut: the disk of this checkout, the server's only one; ask Docker once it has its own.
     free = shutil.disk_usage(COMPOSE_FILE).free
-    if free < FREE_BYTES:
+    if free < needed:
         raise Failed(f"only {free // 1024**2} MB free on the disk; nothing was changed")
 
 
 def backup(stack: Stack, image: str, directory: str) -> Path:
     # Here too: hourly copies made by root would fill what is left, and the database stops first.
-    require_space()
+    require_space(BACKUP_BYTES)
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -376,7 +377,7 @@ def deploy(stack: Stack, options: argparse.Namespace) -> int:
         raise Failed("a restored shop's workers still wait; finish docs/runbooks/restore.md first")
     if image == current:
         raise Failed(f"{image} is already the running image")
-    require_space()
+    require_space(DEPLOY_BYTES)
     if current:
         stack.require(current, "a failed health check would have nothing to return to")
     # First, since the archive may also hold the images of nginx and the stores.

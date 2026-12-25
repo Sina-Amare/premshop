@@ -694,12 +694,14 @@ def test_the_way_back_opens_the_shop_before_it_waits_for_the_workers(paths):
     assert "web" in started[0] and "worker" in started[1]
 
 
-@pytest.mark.parametrize("asked", [["deploy", NEW], ["backup"]])
-def test_nothing_fills_an_almost_full_disk(paths, monkeypatch, capsys, asked):
+@pytest.mark.parametrize(
+    ("asked", "needed"), [(["deploy", NEW], deploy.DEPLOY_BYTES), (["backup"], deploy.BACKUP_BYTES)]
+)
+def test_nothing_fills_an_almost_full_disk(paths, monkeypatch, capsys, asked, needed):
     """What root still writes there, no service may: the database stops and files end empty."""
     record(paths, OLD)
     docker = Docker(running=OLD)
-    almost_full = SimpleNamespace(free=deploy.FREE_BYTES - 1)
+    almost_full = SimpleNamespace(free=needed - 1)
     monkeypatch.setattr(deploy.shutil, "disk_usage", lambda path: almost_full)
     assert main(docker, paths, *asked) != 0
     assert docker.calls == [] and docker.running == OLD

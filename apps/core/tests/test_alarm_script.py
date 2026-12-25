@@ -245,6 +245,7 @@ def test_a_database_that_docker_finds_unhealthy_is_named(server):
     [
         ("worker\nsupplier-worker\n", ["order messages", "the suppliers' lists"]),
         ("unpaid-orders\n", ["unpaid orders are no longer cancelled"]),
+        ("sms-credit\nmail\n", ["SMS.ir", "no email"]),
     ],
 )
 def test_work_that_the_panel_calls_stopped_goes_out(server, named, said):
@@ -285,6 +286,11 @@ def test_a_copy_off_the_server_counts_from_the_time_of_its_backup(server):
     record.write_text(taken.strftime("premshop-%Y%m%dT%H%M%SZ.dump"))
     server.run()
     assert heard(server) == "the last backup that left the server is 5 hours old"
+    # The clock was ahead and has been set right: every later backup counts as older than this one.
+    ahead = NOW + datetime.timedelta(days=400)
+    record.write_text(ahead.strftime("premshop-%Y%m%dT%H%M%SZ.dump"))
+    server.run()
+    assert "is dated in the future" in heard(server)
     record.unlink()
     server.run()
     assert heard(server) == "no backup has left the server yet"

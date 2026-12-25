@@ -10,7 +10,7 @@
 
 ## Steps
 
-1. Give the restore an empty database. On a new machine there is nothing to do. On the server, first take `python3 scripts/deploy.py backup`, with the settings in [deploy.md](deploy.md). While the old database answers, also print what the older copy lacks ("What the copy does not know"). Then `docker compose down` (with the flags in [deploy.md](deploy.md)) and `docker volume rm premshop_db`, which deletes the database for good: never skip the copy.
+1. Give the restore an empty database. On a new machine there is nothing to do. On the server, first take `python3 scripts/deploy.py backup`, with the settings in [deploy.md](deploy.md), and move that file elsewhere: the hourly line deletes it after two days. While the old database answers, also print what the older copy lacks ("What the copy does not know"). Then `docker compose down` (with the flags in [deploy.md](deploy.md)) and `docker volume rm premshop_db`, which deletes the database for good.
 2. Run `python3 scripts/deploy.py restore <dump> premshop:<commit>`, adding `--load <archive>` when the image came as a file.
 3. Read the check: first `Field encryption key fingerprint: <fingerprint>`, then one line per encrypted column, such as `orders.OrderItem.customer_input: 12 decrypted, 0 failed`, then `All 12 encrypted values decrypt.`
 4. It ends with `restored premshop-<time>.dump; premshop:<commit> is running and healthy`, then how old the copy is, and status 0. New orders get numbers above every one given before.

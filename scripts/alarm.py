@@ -6,7 +6,7 @@
 Root's crontab runs it every five minutes. It asks whether
 
 - every container runs, and none keeps ending and being started again;
-- the workers do their work, by the same facts as the panel's first page;
+- the workers do their work, email leaves and SMS credit is left, by the panel's own facts;
 - the last backup that left the server is younger than two hours;
 - the disk is at most 80% full, and a tenth of the memory is free;
 - a time server has set the clock, by which the shop cancels and deletes;
@@ -41,7 +41,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from offsite import record_of, taken_at
+from offsite import from_the_future, record_of, taken_at
 
 from deploy import COMPOSE_FILE, STORES, WORKERS, Compose, read_state, setting
 
@@ -62,6 +62,8 @@ STOPPED = {
     "worker": "the worker does nothing: order messages and the end of unpaid orders wait",
     "unpaid-orders": "unpaid orders are no longer cancelled",
     "supplier-worker": "the supplier worker does nothing: the suppliers' lists grow old",
+    "sms-credit": "the credit at SMS.ir is low or gone: without it no new customer can sign in",
+    "mail": "no email leaves: the mail server has refused or not answered for over an hour",
 }
 
 
@@ -137,10 +139,12 @@ def last_copy(server: Server) -> list[str]:
     if not server.environment.get("OFFSITE_REPOSITORY"):
         return []
     try:
-        taken = taken_at(record_of(server.state_file).read_text("utf-8"))
+        copied = record_of(server.state_file).read_text("utf-8")
     except FileNotFoundError:
         return ["no backup has left the server yet"]
-    age = datetime.datetime.now(datetime.UTC) - taken
+    if from_the_future(copied):
+        return ["the last backup that left the server is dated in the future: the clock was ahead"]
+    age = datetime.datetime.now(datetime.UTC) - taken_at(copied)
     if age <= OLDEST_COPY:
         return []
     hours = age // datetime.timedelta(hours=1)

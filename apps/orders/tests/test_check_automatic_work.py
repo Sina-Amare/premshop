@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 from io import StringIO
 
 import pytest
@@ -12,8 +13,11 @@ from django.utils import timezone
 
 from apps.catalog import supplier_feed
 from apps.core import workers
+from apps.core.models import SmsCreditReading
+from apps.notifications.models import Notification
 from apps.orders import work
 from apps.orders.models import UnpaidExpirySweep
+from apps.orders.services import OrderLine, place_order
 
 pytestmark = pytest.mark.django_db
 
@@ -64,4 +68,46 @@ def test_a_shop_that_reads_no_suppliers_list_has_nothing_off_there(monkeypatch):
     monkeypatch.setattr(supplier_feed, "configured_connections", dict)
     swept()
     workers.mark_seen(workers.ORDERS)
+    assert asked() == []
+
+
+@pytest.mark.parametrize(("credit", "said"), [(0, ["sms-credit"]), (49, ["sms-credit"]), (50, [])])
+def test_sms_credit_is_named_before_new_customers_can_no_longer_sign_in(settings, credit, said):
+    settings.SMS_BACKEND, settings.SMS_IR_API_KEY = "smsir", "test-smsir-key"
+    settings.SMS_IR_LINE_NUMBER = "500032685089846"
+    swept()
+    workers.mark_seen(workers.ORDERS)
+    workers.mark_seen(workers.SUPPLIERS)
+    now = timezone.now()
+    SmsCreditReading.objects.create(
+        started_at=now, read_at=now, credit=Decimal(credit), outcome="read"
+    )
+    assert asked() == said
+
+
+def test_mail_that_no_longer_goes_out_is_named_and_one_bad_mailbox_is_not(buyer, plan):
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    Notification.objects.all().delete()
+    swept()
+    workers.mark_seen(workers.ORDERS)
+    workers.mark_seen(workers.SUPPLIERS)
+
+    def message(key, **values):
+        return Notification.objects.create(
+            order=order,
+            dedupe_key=key,
+            template_name="purchase_confirmation",
+            channel="email",
+            recipient="buyer@example.test",
+            **values,
+        )
+
+    now = timezone.now()
+    waiting = message("waits", attempts=3, next_attempt_at=now)
+    assert asked() == []
+    waiting.attempts = 4
+    waiting.save()
+    assert asked() == ["mail"]
+    # Mail still leaves, so it is this one address that does not take it.
+    message("went", status="sent", sent_at=now)
     assert asked() == []
