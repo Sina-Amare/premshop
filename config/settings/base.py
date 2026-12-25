@@ -505,11 +505,12 @@ HUEY = {
     "connection": {"url": REDIS_URL},
     "immediate": False,
     "results": False,
-    # Two threads: the Telegram poll holds one for most of each minute. flush_locks
+    # Three threads: the Telegram poll holds one for most of each minute and a long row of
+    # mail another, while a sign-in code by Telegram waits for the third. flush_locks
     # clears a lock left by a worker killed mid-task, which never ran its release.
     # max_delay: an idle worker looks at the queue at least every second, so a notice
     # queued after a payment leaves within seconds rather than at the next minute's run.
-    "consumer": {"workers": 2, "worker_type": "thread", "flush_locks": True, "max_delay": 1.0},
+    "consumer": {"workers": 3, "worker_type": "thread", "flush_locks": True, "max_delay": 1.0},
 }
 
 # Dedicated queue and consumer for supplier catalog refreshes so slow external

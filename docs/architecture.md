@@ -25,7 +25,7 @@ flowchart LR
 |---|---|
 | `nginx` | Terminates TLS, serves hashed `/static/` assets, shows a static 503 maintenance page while `web` is down, and overwrites `X-Real-IP`. |
 | `web` | Non-root Django under gunicorn: the shop, the operator panel, and sign-in and delivery-proof codes sent while the page waits. |
-| `worker` | Two-thread Huey consumer (`manage.py run_huey`): one keeps the Telegram long-poll open, the other runs the scheduled jobs. |
+| `worker` | Three-thread Huey consumer (`manage.py run_huey`): one keeps the Telegram long-poll open, the others run the jobs. |
 | PostgreSQL | System of record, with check and partial unique constraints, and triggers on item history and refunds. |
 | Redis | Sign-in and delivery-proof hashes, rate-limit counters and Huey's queue. Sign-in fails closed (503) if Redis is unreachable. |
 | SMS.ir | SMS codes, straight from `web` (`core.sms`). |
