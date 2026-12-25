@@ -140,34 +140,6 @@ def code_subject(request: HttpRequest, phone: str) -> str:
     return f"{phone}:{request.session.setdefault(CODE_BROWSER_KEY, secrets.token_hex(16))}"
 
 
-def password_attempt_refusal(request: HttpRequest, phone: str) -> str | None:
-    """Count a password attempt; the message to show when a budget is spent.
-
-    Only the network's budget is shared with the shop's code checks: the number's is the
-    password's alone (ratelimit.CODE_ATTEMPTS_PER_PHONE)."""
-    if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_PHONE, phone):
-        return TOO_MANY_ATTEMPTS
-    if not ratelimit.hit(ratelimit.LOGIN_ATTEMPTS_PER_IP, ratelimit.client_ip(request)):
-        return TOO_MANY_FROM_NETWORK
-    return None
-
-
-@transaction.atomic
-def authenticate_password(request: HttpRequest, phone: str, password: str) -> User | None:
-    """Password check with rate limits and constant one-hash work."""
-    if refusal := password_attempt_refusal(request, phone):
-        raise RateLimited(refusal)
-    user = User.objects.select_for_update(no_key=True).filter(phone=phone).first()
-    if user is not None and user.is_active:
-        authenticated = user.check_password(password)
-    else:
-        check_password(password, _DUMMY_HASH)
-        authenticated = False
-    if not authenticated:
-        return None
-    return user
-
-
 def _valid_ip(raw: str) -> str | None:
     try:
         return str(ip_address(raw))

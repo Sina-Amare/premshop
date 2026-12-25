@@ -67,3 +67,5 @@ python manage.py shell -c "from apps.core import ratelimit; ratelimit.reset(rate
 ```
 
 **Amendment — 2026-12-24: per browser, and uncertain sends.** A code, its five guesses and the ten tries in 15 minutes now belong to a number in the browser that asked, not to the number alone, and a code whose SMS got no clear answer is stored too ([ADR-0031](0031-sign-in-by-phone.md), amended the same day).
+
+**Amendment — 2026-12-25.** `authenticate_panel` ([ADR-0036](0036-panel-authenticator-lock.md)) is the only way to sign in with a password, so `authenticate_password` is removed.
