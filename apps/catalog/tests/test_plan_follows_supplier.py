@@ -562,6 +562,7 @@ def test_a_loss_does_not_put_a_sold_out_plan_back_on_sale(
     _link(plan, suppliers.says("main", 7, 2), suppliers.says("dear", 15, 9))
     suppliers.says("main", 7, 0)
     assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS and _now(plan)[1] == 0
+    _check()  # by now the dear one counts as the supplier in use
     suppliers.says("main", 7, None)
     assert _now(plan)[1] == 0, "not knowing starts no sale"
     _save_rates(panel, usdt_rate="600000", confirmed_usdt_rate="600000")
@@ -569,6 +570,26 @@ def test_a_loss_does_not_put_a_sold_out_plan_back_on_sale(
     assert len(told) == 1 and _now(plan)[1] == 0, "the page claims no sale that did not start"
     suppliers.says("main", 7, 3)
     assert _now(plan) == (2_030_000, 3, "main")
+
+
+def test_a_smaller_count_during_a_loss_is_remembered(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], operator: User
+) -> None:
+    _link(plan, suppliers.says("main", 7, 5))
+    for _ in range(2):
+        _pay(order(plan), operator)
+    # Three on the list, and two of them are for the orders that wait.
+    suppliers.says("main", 14, 3)
+    assert _now(plan)[1] == 0 and _state(plan) == supplier_watch.STOPPED_FOR_LOSS
+    suppliers.says("main", 7, None)
+    assert _now(plan) == (2_030_000, 1, "main")
+
+
+def test_a_count_first_given_during_a_loss_is_remembered(suppliers: Suppliers, plan: Plan) -> None:
+    _link(plan, suppliers.says("main", 14, 1))
+    assert _now(plan)[1] == 0 and _state(plan) == supplier_watch.STOPPED_FOR_LOSS
+    suppliers.says("main", 7, None)
+    assert _now(plan) == (2_030_000, 1, "main")
 
 
 def test_an_empty_spare_does_not_keep_a_plan_closed_after_a_loss(
