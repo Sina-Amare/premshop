@@ -8,6 +8,7 @@ responses nginx compresses.
 
 from __future__ import annotations
 
+import datetime
 import fnmatch
 import re
 from pathlib import Path
@@ -172,6 +173,15 @@ def test_the_archive_for_the_server_holds_every_image_of_the_stack():
     assert {name for name in found if "PREMSHOP_IMAGE" not in name} == other_images()
 
 
+def test_a_hole_that_waits_has_a_reason_and_a_last_day():
+    text = (DEPLOY / "accepted-holes.yaml").read_text(encoding="utf-8")
+    for hole in yaml.safe_load(text)["vulnerabilities"]:
+        assert hole["statement"] and hole["purls"], hole["id"]
+        assert isinstance(hole["expired_at"], datetime.date), hole["id"]
+    # An entry counts for its packages in every image, and those reasons are about restic's.
+    assert not any("alpine" in name for name in other_images())
+
+
 def workflow(name: str) -> dict:
     return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
 
@@ -192,7 +202,18 @@ def test_only_main_leaves_an_archive_and_only_after_every_check_of_the_image():
     assert upload["with"]["path"].endswith(archive)
 
 
-@pytest.mark.parametrize("name", ["ci.yml"])
+def test_the_weekly_check_hands_the_scanner_no_token_and_can_write_nowhere():
+    weekly = workflow("weekly.yml")
+    assert weekly["permissions"] == {"contents": "read"}
+    assert set(weekly["jobs"]["images"]["permissions"].values()) == {"read"}
+    [scan] = [step for step in weekly["jobs"]["images"]["steps"] if "deploy/scan.sh" in str(step)]
+    assert "env" not in scan
+    script = (DEPLOY / "scan.sh").read_text(encoding="utf-8")
+    assert re.search(r"^trivy=aquasec/trivy@sha256:[0-9a-f]{64}$", script, re.M)
+    assert "docker.sock" not in script and "--env" not in script
+
+
+@pytest.mark.parametrize("name", ["ci.yml", "weekly.yml"])
 def test_every_action_is_one_that_cannot_be_changed_under_its_name(name):
     text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
     used = re.findall(r"uses: ([^\s#]+)", text)

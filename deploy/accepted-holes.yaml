@@ -1,0 +1,47 @@
+# Holes that deploy/scan.sh finds, that were looked at and that can wait: why, and until which
+# day at most. After that day the scan fails again. An entry counts for its packages in every
+# image, so its reason has to hold for each image that has them.
+vulnerabilities:
+  # All in the image of restic, the only one on Alpine and with a program in Go. It runs for a
+  # minute each hour, nothing reaches it from outside, and only the storage answers it, which
+  # restic never trusts: it checks everything it gets.
+  - id: CVE-2026-124747
+    purls: ["pkg:apk/alpine/busybox", "pkg:apk/alpine/busybox-binsh", "pkg:apk/alpine/ssl_client"]
+    statement: In wget over FTP. The image runs its shell alone, for the few lines that start restic.
+    expired_at: 2027-03-01
+  - id: CVE-2026-140044
+    purls: ["pkg:apk/alpine/busybox", "pkg:apk/alpine/busybox-binsh", "pkg:apk/alpine/ssl_client"]
+    statement: In the httpd of BusyBox, which the image never starts.
+    expired_at: 2027-03-01
+  - id: CVE-2026-38754
+    purls: ["pkg:apk/alpine/busybox", "pkg:apk/alpine/busybox-binsh", "pkg:apk/alpine/ssl_client"]
+    statement: A crafted script crashes the shell. The image runs only its own script.
+    expired_at: 2027-03-01
+  - id: CVE-2026-107494
+    purls: ["pkg:apk/alpine/libcrypto3", "pkg:apk/alpine/libssl3"]
+    statement: In OpenSSL's QUIC. restic has Go's TLS built in and loads no OpenSSL.
+    expired_at: 2027-03-01
+  - id: CVE-2026-124709
+    purls: ["pkg:apk/alpine/libcrypto3", "pkg:apk/alpine/libssl3"]
+    statement: In OpenSSL's QUIC. restic has Go's TLS built in and loads no OpenSSL.
+    expired_at: 2027-03-01
+  - id: CVE-2026-97044
+    purls: ["pkg:golang/stdlib", "pkg:golang/golang.org/x/net"]
+    statement: Crafted input uses up time or memory. A copy that fails is a fault the alarm tells.
+    expired_at: 2027-03-01
+  - id: CVE-2026-97048
+    purls: ["pkg:golang/stdlib", "pkg:golang/golang.org/x/net"]
+    statement: Crafted input uses up time or memory. A copy that fails is a fault the alarm tells.
+    expired_at: 2027-03-01
+  - id: CVE-2026-97049
+    purls: ["pkg:golang/stdlib", "pkg:golang/golang.org/x/net"]
+    statement: Crafted input uses up time or memory. A copy that fails is a fault the alarm tells.
+    expired_at: 2027-03-01
+  - id: CVE-2026-97050
+    purls: ["pkg:golang/stdlib", "pkg:golang/golang.org/x/net"]
+    statement: Crafted input uses up time or memory. A copy that fails is a fault the alarm tells.
+    expired_at: 2027-03-01
+  - id: CVE-2026-97053
+    purls: ["pkg:golang/stdlib", "pkg:golang/golang.org/x/net"]
+    statement: Behind an https:// proxy only. restic is given no proxy.
+    expired_at: 2027-03-01
