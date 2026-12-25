@@ -224,9 +224,11 @@ def main() -> int:
         context = ssl.create_default_context()
         path = parsed.path
         while True:
-            conn = http.client.HTTPSConnection(
-                parsed.hostname, parsed.port or 443, timeout=timeout, context=context
-            )
+            supplier = (parsed.hostname, parsed.port or 443)
+            name, port, proxy_headers = params.get("proxy") or (*supplier, None)
+            conn = http.client.HTTPSConnection(name, port, timeout=timeout, context=context)
+            if proxy_headers is not None:
+                conn.set_tunnel(*supplier, headers=proxy_headers)
             target = f"{path}?{urlencode(clean_query)}" if clean_query else path
             headers = {
                 header_name: f"{auth_prefix}{api_key}",

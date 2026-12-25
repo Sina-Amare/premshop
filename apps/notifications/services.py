@@ -24,6 +24,7 @@ from apps.core import telegram_emoji as emoji
 from apps.core.email import render_email, send_templated_email
 from apps.core.email_log import MailQuotaExceeded
 from apps.core.formatting import to_persian_digits
+from apps.core.panel_links import panel_url
 from apps.core.richtext import absolute_markdown_links
 from apps.notifications.models import MAYBE_SENT, ConfirmationSweep, Notification
 from apps.orders import status as order_status
@@ -382,8 +383,7 @@ def _enqueue_customer_claim(
         "order_number": facts["order_item__order__order_number"],
         "product_name": facts["order_item__product_snapshot__name"],
         "at": facts["created_at"],
-        "panel_url": settings.SITE_URL.rstrip("/")
-        + reverse("admin:orders_order_change", args=[order_id]),
+        "panel_url": panel_url("admin:orders_order_change", order_id),
     }
     subject, text, html = render_email("customer_claim", context)
     row, _ = Notification.objects.get_or_create(

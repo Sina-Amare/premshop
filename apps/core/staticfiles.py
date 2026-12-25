@@ -5,7 +5,7 @@ from django.http import FileResponse, HttpRequest, HttpResponse
 
 
 class StaticFilesHandler(handlers.StaticFilesHandler):
-    """The header `deploy/nginx/premshop.conf` adds: the panel's preview frame has an
+    """The header `deploy/nginx/files.conf` adds: the panel's preview frame has an
     opaque origin, and a browser fetches fonts in CORS mode."""
 
     def serve(self, request: HttpRequest) -> HttpResponse | FileResponse:

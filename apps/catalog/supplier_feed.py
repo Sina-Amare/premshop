@@ -26,6 +26,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -73,7 +74,7 @@ from apps.catalog.supplier_adapters import (
     unescape_html,
     verify_items_json_safe,
 )
-from apps.core import formatting, workers
+from apps.core import formatting, https, workers
 
 logger = logging.getLogger(__name__)
 
@@ -994,6 +995,7 @@ def fetch_upstream_products(
         "api_secret": api_secret,
         "max_bytes": max_bytes,
         "timeout": effective_timeout,
+        "proxy": https.proxy_to(urlsplit(url).hostname or ""),
     }
     if query_params is not None:
         payload_dict["query_params"] = query_params

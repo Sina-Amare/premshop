@@ -330,8 +330,8 @@ def parse_supplier_connections(
     return connections
 
 
-def site_url(value: str) -> str:
-    """SITE_URL as scheme and host, with no trailing slash for a path to follow."""
+def site_url(value: str, name: str = "SITE_URL") -> str:
+    """The address as scheme and host, with no trailing slash for a path to follow."""
     parsed = urlparse(value.strip())
     if (
         parsed.scheme not in {"http", "https"}
@@ -341,7 +341,7 @@ def site_url(value: str) -> str:
         or parsed.fragment
     ):
         raise ImproperlyConfigured(
-            f"SITE_URL must be a scheme and a host, like https://premshop.ir; got {value!r}"
+            f"{name} must be a scheme and a host, like https://premshop.ir; got {value!r}"
         )
     return f"{parsed.scheme}://{parsed.netloc.lower()}"
 
@@ -373,6 +373,13 @@ ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
 # are built on it, never on the request's Host header, which is whatever the client
 # sent. Required in production (prod.py).
 SITE_URL = site_url(env("SITE_URL") or "http://127.0.0.1:8000")
+# The panel's own address; blank, the panel answers wherever the shop does. By host alone:
+# a browser keeps one cookie jar for every port of a host.
+PANEL_URL = site_url(env("PANEL_URL"), "PANEL_URL") if env("PANEL_URL") else ""
+if PANEL_URL and urlsplit(PANEL_URL).hostname == urlsplit(SITE_URL).hostname:
+    raise ImproperlyConfigured(
+        "PANEL_URL needs a host of its own, other than SITE_URL's, like https://panel.premshop.ir."
+    )
 # Baked into the production image at build time; /healthz and error reports name it.
 GIT_COMMIT = env("GIT_COMMIT")
 # The panel's address in development and in the tests, fixed here so a .env copied from
@@ -431,6 +438,8 @@ MIDDLEWARE = [
     "django.middleware.gzip.GZipMiddleware",
     "apps.core.middleware.OrderPagePrivacy",
     "django.middleware.security.SecurityMiddleware",
+    # Before anything that reads the path to tell the panel from the shop.
+    "apps.core.middleware.HostPerSide",
     "apps.core.middleware.ContentSecurityPolicy",
     # Before everything else that might touch the cache, so its 503 wins over a
     # traceback no matter which view raised.

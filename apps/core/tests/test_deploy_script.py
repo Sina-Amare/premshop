@@ -45,7 +45,7 @@ class Docker:
         self.calls: list[list[str]] = []
         self.running, self.broken = running, set(broken)
         self.dump, self.tables, self.decrypts, self.nginx = dump, tables, decrypts, nginx
-        self.restored = b""
+        self.restored = self.granted = b""
         # db and redis as the compose file defines them, and as their containers run.
         self.defined = "db 1111\nredis 2222\n"
         self.stores = self.defined if stores is None else stores
@@ -72,7 +72,8 @@ class Docker:
     def run(self, args, *, check=False, env=None, stdin=None, stdout=None, **kwargs):
         args = list(args)
         self.calls.append(args)
-        assert "migrate" not in args or args[-2:] == ["migrate", "--noinput"], args
+        # A service of its own, which connects as the tables' owner.
+        assert "migrate" not in args or args[-4:] == ["run", "--rm", "--no-deps", "migrate"], args
         returncode, output, errors = 0, "", ""
         if self.failing & set(args):
             returncode = 1
@@ -88,11 +89,13 @@ class Docker:
             )
         elif "pg_restore" in args:
             self.restored = stdin.read()
+        elif "psql" in args and stdin:
+            self.granted = stdin.read()
         elif "psql" in args:
             output = self.tables + "\n"
         elif "verify_decrypt" in args:
             returncode = 0 if self.decrypts else 1
-        elif args[-4:-1] == ["nginx", "-t", "-c"]:
+        elif args[-3:] == [*deploy.NGINX, "-t"]:
             returncode = 0 if self.nginx else 1
         elif "--hash" in args:
             output = self.defined
@@ -158,6 +161,8 @@ class Docker:
                 name = "image"
             elif "pg_restore" in args:
                 name = "restore"
+            elif "psql" in args and "--command" not in args:
+                name = "roles"
             elif "migrate" in args:
                 name = "migrate"
             elif "verify_decrypt" in args:
@@ -211,7 +216,7 @@ def test_a_deploy_fetches_backs_up_migrates_switches_then_checks_health(paths):
     record(paths, OLD)
     docker = Docker(running=OLD)
     assert main(docker, paths, "deploy", NEW) == 0
-    assert docker.steps() == ["image", "backup", "migrate", "decrypt", "switch", "health"]
+    assert docker.steps() == ["image", "backup", "roles", "migrate", "decrypt", "switch", "health"]
     assert docker.running == NEW
     assert recorded(paths) == {"current": NEW, "previous": OLD}
     [backup] = paths["backups"].iterdir()
@@ -235,6 +240,7 @@ def test_a_failed_health_check_returns_to_the_previous_image_and_fails(paths):
     assert docker.steps() == [
         "image",
         "backup",
+        "roles",
         "migrate",
         "decrypt",
         "switch",
@@ -333,7 +339,7 @@ def test_a_failed_migration_stops_the_deploy_before_the_switch(paths):
     docker = Docker(running=OLD)
     docker.failing = {"migrate"}
     assert main(docker, paths, "deploy", NEW) != 0
-    assert docker.steps() == ["image", "backup", "migrate"]
+    assert docker.steps() == ["image", "backup", "roles", "migrate"]
     assert docker.running == OLD
     assert recorded(paths) == {"current": OLD, "previous": None}
 
@@ -344,7 +350,7 @@ def test_a_key_that_does_not_read_the_stored_values_stops_the_deploy_before_the_
     record(paths, OLD)
     docker = Docker(running=OLD, decrypts=False)
     assert main(docker, paths, "deploy", NEW) != 0
-    assert docker.steps() == ["image", "backup", "migrate", "decrypt"]
+    assert docker.steps() == ["image", "backup", "roles", "migrate", "decrypt"]
     assert docker.running == OLD
     assert recorded(paths) == {"current": OLD, "previous": None}
     assert "verify_decrypt" in capsys.readouterr().out
@@ -362,7 +368,7 @@ def test_a_switch_that_fails_returns_to_the_previous_image(paths):
     docker = Docker(running=OLD)
     docker.unstartable = {NEW}
     assert main(docker, paths, "deploy", NEW) != 0
-    assert docker.steps() == ["image", "backup", "migrate", "decrypt", "switch", "health"]
+    assert docker.steps() == ["image", "backup", "roles", "migrate", "decrypt", "switch", "health"]
     assert docker.running == OLD
     assert recorded(paths) == {"current": OLD, "previous": None}
 
@@ -400,13 +406,13 @@ def test_a_deploy_tests_the_nginx_files_once_before_its_backup_and_reloads_nginx
     record(paths, OLD)
     docker = Docker(running=OLD)
     assert main(docker, paths, "deploy", NEW) == 0
-    tests = [i for i, args in enumerate(docker.calls) if args[-4:-1] == ["nginx", "-t", "-c"]]
+    tests = [i for i, args in enumerate(docker.calls) if args[-3:] == [*deploy.NGINX, "-t"]]
     dump, switch, reload = (
         next(i for i, args in enumerate(docker.calls) if found(args))
         for found in (
             lambda args: "pg_dump" in args,
             lambda args: "up" in args and "web" in args,
-            lambda args: args[-6:] == ["exec", "-T", "nginx", "kill", "-HUP", "1"],
+            lambda args: args[-6:] == ["exec", "-T", "nginx", *deploy.NGINX, "reload"],
         )
     )
     assert len(tests) == 1
@@ -457,6 +463,7 @@ def test_the_return_to_the_previous_image_runs_no_nginx_test_that_could_stop_it(
     assert docker.steps() == [
         "image",
         "backup",
+        "roles",
         "migrate",
         "decrypt",
         "switch",
@@ -496,6 +503,25 @@ def test_a_backup_never_removes_a_file_already_at_its_name(paths, monkeypatch):
     assert main(docker, paths, "deploy", NEW) != 0
     assert other.read_bytes() == DUMP
     assert docker.running == OLD
+
+
+def test_a_backup_has_its_name_only_once_it_is_whole(paths):
+    """`scripts/offsite.py` copies the newest one off the server while a deploy may be writing the
+    next, and one that a power cut left half written must not look like a backup."""
+    record(paths, OLD)
+    docker = Docker(running=OLD)
+    seen = []
+
+    def run(args, **kwargs):
+        if "pg_dump" in args or "/dev/null" in args:
+            seen.append(sorted(paths["backups"].glob("premshop-*.dump")))
+        return Docker.run(docker, args, **kwargs)
+
+    docker.run = run
+    assert main(docker, paths, "backup") == 0
+    assert seen == [[], []]
+    [backup] = paths["backups"].iterdir()
+    assert backup.name.endswith(".dump")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows keeps no Unix file mode")
@@ -565,8 +591,23 @@ def test_a_restore_checks_decryption_before_the_site_opens(paths):
     docker = Docker()
     assert main(docker, paths, "restore", str(paths["dump"]), NEW) == 0
     assert docker.restored == DUMP
-    assert docker.steps() == ["image", "restore", "migrate", "decrypt", "switch", "health"]
+    assert docker.steps() == ["image", "restore", "roles", "migrate", "decrypt", "switch", "health"]
     assert recorded(paths) == {"current": NEW, "previous": None, "workers_wait": True}
+
+
+def test_a_deploy_and_a_restore_give_the_sites_role_its_grants_before_migrating(paths):
+    """They cover the tables that are there and, by default, those that a migration adds."""
+    paths["dump"].write_bytes(DUMP)
+    roles = (SCRIPT.parent.parent / "deploy" / "roles.sql").read_bytes()
+    for command in (["deploy", OLD], ["restore", str(paths["dump"]), NEW]):
+        docker = Docker()
+        assert main(docker, paths, *command) == 0
+        assert docker.granted == roles
+        # This script prints a command line that fails, so none carries a password.
+        assert not any("PASSWORD" in part for args in docker.calls for part in args)
+    [restored] = [args for args in docker.calls if "--single-transaction" in args]
+    # The copy's own grants name a role that a new volume doesn't have yet.
+    assert "--no-privileges" in restored
 
 
 def test_a_restore_that_cannot_decrypt_fails_and_the_site_stays_closed(paths):
@@ -752,9 +793,11 @@ def test_a_restore_goes_past_every_order_number_given_since_the_copy(paths):
     assert docker.calls.index(next(a for a in docker.calls if "setval" in a[-1])) < opened
 
 
-def test_the_script_runs_on_the_servers_python_with_its_standard_library_alone():
+@pytest.mark.parametrize("script", ["deploy", "offsite", "alarm", "certificate", "environment"])
+def test_the_scripts_run_on_the_servers_python_with_its_standard_library_alone(script):
     """Ubuntu 24.04's system Python is 3.12; the project's interpreter is newer."""
-    tree = ast.parse(SCRIPT.read_text(encoding="utf-8"), feature_version=(3, 12))
+    source = SCRIPT.with_name(f"{script}.py").read_text(encoding="utf-8")
+    tree = ast.parse(source, feature_version=(3, 12))
     imported = {
         alias.name.split(".")[0]
         for node in ast.walk(tree)
@@ -765,4 +808,4 @@ def test_the_script_runs_on_the_servers_python_with_its_standard_library_alone()
         for node in ast.walk(tree)
         if isinstance(node, ast.ImportFrom) and node.module
     }
-    assert imported <= sys.stdlib_module_names | {"__future__"}
+    assert imported <= sys.stdlib_module_names | {"__future__", "deploy", "offsite", "alarm"}

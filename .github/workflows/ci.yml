@@ -190,9 +190,26 @@ jobs:
         run: docker build --build-arg GIT_COMMIT=${{ github.sha }} --tag premshop:${{ github.sha }} .
       - name: Run the stack with production settings and check it through nginx
         run: bash deploy/smoke.sh premshop:${{ github.sha }} ${{ github.sha }}
-      # scripts/deploy.py on the runner's system Python, as on the server.
-      - name: Rehearse a deploy, its automatic return, a rollback and a restore
-        run: bash deploy/rehearse.sh premshop:${{ github.sha }} ${{ github.sha }}
+      # What a server gets that reaches no registry. The rehearsal deploys from it.
+      - name: Pack the image into one archive with the others the stack runs
+        run: bash deploy/pack.sh premshop:${{ github.sha }} "$RUNNER_TEMP/premshop-${{ github.sha }}.tar.gz"
+      # The scripts run on the runner's system Python, as on the server.
+      - name: Rehearse a deploy, its automatic return, a rollback, the copy off the server and a restore
+        run: |
+          getent hosts panel.localhost || echo "127.0.0.1 panel.localhost" | sudo tee --append /etc/hosts
+          bash deploy/rehearse.sh premshop:${{ github.sha }} ${{ github.sha }} "$RUNNER_TEMP/premshop-${{ github.sha }}.tar.gz"
+      - name: Keep the archive for the server
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: premshop-${{ github.sha }}
+          path: ${{ runner.temp }}/premshop-${{ github.sha }}.tar.gz
+          if-no-files-found: error
+          # It is compressed already.
+          compression-level: 0
+          retention-days: 30
+          # When the run is started again.
+          overwrite: true
 
   audit:
     name: Dependency and security audit

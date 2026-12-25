@@ -24,9 +24,11 @@ ENV PATH=/app/.venv/bin:$PATH \
     DJANGO_SETTINGS_MODULE=config.settings.prod
 # The code stays root's and read-only to the process; it writes only uploads and
 # the static files it hands to nginx.
+# Nothing installs a package here, so pip goes: it carries old copies of its own libraries.
 RUN useradd --system --uid 10001 --home-dir /app premshop \
     && mkdir -p /app/media /srv/static \
-    && chown premshop:premshop /app/media /srv/static
+    && chown premshop:premshop /app/media /srv/static \
+    && pip uninstall --yes --root-user-action=ignore pip
 COPY --from=python /app/.venv /app/.venv
 COPY . .
 COPY --from=css /build/static/css/app.css static/css/app.css
@@ -34,7 +36,7 @@ COPY --from=css /build/static/css/app.css static/css/app.css
 # this command's environment, and collectstatic opens no connection with them.
 # input.css is Tailwind's source, which no page loads: its @import names an npm
 # package that manifest storage cannot hash.
-RUN SECRET_KEY=collectstatic ALLOWED_HOSTS=localhost SITE_URL=https://localhost \
+RUN SECRET_KEY=collectstatic SITE_URL=https://localhost PANEL_URL=https://panel.localhost \
     DATABASE_URL=postgres://collectstatic@localhost/collectstatic \
     EMAIL_HOST_USER=collectstatic EMAIL_HOST_PASSWORD=collectstatic ADMIN_PATH=collectstatic/ \
     FIELD_ENCRYPTION_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= \

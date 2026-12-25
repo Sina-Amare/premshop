@@ -544,6 +544,7 @@ def test_an_alert_is_sent_once_for_what_happened_and_none_for_the_operators_own_
 ) -> None:
     settings.TELEGRAM_BOT_TOKEN = "123456:AAEtesttoken1234567890"  # noqa: S105
     settings.OPERATOR_TELEGRAM_CHAT_ID = -1001234567890
+    settings.PANEL_URL = "https://panel.example.test"
     Kind = SupplierAlert.Kind
     now = timezone.now()
     supplier_feed.save_shared_usdt_rate(290_000)
@@ -594,6 +595,8 @@ def test_an_alert_is_sent_once_for_what_happened_and_none_for_the_operators_own_
     (hike,) = told(sup_a, minutes=2, **price("10.4"))
     assert (hike.kind, hike.silent, hike.severity) == (Kind.PRICE_HIKE, False, "urgent")
     assert "۳,۰۱۶,۰۰۰" in hike.body_html
+    review = reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk])
+    assert f'href="https://panel.example.test{review}"' in hike.body_html
     assert told(sup_a, minutes=3) == []
 
     # It runs out and the next one takes over. Both lists come in, and it is said once.

@@ -6,6 +6,7 @@ with an insecure default.
 """
 
 import re
+from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
 from django.core.exceptions import ImproperlyConfigured
@@ -15,9 +16,14 @@ from .base import env, env_list, site_url
 
 DEBUG = False
 
-ALLOWED_HOSTS = env_list("ALLOWED_HOSTS")
-if not ALLOWED_HOSTS:
-    raise ImproperlyConfigured("ALLOWED_HOSTS must be set in production.")
+# Without them every canonical link, preview image and email link would be built on a
+# development address, and nothing on the page would look broken.
+SITE_URL = site_url(env("SITE_URL", required=True))
+PANEL_URL = site_url(env("PANEL_URL", required=True), "PANEL_URL")
+for name, address in (("SITE_URL", SITE_URL), ("PANEL_URL", PANEL_URL)):
+    if not address.startswith("https://"):
+        raise ImproperlyConfigured(f"{name} must be https in production. Got: {address!r}")
+ALLOWED_HOSTS = [str(urlsplit(address).hostname) for address in (SITE_URL, PANEL_URL)]
 
 # HTTPS everywhere; the proxy terminates TLS and forwards the scheme.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -52,7 +58,8 @@ SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SECURE = True
 # No script reads the token from the cookie: each form carries it in a hidden field.
 CSRF_COOKIE_HTTPONLY = True
-CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS")
+# No CSRF_TRUSTED_ORIGINS: each address takes forms from its own pages alone, and naming the
+# shop's there would let one of its pages send the panel's.
 
 # web publishes no port (deploy/compose.yaml), so every request reaches it through
 # nginx, which overwrites X-Real-IP with the address it saw (apps/core/ratelimit.py).
@@ -79,12 +86,6 @@ if not DEFAULT_FROM_EMAIL.strip().rstrip(">").endswith("@premshop.ir"):  # noqa:
 SMS_IR_API_KEY = env("SMS_IR_API_KEY", required=True)
 if SMS_BACKEND != "smsir":  # noqa: F405
     raise ImproperlyConfigured("SMS_BACKEND must be smsir in production.")
-
-# Without it every canonical link, preview image and email link would be built on a
-# development address, and nothing on the page would look broken.
-SITE_URL = site_url(env("SITE_URL", required=True))
-if not SITE_URL.startswith("https://"):
-    raise ImproperlyConfigured(f"SITE_URL must be https in production. Got: {SITE_URL!r}")
 
 # A missing key would otherwise surface as a 500 on the first order that needs input.
 FIELD_ENCRYPTION_KEY = env("FIELD_ENCRYPTION_KEY", required=True)

@@ -13,7 +13,7 @@
   <main class="wrap page" id="main">
     <div class="notfound">
       <p class="micro"><bdi>PremShop</bdi> · {% translate "مدیریت فروشگاه" %}</p>
-      <p class="notfound__code notfound__code--bad">{{ 500|panel_digits }}</p>
+      <p class="notfound__code notfound__code--bad">{{ code|default:500|panel_digits }}</p>
       <h1 class="page-head__title">{% translate "مشکلی در سرور پیش آمد" %}</h1>
       <p class="prose">{% translate "اگر فرمی را می‌فرستادید، ممکن است ذخیره شده باشد. پیش از ارسال دوباره، ببینید تغییرتان ثبت شده است یا نه." %}</p>
       <div class="notfound__act">

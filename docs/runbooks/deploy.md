@@ -4,29 +4,19 @@
 
 ## Once per server
 
-The script needs only the server's own `python3` and Docker. It reads these from the environment, the first four also as flags:
+`deploy/server/setup.sh` makes an empty Ubuntu 24.04 ready; its first lines say how it is called, for the relay and then for the shop's own server ([ADR-0039](../decisions/0039-the-server-and-its-relay.md)). The checkout goes to `/opt/premshop`. After it, on the shop's server, in the checkout:
 
-| Setting | Holds |
-|---|---|
-| `PREMSHOP_ENV_FILE` | the environment file with every secret, readable by root alone ([development](../development.md#production-image) lists what it needs) |
-| `PREMSHOP_STATE_FILE` | the record of the image running now and the one before it; only the script writes it |
-| `PREMSHOP_BACKUP_DIR` | where each deploy's backup goes, `premshop-<time>.dump`, readable by its owner alone; `python3 scripts/deploy.py backup` writes one at any time |
-| `PREMSHOP_HEALTH_URL` | the address of `/healthz` the script checks, on a host `ALLOWED_HOSTS` accepts |
-| `PREMSHOP_TLS_DIR` | the directory of `fullchain.pem` and `privkey.pem`, as copies: certbot's `live` folder holds links that lead out of it |
+1. Fill in `/etc/premshop/shop.env` in an editor. The setup has made its secrets: write the escrow's copy now ([restore.md](restore.md)).
+2. Run `. /etc/premshop/settings`, in this and in every later session: it exports where the scripts find the environment file, the state file, the backups, the certificate and `/healthz`. No script or command below works without it.
+3. `python3 scripts/environment.py check` names what the file still lacks.
+4. Once the shop's name, its `www.` and the panel's lead to the server: `python3 scripts/certificate.py issue --dry-run`, then without `--dry-run`. Its `--help` says what to do when Let's Encrypt cannot be reached.
+5. `docker load < <archive>`, `python3 scripts/environment.py check premshop:<commit>`, and the first deploy, as below.
+6. Make the panel's first account: `docker exec -it premshop-web-1 python manage.py createsuperuser`, with a long random password (never `--noinput`, which skips password rules). Then run `manage.py setup_panel_totp <number>` the same way, yourself, in your own terminal, never through an agent: it prints the authenticator key and ten single-use backup codes once, ends that account's sessions, and clears its spent tries. Re-run it to recover access if both phone and paper codes are lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
+7. `--help` of `offsite.py` and `alarm.py` says what each needs before its first run.
 
-After each renewal copy both files there and run `docker compose exec nginx kill -HUP 1`. Until then nginx serves the old certificate.
+`/etc/cron.d/premshop` then runs the backup and its copy every hour, the alarm every five minutes and the certificate once a day; `journalctl -t premshop-backup`, `-t premshop-alarm` and `-t premshop-certificate` show what they said. Until the first deploy the first two fail, which is right.
 
-After the first deploy, make the panel's first account: `manage.py createsuperuser` in `web`, with a long random password (never `--noinput`, which skips password rules). Next, run `manage.py setup_panel_totp <number>` yourself in your own terminal, never through an agent: it prints the authenticator key and ten single-use backup codes once, ends that account's sessions, and clears its spent tries. Re-run it to recover access if both phone and paper codes are lost. `manage.py changepassword <number>` replaces a forgotten password and ends sessions. `manage.py shell -c "print(*User.objects.filter(is_staff=True))"` lists staff accounts.
-
-Every hour, from root's crontab, back the database up. The line keeps two days of copies, then one a day for two weeks. A copy a day old already lacks payments:
-
-```bash
-. <file that exports the settings above> && cd <checkout> && python3 scripts/deploy.py backup && find "$PREMSHOP_BACKUP_DIR" -name 'premshop-*.dump' -mtime +1 '(' -mtime +14 -o ! -name '*T03*' ')' -delete
-```
-
-Copy each one off the server as well: beside the database it is lost with it.
-
-The clock decides what is cancelled and deleted. Keep `timedatectl` at `System clock synchronized: yes`, with a time server the server can reach, and make Docker wait for `time-sync.target` at boot. After a clock that was wrong, empty the limits it left: `docker compose exec redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli --scan --pattern "*rl:*" | xargs redis-cli del'`.
+The clock decides what is cancelled and deleted. After one that was wrong, empty the limits it left: `docker compose exec redis sh -c 'export REDISCLI_AUTH="$REDIS_PASSWORD"; redis-cli --scan --pattern "*rl:*" | xargs redis-cli del'`.
 
 Keep every image the state file names: `docker image prune` would remove the one a failed deploy returns to.
 
@@ -40,22 +30,22 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 
 ## Each deploy
 
-1. Take the hosting provider's snapshot of the server.
-2. Find the commit: a green run of `main` in CI. Its image is `premshop:<commit>`, with the full hash that `/healthz` reports.
+1. Take the provider's snapshot.
+2. Find the commit: a green run of `main` in CI. Its image is `premshop:<commit>`, with the full hash that `/healthz` reports. For a server that reaches no registry, download the run's artifact (kept 30 days; a change of docs alone has none), unpack it and copy the archive there.
 3. Put the checkout on that commit, so the compose file and nginx configuration match the image: `git fetch` then `git checkout <commit>`. A changed file in `deploy/nginx/` is tested first and takes effect with the switch.
-4. Run `nohup python3 scripts/deploy.py deploy premshop:<commit> > deploy.log 2>&1 &`, so a lost connection cannot cut it off, and follow it with `tail -f deploy.log`. Add `--load <archive>` when the image comes as a file. For a server that cannot reach Docker Hub, `docker save` the three images `deploy/compose.yaml` names into the same archive.
+4. Run `nohup python3 scripts/deploy.py deploy premshop:<commit> > deploy.log 2>&1 &`, so a lost connection cannot cut it off, and follow it with `tail -f deploy.log`. Add `--load <archive>` when there is one.
 5. Read the lines starting `deploy:`. A deploy that worked names its backup and ends with `premshop:<commit> is running and healthy` and status 0.
-6. Copy that backup off the server.
+6. Send that backup off the server: `python3 scripts/offsite.py copy`.
 
 ## When it stops
 
-- **`another command holds`**: nothing changed. Wait for the other run to end.
+- **`another command holds`**: nothing changed. Wait for it to end.
 - **`workers still wait`**: nothing changed. Finish [restore.md](restore.md) first.
 - **`changes the db or redis service`**: nothing changed; a deploy never recreates either. See "Changing db or redis" or "Replacing secrets".
-- **`only ... MB free on the disk`**: nothing changed; a deploy needs 1 GB. Remove old images by name, never one in the state file.
+- **`only ... MB free on the disk`**: nothing changed; a deploy needs 1 GB. Remove old `premshop` images the state file does not name.
 - **`the backup came out empty, cut short or not a pg_dump archive`**: nothing changed. `db` is down, refused `pg_dump`, or disk is full (`docker compose ps db`, logs, `df -h`).
 - **`nginx refuses the files in deploy/nginx/`**: nothing changed. Return the checkout to the running commit at once so nginx restarts cleanly, then fix on `main`.
-- **`stopped: ... migrate --noinput exited with 1`**: old image keeps serving and ignores added tables.
+- **`stopped: ... migrate exited with 1`**: old image keeps serving and ignores added tables.
 - **`the encryption key does not read every stored value`** (rollback too): nothing switched; the lines above name the rows. `Field encryption key <id> is missing`: restore that key to the env file (`FIELD_ENCRYPTION_KEY_FALLBACKS` during rotation). `Cannot decrypt encrypted field`: damaged data; `--accept-unreadable` skips those few rows when the key is right.
 - **`returning to premshop:<old>` then `back on premshop:<old>`**: new image failed health checks and rolled back (exit 1). Read the printed `/healthz` or worker state and logs.
 - **`is not healthy either`**: neither image answers and visitors see maintenance; follow "When the return fails" in [rollback.md](rollback.md).
@@ -63,9 +53,9 @@ A failed deploy and a rollback run the previous image on the schema the new one 
 
 ## Changing db or redis
 
-A new Postgres version or setting in `deploy/compose.yaml` is applied by hand, because the recreated database may not start on its old data directory:
+A new Postgres version or setting in `deploy/compose.yaml`, or a newer image from an archive, is applied by hand, because the recreated database may not start on its old data directory:
 
-1. Take the provider's snapshot of the server and a backup ([restore.md](restore.md), step 1).
+1. Take the provider's snapshot and a backup ([restore.md](restore.md), step 1).
 2. A new major version of Postgres cannot read the old data directory: restore that backup into a new volume with the new compose file ([restore.md](restore.md)).
 3. Any other change: `docker compose up --detach --wait db redis` recreates both on their volumes. Once `/healthz` answers, run the deploy.
 
@@ -75,11 +65,11 @@ For an environment file that leaked. When the server itself was entered, build a
 
 1. Take a backup. Make new SMS, mail and supplier keys beside the old ones.
 2. Write the new values in the file, the old field key in `FIELD_ENCRYPTION_KEY_FALLBACKS`, and test them with `dc run --rm --no-deps web python manage.py check`.
-3. Run these in order. Postgres reads its password from the file only once, when its volume is made, so it is told by hand:
+3. Run these in order. Postgres reads its passwords only when its volume is made, so `deploy/roles.sql` tells it:
 
    ```bash
    dc up --detach --wait db redis
-   printf '%s\n' '\getenv pw POSTGRES_PASSWORD' "ALTER ROLE premshop PASSWORD :'pw';" | dc exec -T db psql --username premshop --dbname premshop
+   dc exec -T db psql --username premshop --dbname premshop < deploy/roles.sql
    dc up --detach --no-deps web
    dc up --detach --no-deps worker supplier-worker
    dc run --rm --no-deps web python manage.py reencrypt_fields

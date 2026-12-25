@@ -16,7 +16,7 @@ from django.core.exceptions import ImproperlyConfigured
 # Every other check in prod.py, satisfied, so a failure here can only be the one a
 # test breaks and not whichever variable the machine lacks.
 PRODUCTION = {
-    "ALLOWED_HOSTS": "premshop.ir",
+    "PANEL_URL": "https://panel.premshop.ir",
     "EMAIL_HOST_USER": "relay-user",
     "EMAIL_HOST_PASSWORD": "relay-pass",
     "DEFAULT_FROM_EMAIL": "PremShop <support@premshop.ir>",
@@ -89,4 +89,35 @@ def test_a_site_url_with_a_path_or_no_scheme_is_refused_at_startup(reload_base, 
 
 
 def test_development_has_an_address_without_being_told_one(reload_base):
-    assert reload_base(SITE_URL="").SITE_URL == "http://127.0.0.1:8000"
+    base = reload_base(SITE_URL="", PANEL_URL="")
+    assert base.SITE_URL == "http://127.0.0.1:8000"
+    # The panel then answers wherever the shop does.
+    assert base.PANEL_URL == ""
+
+
+@pytest.mark.parametrize("value", ["", "http://panel.premshop.ir", "panel.premshop.ir"])
+def test_production_refuses_to_boot_without_an_https_panel_address(reload_base, value):
+    with pytest.raises(ImproperlyConfigured, match="PANEL_URL"):
+        reload_base(**{**PRODUCTION, "PANEL_URL": value}, SITE_URL="https://premshop.ir")
+        load_prod()
+
+
+@pytest.mark.parametrize("value", ["https://premshop.ir", "https://PREMSHOP.ir:8443/"])
+def test_the_panels_address_is_a_host_of_its_own(reload_base, value):
+    """Another port is no wall either: a browser sends a host's cookies to all its ports."""
+    with pytest.raises(ImproperlyConfigured, match="PANEL_URL needs a host of its own"):
+        reload_base(SITE_URL="https://premshop.ir", PANEL_URL=value)
+
+
+def test_production_answers_to_its_two_addresses_and_no_other(reload_base):
+    """Neither list is typed a second time, so none can disagree with the addresses."""
+    reload_base(
+        **PRODUCTION,
+        SITE_URL="https://premshop.ir",
+        ALLOWED_HOSTS="*",
+        CSRF_TRUSTED_ORIGINS="https://premshop.ir",
+    )
+    prod = load_prod()
+    assert prod.ALLOWED_HOSTS == ["premshop.ir", "panel.premshop.ir"]
+    # Each address takes forms from its own pages alone (test_panel_host.py).
+    assert not hasattr(prod, "CSRF_TRUSTED_ORIGINS")

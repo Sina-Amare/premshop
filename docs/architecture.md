@@ -7,7 +7,7 @@ PremShop is a Django modular monolith rendering Persian, right-to-left pages. On
 ```mermaid
 flowchart LR
   customer([Customer]) -->|HTTPS| nginx
-  operator([Operator]) -->|HTTPS, panel path| nginx
+  operator([Operator]) -->|HTTPS, panel host| nginx
   nginx --> web["web: Django on gunicorn"]
   web --> pg[(PostgreSQL 15)]
   web --> redis[(Redis 7)]
@@ -26,14 +26,14 @@ flowchart LR
 | `nginx` | Terminates TLS, serves hashed `/static/` assets, shows a static 503 maintenance page while `web` is down, and overwrites `X-Real-IP`. |
 | `web` | Non-root Django under gunicorn: the shop, the operator panel, and sign-in and delivery-proof codes sent while the page waits. |
 | `worker` | Three-thread Huey consumer (`manage.py run_huey`): one keeps the Telegram long-poll open, the others run the jobs. |
-| PostgreSQL | System of record, with check and partial unique constraints, and triggers on item history and refunds. |
+| PostgreSQL | System of record, with check and partial unique constraints, and triggers on item history and refunds. Only migrations connect as the tables' owner ([ADR-0037](decisions/0037-panel-address-and-database-role.md)). |
 | Redis | Sign-in and delivery-proof hashes, rate-limit counters and Huey's queue. Sign-in fails closed (503) if Redis is unreachable. |
 | SMS.ir | SMS codes, straight from `web` (`core.sms`). |
 | SMTP2GO | Transactional SMTP relay and monthly quota API ([ADR-0022](decisions/0022-transactional-email.md)). |
 | Telegram Bot API | Reached outbound by `worker` for bot commands, queued login codes and order updates. |
 | GlitchTip | Scrubbed `sentry-sdk` error tracking when `SENTRY_DSN` is set ([ADR-0015](decisions/0015-error-tracking-glitchtip.md)). |
 
-Production runs one Docker image per commit (`deploy/compose.yaml`); see [development](development.md#production-image) and [deploy](runbooks/deploy.md).
+Production runs one Docker image per commit (`deploy/compose.yaml`); see [development](development.md#production-image) and [deploy](runbooks/deploy.md). Encrypted copies go to a second company, and an outside monitor hears whether all is well ([ADR-0038](decisions/0038-copies-alarms-and-archive.md)). A relay abroad carries Telegram and the suppliers ([ADR-0039](decisions/0039-the-server-and-its-relay.md)).
 
 ## Applications and boundaries
 
@@ -77,10 +77,10 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 ## Request flows
 
 - **Storefront (`/`, `/c/<slug>/`, `/p/<slug>/`, `/search/`, `/faq/`, `/<slug>/`):** Structured product fields, six section templates, published reviews and FAQs, under fixed query budgets (10 on `/`, 6 on `/c/<slug>/`, 11 on `/p/<slug>/`); sitemap and `robots.txt` in `config/seo.py`; draft previews for staff alone.
-- **Sign-in (`/login/`) and split sessions:** A 6-digit code by SMS (300 a day for the shop, with limits per number and per IP) or to a linked Telegram ([ADR-0031](decisions/0031-sign-in-by-phone.md)), kept hashed in Redis for 10 minutes. Staff use passwords, on a session cookie of the panel's own path ([ADR-0033](decisions/0033-panel-and-shop-sessions.md)).
+- **Sign-in (`/login/`) and split sessions:** A 6-digit code by SMS (300 a day for the shop, with limits per number and per IP) or to a linked Telegram ([ADR-0031](decisions/0031-sign-in-by-phone.md)), kept hashed in Redis for 10 minutes. Staff use passwords, on a session cookie of the panel's own ([ADR-0033](decisions/0033-panel-and-shop-sessions.md)).
 - **Cart (`/cart/`) and checkout (`/checkout/`):** A guest's cart merges into the account's at sign-in and holds no stock. Checkout signs a 15-minute quote and [places the order once](order-lifecycle.md#placement-unpaid-cancellation-and-expiry).
 - **Customer pages (`/account/`, `/account/orders/<number>/`, `/track/<token>/`):** The buyer's own orders, and public tracking by a secret link.
-- **Operator panel (`ADMIN_PATH`, `/admin/` in dev):** Persian `django-unfold` with an English switch ([ADR-0034](decisions/0034-panel-organised-by-task.md)).
+- **Operator panel (`ADMIN_PATH` on `PANEL_URL`'s host, `/admin/` in dev):** Persian `django-unfold` with an English switch ([ADR-0034](decisions/0034-panel-organised-by-task.md)).
 
 ## Background jobs
 
@@ -111,7 +111,7 @@ Each email is a trio in `templates/email/` (`<name>.{subject.txt,txt,html}`) reg
 
 - **Object-level authorization and privacy:** every customer query filters by owner in SQL; services check model permissions again; private pages are `no-store`; logs and error reports lose tracking and bot tokens.
 - **Encryption and audit triggers:** `customer_input`, `DeliveryField.value`, `Delivery.note`, `ClaimDetail.text` and `OrderSupportIdentifier.support_token` use Fernet (`FIELD_ENCRYPTION_KEY` + rotation fallbacks); every reveal writes `CredentialAccessLog` before decrypting. PostgreSQL triggers keep every `OrderItemEvent` and money row, let refunds never exceed the verified payment, and allow `REFUNDED` only with an executed `Refund`.
-- **Content Security Policy and the panel's preview:** `core.middleware.ContentSecurityPolicy` lets every shop answer, error pages included, load only this host's files, `data:` images and style attributes; the panel, `/styleguide/` and `/dev/emails/` go without. The panel's live preview runs in a frame sandboxed to `allow-scripts`, so static files answer with `Access-Control-Allow-Origin: *` for its fonts.
-- **Safe HTML, uploads and startup checks:** `test_safe_markup.py` restricts `mark_safe` to three audited helpers; `ReencodedImageField` and banner uploads decode with Pillow and write fresh images under random names; `RejectNul` 404s NUL bytes early; `config/settings/prod.py` refuses startup without valid hosts, HTTPS `SITE_URL`, SMTP settings and distinct encryption keys.
+- **Content Security Policy and the panel's preview:** `core.middleware.ContentSecurityPolicy` lets every shop answer, error pages included, load only this host's files, `data:` images and style attributes; `/styleguide/`, `/dev/emails/` and the panel go without. The panel's previews are sandboxed to `allow-scripts`, so static files answer with `Access-Control-Allow-Origin: *` for their fonts.
+- **Safe HTML, uploads and startup checks:** `test_safe_markup.py` restricts `mark_safe` to three audited helpers; `ReencodedImageField` and banner uploads decode with Pillow and write fresh images under random names; `RejectNul` 404s NUL bytes early.
 
 Deliberate exclusions: [ADR-0014](decisions/0014-deliberate-simplifications.md).

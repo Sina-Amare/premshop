@@ -19,7 +19,8 @@ from django.contrib.auth.views import redirect_to_login
 from django.contrib.sessions.backends.base import UpdateError
 from django.contrib.sessions.exceptions import SessionInterrupted
 from django.contrib.sessions.middleware import SessionMiddleware
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http.request import split_domain_port
 from django.shortcuts import render
 from django.urls import Resolver404, resolve, reverse
 from django.utils.cache import patch_cache_control, patch_vary_headers
@@ -35,9 +36,36 @@ from apps.core.observability import redact_url
 logger = logging.getLogger(__name__)
 
 
+class HostPerSide:
+    """Once the panel has a host of its own (PANEL_URL), each side answers on its host alone:
+    a page of the shop never runs in the panel's origin, where a script could read the panel
+    (ADR-0037)."""
+
+    # No route has it, with a slash at its end or without.
+    NOWHERE = "/404"
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        if not settings.PANEL_URL:
+            return self.get_response(request)
+        host, _port = split_domain_port(request.get_host())
+        panel_host = host == urlsplit(settings.PANEL_URL).hostname
+        panel_page = f"{request.path}/".startswith(reverse("admin:index"))
+        if panel_host and not panel_page and request.path != reverse("healthz"):
+            # The panel's links to the shop are paths, so they lead on to the same path there.
+            return HttpResponseRedirect(settings.SITE_URL + request.get_full_path())
+        if panel_page and not panel_host:
+            # Routed as an address nobody has, so that nothing below, from the session to the
+            # missing slash, answers otherwise than for any other unknown page.
+            request.path_info = self.NOWHERE
+        return self.get_response(request)
+
+
 class ContentSecurityPolicy:
     """The shop's pages run and load only what this host serves, so a script slipped into
-    one cannot run or reach another host. The panel waits for its own subdomain; the
+    one cannot run or reach another host. The panel has a host of its own instead; the
     styleguide and the email previews are development pages."""
 
     POLICY = "; ".join(
@@ -55,6 +83,10 @@ class ContentSecurityPolicy:
         )
     )
     OUTSIDE = {"styleguide", "email-previews", "email-preview"}
+    # A draft's preview is a page of the shop at the panel's address: its scripts run, in an
+    # origin that is nobody's.
+    PREVIEWS = {"catalog_product_saved", "cms_page_saved"}
+    SANDBOX = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
         self.get_response = get_response
@@ -65,6 +97,10 @@ class ContentSecurityPolicy:
         match = request.resolver_match
         if match is None or (match.namespace != "admin" and match.url_name not in self.OUTSIDE):
             response.headers.setdefault("Content-Security-Policy", self.POLICY)
+        elif match.namespace == "admin" and match.url_name in self.PREVIEWS:
+            response.headers["Content-Security-Policy"] = f"{self.POLICY}; {self.SANDBOX}"
+            # The HTML standard refuses to open a sandboxed page that asks for same-origin here.
+            response.headers["Cross-Origin-Opener-Policy"] = "unsafe-none"
         return response
 
 
@@ -171,7 +207,9 @@ class CacheUnavailableMiddleware:
         logger.error(
             "cache unavailable on %s (%s)", redact_url(request.path), type(exception).__name__
         )
-        return render(request, "503.html", status=503)
+        # The panel's own page: the shop's would run the shop's scripts there.
+        template = "admin/500.html" if on_panel(request) else "503.html"
+        return render(request, template, {"code": 503}, status=503)
 
 
 class PersianUnlessChosen:
@@ -206,8 +244,8 @@ class PersianUnlessChosen:
 # The panel and the shop each keep their own session, side by side in one browser: the
 # panel's lives in a cookie of its own, which the browser sends only to the panel's address,
 # so signing in there signs nobody in on the shop. A path is no wall inside one origin (a
-# script on a shop page could still reach the panel's pages), so the panel moves to an
-# address of its own at deployment (ADR-0033).
+# script on a shop page could still reach the panel's pages): in production that wall is the
+# panel's own host (HostPerSide, ADR-0037).
 PANEL_COOKIE = "panel_session"
 # The token that the panel's forms send back.
 PANEL_CSRF_COOKIE = "panel_csrftoken"

@@ -1,4 +1,4 @@
-"""Links that remember where the operator came from.
+"""The panel's address in a message, and links that remember where the operator came from.
 
 A task often spans two pages: an offer is linked on the supply list, then its product
 is finished on the product form. The second page carries the first one's address in
@@ -9,12 +9,18 @@ from __future__ import annotations
 
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from django.conf import settings
 from django.http import HttpRequest
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
 RETURN_PARAM = "return_to"
 MAX_RETURN_LENGTH = 2_000
+
+
+def panel_url(name: str, *args: object) -> str:
+    """A panel page's whole address, for a message that leaves the site."""
+    return (settings.PANEL_URL or settings.SITE_URL) + reverse(name, args=args)
 
 
 def safe_panel_path(raw: str | None, *, fallback: str = "") -> str:
