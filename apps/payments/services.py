@@ -476,7 +476,7 @@ def use_unmatched_money(*, money_id: int, actor: User, order_id: int) -> Unmatch
         raise ValidationError(
             _(
                 "این پول از پرداخت سفارش بیشتر است (%(left)s). مدیر فروشگاه باید این ردیف را «ثبت"
-                " اشتباه» کند و پول را در دو ردیف دوباره بنویسد."
+                " اشتباه» کند و پول را در دو ردیف، هر کدام با شماره‌ی سفارش خودش، دوباره بنویسد."
             ),
             code="order",
             params={"left": panel_toman(left)},

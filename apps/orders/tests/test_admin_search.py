@@ -4,6 +4,7 @@ import json
 import re
 
 import pytest
+from django.contrib.auth.models import Permission
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -54,8 +55,6 @@ def test_the_product_picker_speaks_persian(client, operator):
 
 
 def _staff_with(*codenames: str) -> User:
-    from django.contrib.auth.models import Permission
-
     user = User.objects.create_user(phone="09123334455", is_staff=True)
     user.user_permissions.set(Permission.objects.filter(codename__in=codenames))
     return user
@@ -503,3 +502,44 @@ def test_a_whole_address_finds_its_own_customer_only(client, operator, plan):
 
     assert rows("Ali@Example.test") == {mine}
     assert rows("li@example.test") == {mine, other}, "a part of an address still finds both"
+
+
+def test_the_palette_opens_unmatched_money_by_its_name_and_by_a_bank_reference(client, operator):
+    """The panel sends the operator to «پول‌های بلاتکلیف» by name, and a sender gives a reference."""
+    from decimal import Decimal
+
+    from django.utils import timezone
+
+    from apps.payments.services import drop_unmatched_money, list_unmatched_money
+
+    unmatched = reverse("admin:orders_order_unmatched")
+    names = ("بلاتکلیف", "پول بلاتکلیف", "پول‌های بلاتکلیف", "تعیین تکلیف پول")
+    for typed in names:
+        assert unmatched in [item.link for item in _palette(client, typed)], typed
+
+    def listed(reference, amount, note=""):
+        return list_unmatched_money(
+            actor=operator,
+            amount=Decimal(amount),
+            bank_ref=reference,
+            arrived_on=timezone.localdate(),
+            note=note,
+        )
+
+    row, wrong = listed("STRAY-77", 6_400_000, "کارت ۶۰۳۷، آقای رضایی"), listed("STRAY-77", 9)
+    drop_unmatched_money(money_id=wrong.pk, actor=operator, reason="اشتباه")
+    page = reverse("admin:orders_order_close_unmatched", args=[row.pk])
+    for typed in ("STRAY-77", "STRAY-۷۷"):
+        [found] = [item for item in _palette(client, typed) if item.link.startswith(unmatched)]
+        assert found.link == page and found.title == "STRAY-77، ۶,۴۰۰,۰۰۰ تومان"
+        assert found.is_private and found.icon and "رضایی" not in found.description
+
+    # For whoever records payments, as the page itself.
+    rights = ["view_order", "change_order", "change_orderitem"]
+    helper = _staff_with(*rights)
+    client.force_login(helper)
+    assert not [item for item in _palette(client, "STRAY-77") if unmatched in item.link]
+    helper.user_permissions.add(Permission.objects.get(codename="add_payment"))
+    client.force_login(helper)
+    assert [item.link for item in _palette(client, "STRAY-77")] == [page]
+    assert client.get(page).status_code == 200

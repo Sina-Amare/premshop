@@ -313,10 +313,12 @@ class UnmatchedMoney(models.Model):
             models.CheckConstraint(
                 condition=Q(amount__gt=0) & ~Q(bank_ref=""), name="unmatched_money_has_facts"
             ),
-            # The same line of the bank's list, entered twice.
+            # The same line of the bank's list, entered twice. One transfer can bring the same
+            # amount for two orders, each on a row of its own.
             models.UniqueConstraint(
-                fields=["bank_ref", "amount", "arrived_on"],
+                fields=["bank_ref", "amount", "arrived_on", "order"],
                 condition=~Q(status="mistake"),
+                nulls_distinct=False,
                 name="unmatched_money_listed_once",
             ),
             models.CheckConstraint(

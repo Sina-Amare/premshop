@@ -12,8 +12,9 @@ from apps.orders.services import OrderLine, expire_unpaid_orders, place_order
 from apps.orders.tests.test_delivery import deliver
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_paid_cancellation_admin import signed_in
-from apps.payments.models import Payment
+from apps.payments.models import Payment, UnmatchedMoney
 from apps.payments.services import record_manual_payment, undo_payment
+from apps.payments.tests.test_unmatched_money import listed, use
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -52,12 +53,32 @@ def test_the_page_says_which_payment_and_what_happens_then_the_press_does_it(ord
     assert answer.redirect_chain[0][0].startswith(page(order))
     body = answer.content.decode()
     assert "آن را برای سفارش خودش یا در پول‌های بلاتکلیف ثبت کنید." in body
+    assert f'<a href="{reverse("admin:orders_order_unmatched")}' in body
     # The order's page: the payment that was undone and by whom, why in the history of each
     # product, and the way to a real one.
     assert "ثبت اشتباه" in body and "لغوکننده‌ی ثبت" in body
     assert body.count(f"<bdi>ثبت پرداخت لغو شد</bdi> · <bdi>{REASON}</bdi>") == 2
     assert url(payment) not in body
     assert reverse("admin:orders_order_record_manual_payment", args=[order.pk]) in body
+
+
+def test_the_page_and_its_answer_name_the_listed_money_that_is_open_again(order, operator):
+    """It is on the list already, and the answer asked for it to be recorded there."""
+    unmatched = reverse("admin:orders_order_unmatched")
+    total, client = int(order.total_amount), signed_in(operator)
+    parts = [listed(operator, amount, "TR-1") for amount in (100_000, total - 100_000)]
+    record = "در پول‌های بلاتکلیف ثبت کنید."
+    for used, sum_shown in ((parts[:1], "۱۰۰,۰۰۰"), (parts, "۴۰۰,۰۰۰")):
+        payment = pay(order, operator)
+        for row in used:
+            use(row, operator, order)
+        assert f"{sum_shown} تومان پول بلاتکلیف" in client.get(url(payment)).content.decode()
+        body = client.post(url(payment), {"note": REASON}, follow=True).content.decode()
+        assert f"{sum_shown} تومان پول بلاتکلیف" in body and "دوباره باز شد" in body
+        # Only what the list does not hold yet is still to be recorded.
+        assert ("اگر بقیه‌ی پول هم" in body and record in body) == (len(used) == 1)
+        assert f'<a href="{unmatched}' in body
+    assert set(UnmatchedMoney.objects.values_list("status", flat=True)) == {"open"}
 
 
 def test_the_page_says_so_when_the_order_will_be_closed_again(order, operator):

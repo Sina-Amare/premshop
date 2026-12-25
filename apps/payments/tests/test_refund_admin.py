@@ -176,15 +176,21 @@ def test_a_reference_of_another_order_is_said_before_saving_and_a_second_press_s
     client, owed, buyer, plan, operator, kind
 ):
     order, refunds = owed
-    first, _ = paid_order(buyer, operator, [OrderLine(plan, 1)])
-    third, _ = paid_order(buyer, operator, [OrderLine(plan, 1)])
-    Payment.objects.filter(order__in=[first, third]).update(bank_ref="bank-private-۷۳۵۱۹۲")
+    others = [paid_order(buyer, operator, [OrderLine(plan, 1)])[0] for _ in range(3)]
+    references = ("bank-private-۷۳۵۱۹۲", "bank-private-۷۳۵۱۹۲", "bank-other")
     client.force_login(operator)
     if kind == "refund":
+        # One transfer can pay back two orders; the number of a payment is another question.
+        for one, reference in zip(others, references, strict=True):
+            cancel(one.items.get(), operator)
+            back = list(Refund.objects.filter(order_item__order=one))
+            execute(one, back, operator, bank_ref=reference)
         target, data, saved = url(order), post_data(refunds), Refund.objects.filter(status="owed")
     else:
         from apps.orders.services import place_order
 
+        for one, reference in zip(others, references, strict=True):
+            one.payments.update(bank_ref=reference)
         unpaid = place_order(user=buyer, lines=[OrderLine(plan, 1)])
         target = reverse("admin:orders_order_record_manual_payment", args=[unpaid.pk])
         data = {"amount": unpaid.total_amount, "bank_ref": "bank-private-735192"}
@@ -193,7 +199,7 @@ def test_a_reference_of_another_order_is_said_before_saving_and_a_second_press_s
     assert not told(client.get(target))
     response = client.post(target, data)
     body = response.content.decode()
-    numbers = "، ".join(to_panel_digits(one.order_number) for one in (first, third))
+    numbers = "، ".join(to_panel_digits(one.order_number) for one in others[:2])
     assert response.status_code == 400 and not response.context["form"].errors
     assert f"این شماره‌ی پیگیری برای سفارش {numbers} هم ثبت شده است." in body
     assert ">ثبت با همین مشخصات</button>" in body
@@ -202,13 +208,33 @@ def test_a_reference_of_another_order_is_said_before_saving_and_a_second_press_s
     wrong = client.post(target, {**data, "amount": "1"})
     assert list(wrong.context["form"].errors) == ["amount"] and not told(wrong)
     # An answer is about the number it was given for.
-    Payment.objects.filter(order=first).update(bank_ref="bank-other")
     other = client.post(target, {**data, "bank_ref": "bank-other", "told": told(response)})
     assert other.status_code == 400 and saved.count() == waiting
     done = client.post(target, {**data, "told": told(response)}, follow=True)
     assert done.redirect_chain and not saved.exists()
     # It was said and answered, so it is not said again after saving.
     assert [message.level_tag for message in done.context["messages"]] == ["success"]
+
+
+def test_a_refund_with_the_number_of_a_payment_is_asked_about_once(
+    client, owed, buyer, plan, operator
+):
+    """The order's page shows the customer's own reference, and it was saved as the refund's."""
+    order, refunds = owed
+    other, _ = paid_order(buyer, operator, [OrderLine(plan, 1)])
+    Payment.objects.filter(order=order).update(bank_ref="IN-1")
+    Payment.objects.filter(order=other).update(bank_ref="IN-2")
+    client.force_login(operator)
+    for refund, typed in zip(refunds[:2], ("IN-۱", "IN-2"), strict=True):
+        data = {**post_data([refund]), "bank_ref": typed}
+        answer = client.post(url(order), data)
+        body = answer.content.decode()
+        assert answer.status_code == 400 and not answer.context["form"].errors
+        assert "این شماره‌ی پیگیری پولی است که به حساب فروشگاه رسیده" in body
+        # Money that came in pays for no refund, so its size is not the question.
+        assert len(told(answer)) == 1 and "به اندازه‌ی همه‌ی این سفارش‌ها" not in body
+        assert client.post(url(order), {**data, "told": told(answer)}).status_code == 302
+    assert Refund.objects.filter(status="executed").count() == 2
 
 
 def test_the_warning_reaches_whoever_may_record_a_payment(client, buyer, plan, operator):

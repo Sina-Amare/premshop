@@ -8,11 +8,11 @@ order is handled, the operator goes back to the list and tab they came from.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from django.urls import reverse
 from django.utils import timezone
@@ -29,6 +29,7 @@ from apps.orders.services import (
     input_timeout_day,
 )
 from apps.orders.work import expiry_check
+from apps.payments.models import UnmatchedMoney
 
 S = OrderItem.Status
 # A deadline is coloured only when it is this close: a list where every clock is amber says
@@ -350,6 +351,7 @@ def step_panel(
     holiday_open: bool,
     event_ids: dict[int, int],
     telegram: str,
+    money: Sequence[UnmatchedMoney],
 ) -> Panel:
     """The next step in words, with the control that does it and why one is missing."""
     if step is None:
@@ -359,6 +361,7 @@ def step_panel(
             back,
             holiday_open,
             [_payment_action(order_id, back)] if rights.record_payment and can_pay else [],
+            money,
         )
     line, item = step.line, step.line.item
     chat = (
@@ -633,10 +636,16 @@ def _past_payment(line: Line | None, payment: list[Action]) -> Panel:
 
 
 def _closing(
-    lines: list[Line], rights: Rights, back: str, holiday_open: bool, payment: list[Action]
+    lines: list[Line],
+    rights: Rights,
+    back: str,
+    holiday_open: bool,
+    payment: list[Action],
+    money: Sequence[UnmatchedMoney],
 ) -> Panel:
     """An order that asks nothing of the operator still says why, and what may come later.
-    `payment` records money that arrived after the deadline, on an order that can still take it."""
+    `payment` records money that arrived after the deadline, on an order that can still take it.
+    `money` is what the list of unmatched money still holds open for it, so the shop owes it."""
     states = {line.state for line in lines}
     line = _stopped(lines)
     if line is not None:
@@ -647,32 +656,45 @@ def _closing(
             actions = [Action(gettext("تحویل"), deliver_url(line.item, back))]
         return Panel(gettext("متوقف تا پایان تعطیلی"), text, line, actions)
     first = lines[0] if len(lines) == 1 else None
+    left, settle = "", []
+    if money and rights.record_payment:
+        left = gettext(
+            "%(total)s برای این سفارش به حساب رسیده که هنوز بلاتکلیف است و بدهی فروشگاه حساب می‌شود."
+        ) % {"total": panel_toman(sum(row.amount for row in money))}
+        page = order_url(cast(int, money[0].order_id), back)
+        settle = [
+            Action(
+                gettext("تعیین تکلیف پول"),
+                _url("close_unmatched", money[0].pk, back=page),
+                primary=True,
+            )
+        ]
+    elif money:
+        left = gettext("برای این سفارش پولی به حساب رسیده که باید تکلیفش مشخص شود.")
+        left += f" {_NO_RIGHT}"
     if "delivered" in states:
-        return Panel(
-            gettext("این سفارش تحویل داده شده است"),
-            gettext(
-                "کاری نمانده است. اگر مشتری مشکلی گزارش کرد، برای همان محصول درخواست تعویض ثبت"
-                " کنید."
-            ),
-            first,
-            done=True,
-        )
+        text = left or gettext("کاری نمانده است.")
+        text += " " + gettext("اگر مشتری مشکلی گزارش کرد، برای همان محصول درخواست تعویض ثبت کنید.")
+        return Panel(gettext("این سفارش تحویل داده شده است"), text, first, settle, done=not money)
     if "refunded" in states:
         return Panel(
             gettext("مبلغ این سفارش برگشت داده شده است"),
-            gettext("کاری نمانده است."),
+            left or gettext("کاری نمانده است."),
             first,
-            done=True,
+            settle,
+            done=not money,
         )
     if any(line.item.status == S.PENDING_PAYMENT for line in lines):
         return _past_payment(first, payment)
     if states:
-        text = gettext("لازم نیست کاری کنید و پولی به مشتری بدهکار نیستید.")
+        text = left or gettext("لازم نیست کاری کنید و پولی به مشتری بدهکار نیستید.")
         if payment:
             text += " " + gettext(
                 "اگر پول را خارج از درگاه گرفته‌اید، پرداخت را ثبت کنید تا سفارش دوباره باز شود."
             )
-        return Panel(gettext("این سفارش لغو شده است"), text, first, payment, done=True)
+        return Panel(
+            gettext("این سفارش لغو شده است"), text, first, [*settle, *payment], done=not money
+        )
     return Panel(
         gettext("این سفارش محصولی ندارد"), gettext("لازم نیست کاری کنید."), None, done=True
     )

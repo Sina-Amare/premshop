@@ -1,6 +1,6 @@
 {% load i18n %}
-{% comment %}What the bank's receipt says, box by box, for every form that records money. What is unusual is asked about once (`cautions`), and right before the button stands what the press does for good (`effects`).{% endcomment %}
-<div class="panel-box"><form method="post" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} novalidate>
+{% comment %}What the bank's receipt says, box by box, for every form that records money. What is unusual is asked about once (`cautions`), and right before the button stands what the press does for good (`effects`). The address is named without its #part, or every answer would open at that part.{% endcomment %}
+<div class="panel-box"><form method="post" action="{{ request.get_full_path }}" class="order-payment-form warn-unsaved-form"{% if form.is_bound %} data-holds-typed{% endif %} novalidate>
   {% csrf_token %}{% include "admin/orders/_back.html" %}{% for field in form.hidden_fields %}{{ field }}{% endfor %}
   {% if form.errors %}<div role="alert" class="delivery-error" tabindex="-1"{% if form.non_field_errors %} data-focus-on-load{% endif %}>{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
   {% if lead %}<p class="delivery-help">{{ lead }}</p>{% endif %}

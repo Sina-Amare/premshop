@@ -3,17 +3,25 @@
 import html
 import re
 from datetime import timedelta
+from urllib.parse import quote
 
 import pytest
+import time_machine
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 from django.utils import timezone
 
+from apps.accounts.models import User
 from apps.core.formatting import input_jalali, to_panel_digits
+from apps.orders.services import cancel_unpaid_order
+from apps.orders.tests.test_delivery import deliver, queued
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_paid_cancellation_admin import signed_in
 from apps.payments.models import UnmatchedMoney
+from apps.payments.selectors import reconciliation
 from apps.payments.tests.test_payment_undo import place
+from apps.payments.tests.test_refund_execution import execute
+from apps.payments.tests.test_returned_transfer import owe
 from apps.payments.tests.test_unmatched_money import clerk as clerk
 from apps.payments.tests.test_unmatched_money import drop, give_back, listed, paid, use
 
@@ -172,7 +180,108 @@ def test_recording_a_payment_points_to_the_same_money_on_the_list(buyer, plan, c
     use(row, clerk, order)
     # A paid order takes no second payment: the page leads to the list instead.
     page = words(client.get(record))
-    assert f"{LIST}?order={order.order_number}" in page and "پول‌های بلاتکلیف ثبت کنید" in page
+    assert "پول‌های بلاتکلیف ثبت کنید" in page
+    [to_list] = re.findall(rf'href="({LIST}\?order={order.order_number}[^"]*)"', page)
+    change = reverse("admin:orders_order_change", args=[order.pk])
+    page = words(client.get(to_list))
+    assert f'<a href="{change}">بازگشت به سفارش</a>' in page
+    assert f'value="{order.order_number}"' in page
+
+
+def test_money_used_for_the_payment_is_not_called_apart_from_it(buyer, plan, operator):
+    first, other = place(buyer, plan), listed(operator, 5_000)
+    paid(first, operator)
+    use(other, operator, first)
+    second = place(buyer, plan)
+    paid(second, operator, "TR-2")
+    use(listed(operator, 6_000, order_id=first.pk), operator, second)
+    client = signed_in(operator)
+    page = words(client.get(reverse("admin:orders_order_change", args=[first.pk])))
+    assert re.findall(
+        r"<dt>([^<]*) <span[^>]*>استفاده‌شده برای سفارش</span></dt><dd>(\S+)", page
+    ) == [
+        ("حساب‌شده در همین پرداخت", "۵,۰۰۰"),
+        ("پول جدا از پرداخت", "۶,۰۰۰"),  # used for the other order
+    ]
+
+
+def test_a_total_that_comes_in_two_transfers_is_recorded_as_the_form_says(buyer, plan, clerk):
+    order = place(buyer, plan)
+    total = int(order.total_amount)
+    client, number = signed_in(clerk), to_panel_digits(order.order_number)
+    record = reverse("admin:orders_order_record_manual_payment", args=[order.pk])
+    answer = client.post(record, {"amount": str(total - 50_000), "bank_ref": "TR-1"})
+    assert answer.status_code == 400 and "اگر کمتر رسیده است" in words(answer)
+    first = {"amount": str(total - 50_000), "order": number}
+    assert client.post(LIST, facts(**first)).status_code == 302
+    with time_machine.travel(timezone.now() + timedelta(days=1), tick=False):
+        client = signed_in(clerk)
+        whole = {"amount": str(total), "bank_ref": "TR-2"}
+        assert client.post(record, whole).status_code == 302
+        use_it = closing(UnmatchedMoney.objects.get(), "used")
+        asked = client.post(use_it, {"order": number})
+        done = client.post(use_it, {"order": number, "told": told(asked)})
+        assert (asked.status_code, done.status_code) == (400, 302)
+        days = [timezone.localdate() - timedelta(days=n) for n in (1, 0)]
+        assert [reconciliation(day)["bank_in"] for day in days] == [total - 50_000, 50_000]
+
+
+@pytest.mark.parametrize("state", ["cancelled", "delivered", "refunded"])
+def test_an_order_with_open_money_does_not_say_that_nothing_is_owed(
+    buyer, plan, operator, clerk, state
+):
+    if state == "cancelled":
+        order = place(buyer, plan)
+        cancel_unpaid_order(order_id=order.pk, actor=operator, note="منصرف شد")
+    elif state == "refunded":
+        order, refunds = owe(buyer, plan, operator)
+        execute(order, refunds, operator)
+    else:
+        order, item = queued(buyer, plan, operator)
+        deliver(item, operator)
+    change = reverse("admin:orders_order_change", args=[order.pk])
+    support = User.objects.create_user("support@example.test", is_staff=True)
+    support.user_permissions.set(Permission.objects.filter(codename="view_order"))
+    owner = signed_in(operator)
+
+    def first(client):
+        return words(client.get(change)).split('class="order-now"')[1].split("</section>")[0]
+
+    nothing = re.compile("بدهکار نیستید|کاری نمانده است")
+    assert nothing.search(first(owner)) and "بلاتکلیف" not in first(owner)
+    rows = [listed(clerk, amount, order_id=order.pk) for amount in (10_000, 5_000)]
+    for client in (owner, signed_in(clerk)):
+        card = first(client)
+        assert "۱۵,۰۰۰ تومان برای این سفارش به حساب رسیده" in card and not nothing.search(card)
+        assert f'href="{closing(rows[0])}?return_to={quote(change, safe="")}"' in card
+    # Whoever may not settle it hears that it is there, without the amount.
+    card = first(signed_in(support))
+    assert "پولی به حساب رسیده که باید تکلیفش مشخص شود" in card and not nothing.search(card)
+    assert "۱۵,۰۰۰" not in card and closing(rows[0]) not in card
+    for row in rows:
+        give_back(row, clerk)
+    assert nothing.search(first(owner))
+
+
+def test_a_reference_of_money_that_came_in_is_asked_about_when_money_goes_out(
+    buyer, plan, operator, clerk
+):
+    """The number beside the form is the customer's, and the receipt of the transfer has another."""
+    asked = "این شماره‌ی پیگیری پولی است که به حساب فروشگاه رسیده"
+    paid(place(buyer, plan), operator, "PAID")
+    rows = [listed(clerk, 10_000 + n, f"TR-{n}") for n in range(3)]
+    client = signed_in(clerk)
+    day = input_jalali(timezone.localdate())
+    given = {"returned_on": day, "destination_kind": "card", "destination_last4": "6037"}
+    for row, typed in zip(rows, ("TR-۰", "PAID", "OUT-1"), strict=True):
+        answer = client.post(closing(row, "returned"), {**given, "bank_ref": typed})
+        if typed != "OUT-1":
+            assert answer.status_code == 400 and asked in words(answer)
+            assert len(told(answer)) == 1
+            data = {**given, "bank_ref": typed, "told": told(answer)}
+            answer = client.post(closing(row, "returned"), data)
+        assert answer.status_code == 302
+    assert UnmatchedMoney.objects.filter(status="returned").count() == 3
 
 
 def test_the_extra_of_the_same_transfer_brings_no_warning(buyer, plan, clerk):

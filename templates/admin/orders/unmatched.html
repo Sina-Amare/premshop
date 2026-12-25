@@ -19,7 +19,7 @@
   {% include "admin/orders/_money_form.html" %}
 </section>
 {% if closed %}<section class="panel-section" aria-labelledby="unmatched-closed-title">
-  <h2 id="unmatched-closed-title">{% translate "پول‌های تعیین تکلیف‌شده" %}</h2>
+  <h2 id="unmatched-closed-title">{% translate "پول‌های تعیین‌تکلیف‌شده" %}</h2>
   {% include "admin/orders/_unmatched_rows.html" with rows=closed %}
   {% if closed|length == row_limit %}<p class="report-note">{% blocktranslate with shown=row_limit|panel_digits %}فقط {{ shown }} مورد آخر را می‌بینید.{% endblocktranslate %}</p>{% endif %}
 </section>{% endif %}

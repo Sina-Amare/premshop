@@ -1399,6 +1399,18 @@ msgstr "Say why you are undoing this payment."
 msgid "ثبت پرداخت لغو شد. اگر پول به حساب رسیده است، آن را برای سفارش خودش یا در پول‌های بلاتکلیف ثبت کنید."
 msgstr "Payment undone. If the money reached the account, record it on its own order or under unmatched money."
 
+msgid "%(total)s پول بلاتکلیف که در این پرداخت حساب شده است، دوباره باز می‌شود."
+msgstr "%(total)s of unmatched money counted in this payment opens again."
+
+msgid "ثبت پرداخت لغو شد. %(total)s پول بلاتکلیف که در آن حساب شده بود، دوباره باز شد."
+msgstr "Payment undone. %(total)s of unmatched money that it counted is open again."
+
+msgid "اگر بقیه‌ی پول هم به حساب رسیده است، آن را برای سفارش خودش یا در پول‌های بلاتکلیف ثبت کنید."
+msgstr "If the rest of the money also reached the account, record it on its own order or under unmatched money."
+
+msgid "مشاهده‌ی پول‌های بلاتکلیف"
+msgstr "Open unmatched money"
+
 msgid "ثبت پرداخت لغو شد"
 msgstr "Payment undone"
 
@@ -1942,8 +1954,8 @@ msgstr "Transfer reference"
 msgid "ثبت پول بلاتکلیف"
 msgstr "Record unmatched money"
 
-msgid "ثبت پولی که پرداخت هیچ سفارشی نیست"
-msgstr "Record money that is no order's payment"
+msgid "ثبت و تعیین تکلیف پول‌های بلاتکلیف"
+msgstr "Record and settle unmatched money"
 
 msgid "تعیین تکلیف"
 msgstr "Settle"
@@ -1969,8 +1981,8 @@ msgstr "Amount (toman)"
 msgid "اگر مشتری بیشتر از مبلغ سفارش فرستاده است، فقط اضافه‌اش را بنویسید."
 msgstr "If the customer sent more than the order's total, enter only the extra."
 
-msgid "اگر بیشتر از جمع سفارش رسیده است، اضافه‌اش را در پول‌های بلاتکلیف ثبت کنید."
-msgstr "If more than the order's total arrived, record the extra under unmatched money."
+msgid "اگر بیشتر از جمع سفارش رسیده است، اضافه‌اش را در پول‌های بلاتکلیف ثبت کنید. اگر کمتر رسیده است، همان مبلغ را با شماره‌ی این سفارش آنجا ثبت کنید. وقتی بقیه‌اش رسید، پرداخت کامل را اینجا ثبت کنید و بعد در تعیین تکلیف آن پول، «برای سفارش بود» را انتخاب کنید."
+msgstr "If more than the order's total arrived, record the extra under unmatched money. If less arrived, record that amount there with this order's number. When the rest arrives, record the full payment here, then settle that money as “It was for an order”."
 
 msgid "تاریخ رسیدن پول (شمسی)"
 msgstr "Date the money arrived (Jalali)"
@@ -2024,7 +2036,7 @@ msgstr "If this is the extra from that same transfer, enter that order's number 
 msgid "این روز هنوز نرسیده است. روزی را بنویسید که پول به حساب رسیده است."
 msgstr "This day has not come yet. Enter the day the money reached the account."
 
-msgid "پول‌های تعیین تکلیف‌شده"
+msgid "پول‌های تعیین‌تکلیف‌شده"
 msgstr "Settled money"
 
 msgid "سفارش و یادداشت"
@@ -2069,8 +2081,8 @@ msgstr "This order's payment is recorded as %(amount)s with tracking number %(re
 msgid "این پول بعد از ثبت پرداخت این سفارش رسیده است، پس در آن پرداخت حساب نشده است."
 msgstr "This money arrived after this order's payment was recorded, so that payment does not include it."
 
-msgid "این پول از پرداخت سفارش بیشتر است (%(left)s). مدیر فروشگاه باید این ردیف را «ثبت اشتباه» کند و پول را در دو ردیف دوباره بنویسد."
-msgstr "This is more than the order's payment (%(left)s). The shop's owner has to close this entry as a mistake and enter the money again as two entries."
+msgid "این پول از پرداخت سفارش بیشتر است (%(left)s). مدیر فروشگاه باید این ردیف را «ثبت اشتباه» کند و پول را در دو ردیف، هر کدام با شماره‌ی سفارش خودش، دوباره بنویسد."
+msgstr "This is more than the order's payment (%(left)s). The shop's owner has to close this entry as a mistake and enter the money again as two entries, each with its own order number."
 
 msgid "اول پول را به فرستنده برگردانید. بعد این مشخصات را از روی رسید بانک بنویسید."
 msgstr "First send the money back. Then copy these details from the bank receipt."
@@ -2090,6 +2102,9 @@ msgstr "Say why this entry is a mistake."
 msgid "بعد از ثبت نمی‌توانید آن را عوض کنید و این پول دیگر بدهی فروشگاه حساب نمی‌شود."
 msgstr "Once recorded this can't be changed, and the money no longer counts as owed by the shop."
 
+msgid "این شماره‌ی پیگیری پولی است که به حساب فروشگاه رسیده، نه پولی که شما واریز کرده‌اید."
+msgstr "This tracking number belongs to money that reached the shop's account, not to money you sent."
+
 msgid "تکلیف این پول مشخص شد."
 msgstr "This money is settled."
 
@@ -2104,6 +2119,9 @@ msgstr "This tracking number is also open under unmatched money. If it is the sa
 
 msgid "پول جدا از پرداخت"
 msgstr "Money outside the payment"
+
+msgid "حساب‌شده در همین پرداخت"
+msgstr "Counted in this payment"
 
 msgid "پول‌های بلاتکلیف رسیده"
 msgstr "Unmatched money that arrived"
@@ -6332,8 +6350,14 @@ msgstr "Paused until the holiday ends"
 msgid "این سفارش تحویل داده شده است"
 msgstr "This order has been delivered"
 
-msgid "کاری نمانده است. اگر مشتری مشکلی گزارش کرد، برای همان محصول درخواست تعویض ثبت کنید."
-msgstr "Nothing is left to do. If the customer reports a problem, open a replacement request for that product."
+msgid "اگر مشتری مشکلی گزارش کرد، برای همان محصول درخواست تعویض ثبت کنید."
+msgstr "If the customer reports a problem, open a replacement request for that product."
+
+msgid "%(total)s برای این سفارش به حساب رسیده که هنوز بلاتکلیف است و بدهی فروشگاه حساب می‌شود."
+msgstr "%(total)s that arrived for this order is still unmatched and counts as money the shop owes."
+
+msgid "برای این سفارش پولی به حساب رسیده که باید تکلیفش مشخص شود."
+msgstr "Money arrived for this order and still has to be settled."
 
 msgid "مبلغ این سفارش برگشت داده شده است"
 msgstr "This order has been refunded"
