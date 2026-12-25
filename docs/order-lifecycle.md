@@ -2,18 +2,6 @@
 
 How each `OrderItem` moves from placement to delivery, claim resolution or refund, and how concurrent requests stay consistent. Status lives on `OrderItem`, never on `Order`; an order's headline state is derived from its items via `apps/orders/status.py` ([ADR-0003](decisions/0003-order-status-on-item-seven-states.md)).
 
-- [Rules and concurrency](#rules-and-concurrency)
-- [Statuses](#statuses)
-- [Transitions](#transitions) and [every ordered pair](#every-ordered-pair)
-- [Placement, unpaid cancellation and expiry](#placement-unpaid-cancellation-and-expiry)
-- [Payment and delivery clocks](#payment-and-delivery-clocks)
-- [Input requests, timeout ladder and holiday](#input-requests-timeout-ladder-and-holiday)
-- [Operator queue](#operator-queue)
-- [Delivery, warranty claims and retention](#delivery-warranty-claims-and-retention)
-- [Paid cancellation, refunds and reconciliation](#paid-cancellation-refunds-and-reconciliation)
-- [Support ownership matching](#support-ownership-matching)
-- [History, notifications and customer delivery access](#history-notifications-and-customer-delivery-access)
-
 ## Rules and concurrency
 
 - **Services own every transition.** Only functions in `apps/orders/services.py` and `apps/payments/services.py` write `OrderItem.status`.
