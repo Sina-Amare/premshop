@@ -2105,6 +2105,9 @@ msgstr "This tracking number is also open under unmatched money. If it is the sa
 msgid "پول جدا از پرداخت"
 msgstr "Money outside the payment"
 
+msgid "حساب‌شده در همین پرداخت"
+msgstr "Counted in this payment"
+
 msgid "پول‌های بلاتکلیف رسیده"
 msgstr "Unmatched money that arrived"
 
@@ -6326,8 +6329,14 @@ msgstr "Paused until the holiday ends"
 msgid "این سفارش تحویل داده شده است"
 msgstr "This order has been delivered"
 
-msgid "کاری نمانده است. اگر مشتری مشکلی گزارش کرد، برای همان محصول درخواست تعویض ثبت کنید."
-msgstr "Nothing is left to do. If the customer reports a problem, open a replacement request for that product."
+msgid "اگر مشتری مشکلی گزارش کرد، برای همان محصول درخواست تعویض ثبت کنید."
+msgstr "If the customer reports a problem, open a replacement request for that product."
+
+msgid "%(total)s برای این سفارش به حساب رسیده که هنوز بلاتکلیف است و بدهی فروشگاه حساب می‌شود."
+msgstr "%(total)s that arrived for this order is still unmatched and counts as money the shop owes."
+
+msgid "برای این سفارش پولی به حساب رسیده که باید تکلیفش مشخص شود."
+msgstr "Money arrived for this order and still has to be settled."
 
 msgid "مبلغ این سفارش برگشت داده شده است"
 msgstr "This order has been refunded"

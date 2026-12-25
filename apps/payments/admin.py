@@ -711,7 +711,7 @@ class PaymentOrderAdmin(OrderAdmin):
                 context["unmatched_money"] = (
                     UnmatchedMoney.objects.exclude(status=UnmatchedMoney.Status.MISTAKE)
                     .filter(Q(order=obj) | Q(payment__order=obj))
-                    .select_related("created_by")
+                    .select_related("created_by", "payment")
                 )
                 context["closes_money"] = self.can_record_payment(request)
             verified = obj.payments.filter(

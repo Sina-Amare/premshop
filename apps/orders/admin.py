@@ -112,7 +112,7 @@ from apps.orders.services import (
     unpaid_cancellation_refusal,
 )
 from apps.orders.work import expiry_check, order_jobs, stopped_jobs, unmatched_job
-from apps.payments.models import Payment, Refund
+from apps.payments.models import Payment, Refund, UnmatchedMoney
 from apps.payments.selectors import reference_search
 
 admin.site.register(Review, ReviewAdmin)
@@ -1660,6 +1660,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 holiday_open=holiday_open,
                 event_ids=event_ids,
                 telegram=(obj.user.telegram_username or "") if sees_account else "",
+                money=(
+                    list(obj.unmatched_money.filter(status=UnmatchedMoney.Status.OPEN))
+                    if view.step is None
+                    else []
+                ),
             ),
             "sections": sections,
             "moved": (
