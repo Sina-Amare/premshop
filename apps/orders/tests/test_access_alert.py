@@ -144,6 +144,24 @@ def test_each_account_is_told_of_at_most_once_an_hour(told, items, colleague, op
     assert len(told) == 3
 
 
+def test_the_same_openings_are_told_once_however_late_the_next_look(told, items, colleague):
+    """Ten openings within a minute are still in the last hour when the word's hour is over."""
+    opened(items, colleague, every=timedelta(seconds=1))
+    report(NOW + timedelta(seconds=1))
+    assert len(told) == 1
+    cache.delete(f"many-openings-said:{colleague.pk}")
+    report(NOW + timedelta(hours=1, seconds=2))
+    assert len(told) == 1
+    # One more order is not ten more.
+    opened(items[:1], colleague, last=NOW + timedelta(hours=1, seconds=3))
+    report(NOW + timedelta(hours=1, seconds=4))
+    assert len(told) == 1
+    again = NOW + timedelta(hours=1, seconds=30)
+    opened(items, colleague, every=timedelta(seconds=1), last=again)
+    report(again + timedelta(seconds=1))
+    assert len(told) == 2
+
+
 def test_ten_openings_over_the_whole_hour_are_seen_a_minute_later(told, items, colleague):
     """The background program looks once a minute, so ten openings that took the whole hour
     end up to a minute before it looks."""

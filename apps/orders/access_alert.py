@@ -23,25 +23,27 @@ ADDRESSES_NAMED = 5
 def tell_of_many_openings() -> None:
     """One message for each account that opened the details of ten orders within an hour, and
     no second one about the same account for an hour."""
+    now = timezone.now()
     # It runs once a minute: ten openings that took the whole hour are a little older by then.
-    since = timezone.now() - WITHIN - timedelta(minutes=1)
+    since = now - WITHIN - timedelta(minutes=1)
     recent = CredentialAccessLog.objects.filter(
         source=CredentialAccessLog.Source.PANEL, created_at__gte=since
     ).order_by()
-    busy = (
-        recent.values("user_id")
-        .annotate(orders=Count("order_item__order_id", distinct=True), first=Min("created_at"))
-        .filter(orders__gte=MANY_ORDERS)
-    )
-    for row in busy:
-        said = f"many-openings-said:{row['user_id']}"
-        if not cache.add(said, True, timeout=int(WITHIN.total_seconds())):
+    orders_opened = Count("order_item__order_id", distinct=True)
+    busy = recent.values("user_id").annotate(orders=orders_opened).filter(orders__gte=MANY_ORDERS)
+    for user_id in busy.values_list("user_id", flat=True):
+        said, told = (f"many-openings-{word}:{user_id}" for word in ("said", "told"))
+        # What an earlier message counted is not counted into the next one.
+        opened = recent.filter(user_id=user_id, created_at__gt=cache.get(told, since))
+        row = opened.aggregate(orders=orders_opened, first=Min("created_at"))
+        hour = int(WITHIN.total_seconds())
+        if row["orders"] < MANY_ORDERS or not cache.add(said, True, timeout=hour):
             continue
-        account = User.objects.get(pk=row["user_id"]).get_username()
+        account = User.objects.get(pk=user_id).get_username()
         # A taken session is often on another address than its owner's, so each one is named.
         addresses = [
             address
-            for address, _ in recent.filter(user_id=row["user_id"], ip__isnull=False)
+            for address, _ in opened.filter(ip__isnull=False)
             .values_list("ip")
             .annotate(last=Max("created_at"))
             .order_by("-last")[:ADDRESSES_NAMED]
@@ -61,7 +63,7 @@ def tell_of_many_openings() -> None:
             "سفارش‌ها را در پنل، در «تاریخچه‌ی دیدن اطلاعات محرمانه» ببینید."
         )
         said_it = tell_operator(
-            f"many openings alert (user={row['user_id']}, orders={row['orders']})",
+            f"many openings alert (user={user_id}, orders={row['orders']})",
             message,
             "many_openings",
             {
@@ -71,5 +73,7 @@ def tell_of_many_openings() -> None:
                 "addresses": addresses,
             },
         )
-        if not said_it:
+        if said_it:
+            cache.set(told, now, timeout=2 * hour)
+        else:
             cache.delete(said)

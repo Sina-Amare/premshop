@@ -103,6 +103,16 @@ def _check_stock(plan: Plan, quantity: int, *, renewing: bool = False) -> None:
         raise ValidationError(f"از این محصول فقط {to_persian_digits(available)} عدد موجود است.")
 
 
+def _line(cart: Cart, plan_id: int) -> CartItem | None:
+    """The plan's line with the order it renews, whose confidential details stay unread."""
+    return (
+        cart.items.select_related("renews__plan__product")
+        .defer("renews__customer_input")
+        .filter(plan_id=plan_id)
+        .first()
+    )
+
+
 def _closed_renewal(item: CartItem) -> bool:
     """A renewal that can no longer be bought: its line gives its place to a new purchase."""
     return item.renews is not None and bool(renewal_refusal(item.renews))
@@ -124,12 +134,7 @@ def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> Car
     cart = cast(Cart, _locked_cart(request, create=True))
     Plan.objects.select_for_update().filter(pk=plan_id).first()
     plan = _available_plan(plan_id)
-    item = (
-        cart.items.select_related("renews__plan__product")
-        .defer("renews__customer_input")
-        .filter(plan_id=plan_id)
-        .first()
-    )
+    item = _line(cart, plan_id)
     if item and _closed_renewal(item):
         item.renews, item.quantity = None, 0
     new_quantity = quantity + (item.quantity if item else 0)
@@ -236,7 +241,7 @@ def merge_carts(*, user: User, guest_cart_id: int) -> bool:
     reduced = False
     for item in guest_items:
         plan = plans[item.plan_id]
-        existing = account.items.filter(plan_id=item.plan_id).first() if account else None
+        existing = _line(account, item.plan_id) if account else None
         if existing and _closed_renewal(existing):
             existing.renews, existing.quantity = item.renews, 0
         quantity = item.quantity + (existing.quantity if existing else 0)

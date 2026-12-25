@@ -231,6 +231,8 @@ def test_a_refund_with_the_number_of_a_payment_is_asked_about_once(
         body = answer.content.decode()
         assert answer.status_code == 400 and not answer.context["form"].errors
         assert "این شماره‌ی پیگیری پولی است که به حساب فروشگاه رسیده" in body
+        # Another order's money is named by its order; this order's own needs no name.
+        assert (f"سفارش {to_panel_digits(other.order_number)} هم" in body) is (typed == "IN-2")
         # Money that came in pays for no refund, so its size is not the question.
         assert len(told(answer)) == 1 and "به اندازه‌ی همه‌ی این سفارش‌ها" not in body
         assert client.post(url(order), {**data, "told": told(answer)}).status_code == 302

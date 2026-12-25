@@ -387,12 +387,15 @@ class PaymentOrderAdmin(OrderAdmin):
         cautions: dict[str, Any] = {}
         early = None
         if form.is_bound and form.is_valid():
-            cautions = _number_of_money_in(form.cleaned_data["bank_ref"]) or self.reference_caution(
-                request, form.cleaned_data["bank_ref"], order.pk
-            )
+            typed = form.cleaned_data["bank_ref"]
+            cautions = self.reference_caution(request, typed, order.pk)
+            if came_in := _number_of_money_in(typed):
+                # One question, that also names the order whose money it is.
+                elsewhere = self.reference_elsewhere(request, typed, order.pk)
+                cautions = {key: f"{said} {elsewhere}".strip() for key, said in came_in.items()}
             sent = form.cleaned_data["executed_at"]
             chosen = [row for row in refunds if row.pk in form.cleaned_data["refund_ids"]]
-            typed = reference_key(form.cleaned_data["bank_ref"])
+            typed = reference_key(typed)
             if any(reference_key(row.bank_ref) == typed for row in _returned(order)):
                 cautions[f"returned {typed}"] = _(
                     "بانک واریزی را که همین شماره‌ی پیگیری را داشت به حساب فروشگاه برگردانده است."
@@ -629,7 +632,7 @@ class PaymentOrderAdmin(OrderAdmin):
             facts = form.cleaned_data
             record: Callable[[], Any]
             if way == "used":
-                cautions = _not_the_same_payment(money, facts["order"])
+                cautions = _not_the_same_payment(request, money, facts["order"])
                 record = partial(
                     use_unmatched_money,
                     money_id=money.pk,
@@ -776,7 +779,9 @@ def _box_of(error: ValidationError) -> str | None:
     }.get(code)
 
 
-def _not_the_same_payment(money: UnmatchedMoney, order: Order) -> dict[str, Any]:
+def _not_the_same_payment(
+    request: HttpRequest, money: UnmatchedMoney, order: Order
+) -> dict[str, Any]:
     """The payment this money is said to be, when it does not look like it: money that came beyond
     the total, or a second time, is owed back and is no part of that payment."""
     paid = order.payments.filter(status=Payment.Status.VERIFIED).first()
@@ -785,6 +790,12 @@ def _not_the_same_payment(money: UnmatchedMoney, order: Order) -> dict[str, Any]
         and reference_key(paid.bank_ref) == reference_key(money.bank_ref)
     ):
         return {}
+    if not request.user.has_perm("payments.view_payment"):
+        hidden = _(
+            "پرداخت این سفارش با مبلغ یا شماره‌ی پیگیری دیگری ثبت شده است. اگر مشتری این پول را"
+            " اضافه یا دوباره فرستاده است، باید آن را برگردانید."
+        )
+        return {f"payment {paid.pk}": hidden}
     facts = {"amount": panel_toman(paid.amount), "reference": f"\u2066{paid.bank_ref}\u2069"}
     said = _(
         "پرداخت این سفارش %(amount)s با شماره‌ی پیگیری %(reference)s ثبت شده است. اگر مشتری این پول"

@@ -6,6 +6,7 @@ from __future__ import annotations
 import html
 import re
 from collections import Counter
+from decimal import Decimal
 from urllib.parse import urljoin, urlsplit
 
 import pytest
@@ -27,7 +28,14 @@ from apps.orders.models import CredentialAccessLog, Order, OrderItem
 from apps.orders.tests.conftest import encryption_keys as encryption_keys
 from apps.orders.tests.conftest import many_orders as many_orders
 from apps.payments.models import Refund
-from apps.payments.services import execute_refunds
+from apps.payments.services import (
+    drop_unmatched_money,
+    execute_refunds,
+    list_unmatched_money,
+    record_manual_payment,
+    return_transfer,
+    undo_payment,
+)
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("many_orders")]
 
@@ -66,16 +74,41 @@ def shop() -> Shop:
         user.save()
     refund = Refund.objects.first()
     assert refund is not None
-    execute_refunds(
-        order_id=refund.order_item.order_id,
-        refund_ids=[refund.pk],
-        actor=shop.operator,
-        amount=refund.amount,
-        destination_kind="card",
-        destination_last4="6037",
-        bank_ref="transfer-98173",
-        executed_at=timezone.now(),
+    # Sent, returned by the bank, and sent again.
+    for reference in ("transfer-98172", "transfer-98173"):
+        execute_refunds(
+            order_id=refund.order_item.order_id,
+            refund_ids=[refund.pk],
+            actor=shop.operator,
+            amount=refund.amount,
+            destination_kind="card",
+            destination_last4="6037",
+            bank_ref=reference,
+            executed_at=timezone.now(),
+        )
+        if reference == "transfer-98172":
+            last = refund.order_item.events.latest("pk")
+            return_transfer(
+                refund_id=refund.pk,
+                actor=shop.operator,
+                returned_on=timezone.localdate(),
+                expected_event_id=last.pk,
+            )
+    # A payment recorded by mistake, and money that is no order's: open, and closed.
+    mistaken = shop.unpaid
+    payment = record_manual_payment(
+        order_id=mistaken.pk, actor=shop.operator, amount=mistaken.total_amount, bank_ref="IN-1"
     )
+    undo_payment(payment_id=payment.pk, actor=shop.operator, reason="سفارش دیگری بود.")
+    for order_id in (mistaken.pk, None):
+        row = list_unmatched_money(
+            actor=shop.operator,
+            amount=Decimal(10_000),
+            bank_ref=f"IN-2-{order_id}",
+            arrived_on=timezone.localdate(),
+            order_id=order_id,
+        )
+    drop_unmatched_money(money_id=row.pk, actor=shop.operator, reason="این پول نرسیده بود.")
     opened = holiday.start(actor=shop.operator, expected_latest=None)
     holiday.end(actor=shop.operator, expected_open=opened.pk)
     for name, (phone, codenames) in COLLEAGUES.items():

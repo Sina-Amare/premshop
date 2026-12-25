@@ -159,7 +159,7 @@ def test_the_same_line_of_the_bank_is_listed_once(operator):
         ({"amount": "0.5"}, "amount"),
         ({"bank_ref": " "}, None),
         ({"arrived_on": date(2090, 1, 1)}, "arrived_on"),
-        ({"note": "کارت ۶۰۳۷-۹۹۷۵ ۱۲۳۴ ۵۶۷۸"}, "note"),
+        ({"note": "کارت ۶۰۳۷-۹۹۷۵ ۱۲۳۴ ۵۶۷۰"}, "note"),
         ({"note": "a" * 2001}, "note"),
     ],
 )
@@ -369,3 +369,45 @@ def test_the_database_closes_a_row_once_and_whole(buyer, plan, operator):
     again = {"status": "open", "payment": None, "closed_by": None, "closed_at": None}
     refused(lambda: rows.update(**again))
     refused(lambda: rows.update(status="mistake", payment=None, reason="x"))
+
+
+CARD = "6037997512345670"
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        CARD,
+        "6037 9975 1234 5670",
+        "6037.9975.1234.5670",
+        "6037–9975–1234–5670",
+        "6037_9975_1234_5670",
+        "6037\u200c9975\u200c1234\u200c5670",
+        "\u20666037\u2069 9975 1234 5670",
+        "۶۰۳۷ - ۹۹۷۵ - ۱۲۳۴ - ۵۶۷۰",
+        "IR06 2960 0000 0010 0324 2000 01",
+        "062960000000100324200001",
+    ],
+)
+def test_a_whole_card_or_sheba_number_stays_out_of_every_note(buyer, plan, operator, written):
+    note = f"کارت {written} علی"
+    with pytest.raises(ValidationError, match="چهار رقم آخر کافی است"):
+        listed(operator, note=note)
+    payment = paid(place(buyer, plan), operator)
+    with pytest.raises(ValidationError, match="چهار رقم آخر کافی است"):
+        undo_payment(payment_id=payment.pk, actor=operator, reason=note)
+    payment.refresh_from_db()
+    assert payment.status == "verified"
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "پیگیری ۱۲۳۴۵۶۷۸۹۰۱۲ ۱۴۰۵",
+        "سفارش‌های 1045 1046 1047 1048",
+        "09121234567 09127654321",
+        "کارت 5670",
+    ],
+)
+def test_other_numbers_in_a_note_are_taken(operator, note):
+    assert listed(operator, note=note).note == note

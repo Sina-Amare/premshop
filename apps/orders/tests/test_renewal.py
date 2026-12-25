@@ -7,6 +7,7 @@ from threading import Event
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.urls import reverse
 from django.utils import timezone
 
@@ -205,6 +206,20 @@ def test_a_new_purchase_merged_at_sign_in_replaces_a_renewal_that_closed(deliver
     merge_carts(user=delivered.order.user, guest_cart_id=guest.pk)
     line = CartItem.objects.get()
     assert (line.quantity, line.renews_id) == (1, None)
+
+
+def test_signing_in_reads_nothing_confidential_of_a_renewed_order(delivered):
+    """A key that is missing or changed must not keep the customer from signing in."""
+    renewal_line(delivered)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE orders_orderitem SET customer_input = 'unreadable' WHERE id = %s",
+            [delivered.pk],
+        )
+    guest = Cart.objects.create(session_key="guest")
+    CartItem.objects.create(cart=guest, plan=delivered.plan, quantity=1)
+    merge_carts(user=delivered.order.user, guest_cart_id=guest.pk)
+    assert CartItem.objects.get().renews_id == delivered.pk
 
 
 # The operator's side

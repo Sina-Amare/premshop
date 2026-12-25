@@ -171,11 +171,9 @@ PAYMENT_UNDONE = _("ثبت این پرداخت قبلاً لغو شده است."
 def undo_payment(*, payment_id: int, actor: User, reason: str) -> Payment:
     """A manual payment recorded on the wrong order."""
     account = _owner(actor)
-    reason = reason.strip()
+    reason = _short_note(reason)
     if not reason:
         raise ValidationError(_("بنویسید چرا ثبت این پرداخت را لغو می‌کنید."))
-    if len(reason) > 2000:
-        raise ValidationError(_("متن یادداشت را کوتاه‌تر کنید."))
     order = _payment_order(Payment.objects.values_list("order_id", flat=True).get(pk=payment_id))
     payment = Payment.objects.select_for_update().get(
         pk=payment_id,
@@ -425,11 +423,21 @@ def list_unmatched_money(
         raise ValidationError(MONEY_LISTED) from error
 
 
+_CARD = re.compile(r"(?<!\d)\d{4}(?:[\W_]{0,3}\d{4}){3}(?!\d)")
+_SHEBA = re.compile(r"(?<!\d)\d{2}(?:[\W_]{0,3}\d{4}){5}[\W_]{0,3}\d{2}(?!\d)")
+
+
+def _is_card(written: str) -> bool:
+    """The check digit every bank card has, which four order numbers in a row seldom do."""
+    digits = [int(one) for one in written if one.isdigit()][::-1]
+    return sum(digits[::2] + [sum(divmod(2 * one, 10)) for one in digits[1::2]]) % 10 == 0
+
+
 def _short_note(note: str) -> str:
     note = note.strip()
     if len(note) > 2000:
         raise ValidationError(_("متن یادداشت را کوتاه‌تر کنید."), code="note")
-    if re.search(r"\d{16}", re.sub(r"[\s-]", "", note)):
+    if _SHEBA.search(note) or any(_is_card(found) for found in _CARD.findall(note)):
         raise ValidationError(
             _("شماره‌ی کامل کارت یا شبا را اینجا ننویسید. چهار رقم آخر کافی است."), code="note"
         )

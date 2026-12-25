@@ -115,7 +115,7 @@ def test_only_whoever_records_payments_may_open_it(buyer, clerk, operator, clien
         ("order", "999999"),
         ("order", "99999999999999999999999"),
         ("order", "abc"),
-        ("note", "6037997512345678"),
+        ("note", "6037997512345670"),
     ],
 )
 def test_a_wrong_fact_is_said_in_its_box_and_nothing_typed_is_lost(clerk, box, typed):
@@ -343,3 +343,19 @@ def test_a_payment_with_money_that_was_sent_back_is_asked_about_before_it_is_rec
     record = reverse("admin:orders_order_record_manual_payment", args=[other.pk])
     data = {"amount": str(other.total_amount), "bank_ref": "TR-2"}
     assert client.post(record, data).status_code == 302
+
+
+def test_a_colleague_who_may_not_see_payments_is_asked_without_their_facts(
+    buyer, plan, clerk, operator
+):
+    order = place(buyer, plan)
+    paid(order, operator, "SECRET-7")
+    row = listed(operator, 990, "OTHER-1")
+    clerk.user_permissions.add(Permission.objects.get(codename="view_orderitem"))
+    asked = facts(order=to_panel_digits(order.order_number))
+    seen = words(signed_in(clerk).post(closing(row, "used"), asked))
+    assert "پرداخت این سفارش با مبلغ یا شماره‌ی پیگیری دیگری ثبت شده است" in seen
+    assert "SECRET-7" not in seen
+    assert "SECRET-7" in words(signed_in(operator).post(closing(row, "used"), asked))
+    row.refresh_from_db()
+    assert row.status == "open"

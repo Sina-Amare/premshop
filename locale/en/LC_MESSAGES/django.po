@@ -2078,6 +2078,9 @@ msgstr "This order's payment is not recorded yet. Record it on the order's page 
 msgid "پرداخت این سفارش %(amount)s با شماره‌ی پیگیری %(reference)s ثبت شده است. اگر مشتری این پول را اضافه یا دوباره فرستاده است، باید آن را برگردانید."
 msgstr "This order's payment is recorded as %(amount)s with tracking number %(reference)s. If the customer sent this money on top of it or a second time, you need to return it."
 
+msgid "پرداخت این سفارش با مبلغ یا شماره‌ی پیگیری دیگری ثبت شده است. اگر مشتری این پول را اضافه یا دوباره فرستاده است، باید آن را برگردانید."
+msgstr "This order's payment is recorded with another amount or tracking number. If the customer sent this money on top of it or a second time, you need to return it."
+
 msgid "این پول بعد از ثبت پرداخت این سفارش رسیده است، پس در آن پرداخت حساب نشده است."
 msgstr "This money arrived after this order's payment was recorded, so that payment does not include it."
 
