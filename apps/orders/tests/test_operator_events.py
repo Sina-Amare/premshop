@@ -1,7 +1,8 @@
-"""Tests for the operator Telegram events feed and end-of-night daily report."""
+"""Tests for the durable OperatorEvent outbox, cards, nightly report, bidi, and security alerts."""
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -13,18 +14,29 @@ from huey.contrib.djhuey import HUEY
 
 from apps.accounts.models import PanelSignInEvent
 from apps.accounts.services import deliver_panel_sign_in_alert
-from apps.catalog.models import SupplierAlert, SupplierSnapshot
+from apps.catalog import supplier_watch
+from apps.catalog.models import (
+    PlanSupplierLink,
+    SupplierAlert,
+    SupplierItem,
+    SupplierSettings,
+    SupplierSnapshot,
+)
 from apps.core import telegram
 from apps.core.models import MailCycleReading, SmsCreditReading
-from apps.core.operator_alert import LRI, PDI
-from apps.orders import operator_events, services
-from apps.orders.models import OrderItem, OrderItemEvent
-from apps.orders.tasks import send_daily_events_report
+from apps.core.operator_alert import FSI, LRI, PDI, code_html, isolate_ltr, isolate_name
+from apps.orders import holiday, operator_events, services
+from apps.orders import work as order_work
+from apps.orders.access_alert import tell_of_many_openings
+from apps.orders.admin import queue_overview
+from apps.orders.models import CredentialAccessLog, OperatorEvent, OrderItem, OrderItemEvent
+from apps.orders.tasks import deliver_operator_events, send_daily_events_report
 from apps.orders.tests.test_customer_input import waiting
-from apps.orders.tests.test_delivery import NOTE, VALUE, deliver, queued
+from apps.orders.tests.test_delivery import NOTE, deliver, queued
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.payments import services as payment_services
-from apps.payments.models import Refund
+from apps.payments.models import Payment, Refund
+from apps.payments.selectors import reconciliation
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("many_orders")]
 
@@ -66,191 +78,491 @@ def _drain_huey() -> None:
         HUEY.execute(task)
 
 
-def test_order_lifecycle_events_reach_operator_channel_without_leaking_secrets(
-    tg_calls: list[dict[str, Any]], buyer: Any, plan: Any, operator: Any
+def make_order(buyer: Any, plan: Any, *, quantity: int = 1) -> Any:
+    return services.place_order(
+        user=buyer,
+        lines=[services.OrderLine(plan=plan, quantity=quantity)],
+    )
+
+
+def test_outbox_survives_single_failure_hour_outage_429_and_worker_crash(
+    tg_calls: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    buyer: Any,
+    plan: Any,
+    operator: Any,
 ) -> None:
-    # 1. Payment confirmed -> loud card with order ref, paid amount, isolated Latin name, button.
-    order, item = queued(buyer, plan, operator)
-    _drain_huey()
-    assert len(tg_calls) == 1
-    paid = tg_calls[0]
-    assert paid["chat_id"] == -100555444
-    assert paid["silent"] is False
-    assert "سفارش جدید پرداخت شد" in paid["text"]
-    assert f"{LRI}{plan.product.name}{PDI}" in paid["text"]
-    assert "<blockquote>" in paid["text"]
-    assert paid["buttons"] and paid["buttons"][0][0]["url"].startswith("https://panel.example.test")
+    t0 = datetime(2026, 12, 26, 8, 0, tzinfo=UTC)
+    with time_machine.travel(t0, tick=False):
+        order1 = make_order(buyer, plan, quantity=1)
+    # Two pending events in the outbox.
+    row1 = OperatorEvent.objects.get(kind=OperatorEvent.Kind.ORDER_PLACED, order=order1)
+    # Create a second independent event for a second buyer so both are pending together.
+    from apps.accounts.models import User
 
-    # 2. Delivery recorded -> silent audit card with cost & profit, zero credential leakage.
-    tg_calls.clear()
-    deliver(item, operator, note=NOTE, actual_cost=Decimal("100000"))
-    _drain_huey()
-    assert len(tg_calls) == 1
-    delivered = tg_calls[0]
-    assert delivered["silent"] is True
-    assert "تحویل ثبت شد" in delivered["text"]
-    assert "سود این مورد" in delivered["text"]
-    assert VALUE not in delivered["text"] and NOTE not in delivered["text"]
+    buyer2 = User.objects.create_user("b2@example.test", phone="09120009992")
+    with time_machine.travel(t0 + timedelta(seconds=5), tick=False):
+        order2 = make_order(buyer2, plan, quantity=1)
+    row2 = OperatorEvent.objects.get(kind=OperatorEvent.Kind.ORDER_PLACED, order=order2)
+    HUEY.storage.flush_all()
 
-    # 3. Customer opens a warranty claim -> loud card with reason, zero ClaimDetail text.
-    tg_calls.clear()
-    private_detail = "account-note-99421"
-    private_handle = "privatebuyerhandle"
-    services.open_customer_claim(
-        order_id=order.pk,
-        item_id=item.pk,
-        actor=buyer,
-        expected_event_id=item.events.latest("pk").pk,
-        reason=OrderItemEvent.ClaimReason.DETAILS,
-        detail=private_detail,
-        telegram=private_handle,
+    # 1) Single transient failure stops the run on the first card (row2 is not attempted).
+    attempts_seen: list[int] = []
+
+    def fail_network(*args: Any, **kwargs: Any) -> Any:
+        attempts_seen.append(1)
+        raise telegram.TelegramError(None, uncertain=False)
+
+    monkeypatch.setattr(telegram, "send_message", fail_network)
+    with time_machine.travel(t0 + timedelta(seconds=10), tick=False):
+        assert operator_events.deliver_pending_events() == 0
+    assert len(attempts_seen) == 1
+    row1.refresh_from_db()
+    row2.refresh_from_db()
+    assert row1.status == OperatorEvent.Status.PENDING and row1.attempts == 1
+    assert row1.next_attempt_at == t0 + timedelta(seconds=70)
+    assert row2.attempts == 0
+
+    # 2) Hourly outage: repeated failures over an hour keep the row alive until Telegram recovers.
+    cur = t0 + timedelta(minutes=2)
+    for step_minutes in (2, 10, 30, 65):
+        cur = t0 + timedelta(minutes=step_minutes)
+        with time_machine.travel(cur, tick=False):
+            operator_events.deliver_pending_events()
+    row1.refresh_from_db()
+    assert row1.status == OperatorEvent.Status.PENDING
+    assert row1.next_attempt_at is not None
+
+    # 3) 429 with retry_after=900 honors retry_after and stops the run.
+    def rate_limited(*args: Any, **kwargs: Any) -> Any:
+        raise telegram.TelegramError(429, retry_after=900, uncertain=False)
+
+    monkeypatch.setattr(telegram, "send_message", rate_limited)
+    rate_at = row1.next_attempt_at + timedelta(seconds=1)
+    with time_machine.travel(rate_at, tick=False):
+        assert operator_events.deliver_pending_events() == 0
+    row1.refresh_from_db()
+    assert row1.status == OperatorEvent.Status.PENDING
+    assert row1.next_attempt_at is not None
+    assert row1.next_attempt_at >= rate_at + timedelta(seconds=900)
+
+    # 4) Worker dies after claiming lease (before sending): expired lease is reclaimed & sent.
+    dead_at = row1.next_attempt_at + timedelta(seconds=5)
+    OperatorEvent.objects.filter(pk=row1.pk).update(
+        status=OperatorEvent.Status.SENDING,
+        attempt_token="deadworker",  # noqa: S106
+        lease_until=dead_at - timedelta(seconds=1),
     )
-    _drain_huey()
-    assert len(tg_calls) == 1
-    claim = tg_calls[0]
-    assert claim["silent"] is False
-    assert "درخواست تعویض جدید" in claim["text"]
-    assert private_detail not in claim["text"] and private_handle not in claim["text"]
-    assert claim["buttons"][0][0]["style"] == "danger"
 
-    # 4. Replacement recorded -> silent card clearly marked as replacement.
-    tg_calls.clear()
-    services.replace_delivery(
-        order_id=order.pk,
-        item_id=item.pk,
-        actor=operator,
-        expected_event_id=item.events.latest("pk").pk,
-        lines=(services.DeliveryLine("ایمیل", "new@example.test"),),
-        note="جایگزین",
-        expires_at=timezone.localdate() + timedelta(days=30),
-        extra_cost=Decimal("50000"),
-    )
-    _drain_huey()
-    assert len(tg_calls) == 1
-    assert tg_calls[0]["silent"] is True
-    assert "تعویض ثبت شد" in tg_calls[0]["text"]
-    assert "new@example.test" not in tg_calls[0]["text"]
+    def succeed(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        tg_calls.append({"text": args[1], "silent": kwargs.get("disable_notification")})
+        return {"message_id": len(tg_calls)}
+
+    monkeypatch.setattr(telegram, "send_message", succeed)
+    with time_machine.travel(dead_at, tick=False):
+        sent = operator_events.deliver_pending_events()
+    assert sent == 2
+    row1.refresh_from_db()
+    row2.refresh_from_db()
+    assert row1.status == OperatorEvent.Status.SENT
+    assert row2.status == OperatorEvent.Status.SENT
 
 
-def test_customer_input_submitted_alerts_operator_loudly_without_exposing_input(
-    tg_calls: list[dict[str, Any]], buyer: Any, plan: Any, operator: Any
+def test_redis_enqueue_failure_does_not_block_or_lose_customer_input_card(
+    tg_calls: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    buyer: Any,
+    plan: Any,
+    operator: Any,
 ) -> None:
     order, item = waiting(buyer, plan, operator)
     _drain_huey()
     tg_calls.clear()
 
-    buyer_email = "buyer.inbox@gmail.com"
+    def broken_redis() -> None:
+        raise RuntimeError("redis down")
+
+    monkeypatch.setattr("apps.orders.tasks.deliver_operator_events_now", broken_redis)
     services.submit_customer_input(
         order_id=order.pk,
         item_id=item.pk,
         actor=buyer,
         expected_event_id=item.events.latest("pk").pk,
-        customer_input=buyer_email,
+        customer_input="buyer.inbox@gmail.com",
     )
-    _drain_huey()
+    # Row committed atomically despite broken Redis; minute run delivers it cleanly.
+    row = OperatorEvent.objects.get(kind=OperatorEvent.Kind.INPUT_RECEIVED, order_item=item)
+    assert row.status == OperatorEvent.Status.PENDING
+    assert operator_events.deliver_pending_events() == 1
     assert len(tg_calls) == 1
-    assert tg_calls[0]["silent"] is False
     assert "اطلاعات مشتری ثبت شد" in tg_calls[0]["text"]
-    assert buyer_email not in tg_calls[0]["text"]
+    assert "buyer.inbox@gmail.com" not in tg_calls[0]["text"]
 
 
-def test_cancel_and_refund_events_and_non_https_panel_omits_button(
-    tg_calls: list[dict[str, Any]], settings: Any, buyer: Any, plan: Any, operator: Any
+def test_order_placed_and_unpaid_cancelled_and_expired_cards(
+    tg_calls: list[dict[str, Any]], buyer: Any, plan: Any, operator: Any
 ) -> None:
-    settings.PANEL_URL = "http://127.0.0.1:8000"
-    order, item = queued(buyer, plan, operator)
-    _drain_huey()
-    assert tg_calls[0]["buttons"] is None
+    # 1. Placed order card (silent, with 5 grouped units -> once with count).
+    plan.max_quantity = 10
+    plan.save(update_fields=["max_quantity"])
+    t0 = datetime(2026, 12, 26, 9, 0, tzinfo=UTC)
+    with time_machine.travel(t0, tick=False):
+        order = make_order(buyer, plan, quantity=5)
+        _drain_huey()
+    assert len(tg_calls) == 1
+    placed = tg_calls[0]
+    assert placed["silent"] is True
+    assert "سفارش جدید ثبت شد" in placed["text"]
+    assert "مهلت پرداخت" in placed["text"]
+    assert "زمان ثبت" in placed["text"]
+    assert f"{FSI}{plan.product.name}{PDI} · {plan.title} (۵ عدد)" in placed["text"]
+    assert "مورد دیگر" not in placed["text"]
 
+    # 2. Unpaid order cancelled by operator (silent, names operator).
     tg_calls.clear()
-    services.cancel_paid_item(
-        order_id=order.pk,
-        item_id=item.pk,
-        actor=operator,
-        expected_event_id=item.events.latest("pk").pk,
-        reason=OrderItem.CancelReason.SUPPLY_FAILURE,
-        note="ناموجود",
-    )
-    _drain_huey()
+    with time_machine.travel(t0 + timedelta(minutes=10), tick=False):
+        services.cancel_unpaid_order(order_id=order.pk, actor=operator, note="تست")
+        _drain_huey()
     assert len(tg_calls) == 1
     assert tg_calls[0]["silent"] is True
-    assert "محصول لغو شد" in tg_calls[0]["text"]
+    assert "سفارش پرداخت‌نشده لغو شد" in tg_calls[0]["text"]
+    assert "پشتیبانی پیش از پرداخت لغو کرد" in tg_calls[0]["text"]
 
+    # 3. Unpaid order expired by system (silent, says deadline ended).
     tg_calls.clear()
-    refund = Refund.objects.get(order_item=item)
+    with time_machine.travel(t0 + timedelta(hours=1), tick=False):
+        make_order(buyer, plan, quantity=1)
+        _drain_huey()
+    tg_calls.clear()
+    with time_machine.travel(t0 + timedelta(hours=26), tick=False):
+        assert services.expire_unpaid_orders() == 1
+        _drain_huey()
+    assert len(tg_calls) == 1
+    assert tg_calls[0]["silent"] is True
+    assert "مهلت پرداخت سفارش تمام شد" in tg_calls[0]["text"]
+    assert "پایان مهلت پرداخت" in tg_calls[0]["text"]
+
+
+def test_refund_batch_sends_one_card_and_refund_returned_sends_one_loud_card(
+    tg_calls: list[dict[str, Any]], buyer: Any, plan: Any, operator: Any
+) -> None:
+    order = make_order(buyer, plan, quantity=3)
+    payment = payment_services.record_manual_payment(
+        order_id=order.pk, actor=operator, amount=order.total_amount, bank_ref="PAY-BATCH-1"
+    )
+    payment_services.confirm_payment(payment_id=payment.pk, actor=operator)
+    _drain_huey()
+
+    for it in order.items.order_by("pk"):
+        services.cancel_paid_item(
+            order_id=order.pk,
+            item_id=it.pk,
+            actor=operator,
+            expected_event_id=it.events.latest("pk").pk,
+            reason=OrderItem.CancelReason.SUPPLY_FAILURE,
+            note="ناموجود",
+        )
+    _drain_huey()
+    tg_calls.clear()
+
+    refunds = list(Refund.objects.filter(order_item__order=order).order_by("pk"))
+    assert len(refunds) == 3
+    total = sum(r.amount for r in refunds)
     payment_services.execute_refunds(
         order_id=order.pk,
-        refund_ids=[refund.pk],
+        refund_ids=[r.pk for r in refunds],
         actor=operator,
-        amount=refund.amount,
+        amount=total,
         destination_kind=Refund.Destination.CARD,
-        destination_last4="1234",
-        bank_ref="REF987654321",
+        destination_last4="4321",
+        bank_ref="REF-BATCH-3",
         executed_at=timezone.now(),
     )
     _drain_huey()
     assert len(tg_calls) == 1
     assert tg_calls[0]["silent"] is True
     assert "بازپرداخت واریز شد" in tg_calls[0]["text"]
+    assert "۳ مورد" in tg_calls[0]["text"]
+    assert "(۳ عدد)" in tg_calls[0]["text"]
 
-
-def test_no_huey_task_is_queued_when_operator_channel_is_blank(
-    settings: Any, buyer: Any, plan: Any, operator: Any
-) -> None:
-    settings.OPERATOR_TELEGRAM_CHAT_ID = None
-    settings.TELEGRAM_BOT_TOKEN = ""
-    HUEY.storage.flush_all()
-
-    queued(buyer, plan, operator)
-    queued_names = [t.name for t in HUEY.pending()]
-    assert "send_operator_order_event" not in queued_names
-
-
-def test_routine_panel_signin_is_silent_and_failed_signin_is_loud(
-    tg_calls: list[dict[str, Any]],
-) -> None:
-    now = datetime(2026, 12, 26, 10, 0, tzinfo=UTC)
-    deliver_panel_sign_in_alert(
-        event_id=1,
-        account_label="09120000001",
-        ip="127.0.0.1",
-        outcome=PanelSignInEvent.Outcome.SIGNED_IN,
-        used_backup_code=False,
-        happened_at=now,
+    # Bank returns the transfer -> ONE loud card with total and count.
+    tg_calls.clear()
+    first_refund = refunds[0]
+    payment_services.return_transfer(
+        refund_id=first_refund.pk,
+        actor=operator,
+        returned_on=timezone.localdate(),
+        expected_event_id=first_refund.order_item.events.latest("pk").pk,
     )
-    deliver_panel_sign_in_alert(
-        event_id=2,
-        account_label="09120000001",
-        ip="198.51.100.2",
-        outcome=PanelSignInEvent.Outcome.WRONG_CODE,
-        used_backup_code=False,
-        happened_at=now,
-    )
-    assert len(tg_calls) == 2
-    assert tg_calls[0]["silent"] is True
-    assert "<blockquote>" in tg_calls[0]["text"]
-    assert f"<code>{LRI}127.0.0.1{PDI}</code>" in tg_calls[0]["text"]
-    assert tg_calls[1]["silent"] is False
-    assert "هشدار ورود ناموفق به پنل" in tg_calls[1]["text"]
+    _drain_huey()
+    assert len(tg_calls) == 1
+    assert tg_calls[0]["silent"] is False
+    assert "واریز بازپرداخت برگشت خورد" in tg_calls[0]["text"]
+    assert "۳ مورد" in tg_calls[0]["text"]
+    assert tg_calls[0]["buttons"][0][0]["style"] == "danger"
 
 
-def test_daily_report_summarizes_day_queues_health_and_dedupes_per_tehran_day(
+def test_payment_undone_has_amount_without_free_text_and_stale_cards_respect_moved_on_state(
     tg_calls: list[dict[str, Any]], buyer: Any, plan: Any, operator: Any
 ) -> None:
-    # 23:30 Tehran on 2026-12-26 is 20:00 UTC.
-    report_moment = datetime(2026, 12, 26, 20, 0, tzinfo=UTC)
-    with time_machine.travel(datetime(2026, 12, 26, 10, 0, tzinfo=UTC), tick=False):
-        _order1, item1 = queued(buyer, plan, operator)
-        deliver(item1, operator, note=NOTE, actual_cost=Decimal("200000"))
-        _order2, item2 = queued(buyer, plan, operator)
-        item2.due_at = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
-        item2.save(update_fields=["due_at"])
+    t0 = datetime(2026, 12, 26, 9, 0, tzinfo=UTC)
+    with time_machine.travel(t0, tick=False):
+        order, item = queued(buyer, plan, operator)
+        # Hold delivery before draining: now undo the payment with a customer phone in undo_reason.
+        payment = Payment.objects.get(order=order, status=Payment.Status.VERIFIED)
+        private_note = "مشتری علی رضایی ۰۹۱۲۹۹۹۸۸۷۷ اشتباه واریز کرد"
+        payment_services.undo_payment(payment_id=payment.pk, actor=operator, reason=private_note)
+        HUEY.storage.flush_all()
+        operator_events.deliver_pending_events(now=t0 + timedelta(minutes=5))
+
+    # The undone payment_confirmed card is skipped (never rings "new order paid"); payment_undone sends with amount and NO free text.
+    texts = [c["text"] for c in tg_calls]
+    assert not any("سفارش جدید پرداخت شد" in text for text in texts)
+    undone_cards = [c for c in tg_calls if "ثبت پرداخت لغو شد" in c["text"]]
+    assert len(undone_cards) == 1
+    assert "مبلغ:" in undone_cards[0]["text"]
+    assert "علت:" not in undone_cards[0]["text"]
+    assert "علی رضایی" not in undone_cards[0]["text"]
+    assert "۰۹۱۲۹۹۹۸۸۷۷" not in undone_cards[0]["text"]
+
+    # Delayed first delivery + later replacement: first card keeps its own cost, answered claim is skipped.
+    from apps.accounts.models import User
+
+    buyer2 = User.objects.create_user("stale2@example.test", phone="09120009982")
+    buyer3 = User.objects.create_user("stale3@example.test", phone="09120009983")
+    tg_calls.clear()
+    with time_machine.travel(t0 + timedelta(hours=1), tick=False):
+        order2, item2 = queued(buyer2, plan, operator)
         _drain_huey()
         tg_calls.clear()
 
-    supplier = SupplierSnapshot.objects.create(key="sup_daily", display_name="DailySup")
+        deliver(item2, operator, note=NOTE, actual_cost=Decimal("100000"))
+        # Hold delivery card in outbox while claim + replacement happen later with a loss!
+        HUEY.storage.flush_all()
+    with time_machine.travel(t0 + timedelta(hours=2), tick=False):
+        services.open_customer_claim(
+            order_id=order2.pk,
+            item_id=item2.pk,
+            actor=buyer2,
+            expected_event_id=item2.events.latest("pk").pk,
+            reason=OrderItemEvent.ClaimReason.DETAILS,
+        )
+        services.replace_delivery(
+            order_id=order2.pk,
+            item_id=item2.pk,
+            actor=operator,
+            expected_event_id=item2.events.latest("pk").pk,
+            lines=(services.DeliveryLine("ایمیل", "rep@example.test"),),
+            note="جایگزین",
+            expires_at=timezone.localdate() + timedelta(days=30),
+            extra_cost=Decimal("500000"),
+        )
+        HUEY.storage.flush_all()
+        operator_events.deliver_pending_events(now=t0 + timedelta(hours=3))
+
+    # Answered claim is skipped; first delivery keeps 100,000 cost; replacement shows loss as «ضرر».
+    assert not any("درخواست تعویض جدید" in c["text"] for c in tg_calls)
+    first_card = next(c for c in tg_calls if "تحویل ثبت شد" in c["text"])
+    rep_card = next(c for c in tg_calls if "تعویض ثبت شد" in c["text"])
+    assert "۱۰۰,۰۰۰ تومان" in first_card["text"]
+    assert "۶۰۰,۰۰۰ تومان" not in first_card["text"]
+    assert "ضرر کل این مورد:" in rep_card["text"]
+    assert "سود کل این مورد: -" not in rep_card["text"]
+
+    # Delayed customer_input_received after item is already delivered -> skipped.
+    tg_calls.clear()
+    order3, item3 = waiting(buyer3, plan, operator)
+    _drain_huey()
+    tg_calls.clear()
+    services.submit_customer_input(
+        order_id=order3.pk,
+        item_id=item3.pk,
+        actor=buyer3,
+        expected_event_id=item3.events.latest("pk").pk,
+        customer_input="late@example.test",
+    )
+    HUEY.storage.flush_all()
+    deliver(item3, operator, note=NOTE, actual_cost=Decimal("100000"))
+    HUEY.storage.flush_all()
+    operator_events.deliver_pending_events()
+    assert not any("اطلاعات مشتری ثبت شد" in c["text"] for c in tg_calls)
+
+
+def test_customer_input_during_holiday_hides_passed_deadline(
+    tg_calls: list[dict[str, Any]], buyer: Any, plan: Any, operator: Any
+) -> None:
+    t0 = datetime(2026, 12, 26, 8, 0, tzinfo=UTC)
+    with time_machine.travel(t0, tick=False):
+        order, item = waiting(buyer, plan, operator)
+        _drain_huey()
+        tg_calls.clear()
+        holiday.start(actor=operator, expected_latest=None)
+    # Move past the original due_at while the holiday is still open.
+    with time_machine.travel(t0 + timedelta(days=3), tick=False):
+        services.submit_customer_input(
+            order_id=order.pk,
+            item_id=item.pk,
+            actor=buyer,
+            expected_event_id=item.events.latest("pk").pk,
+            customer_input="holiday@example.test",
+        )
+        _drain_huey()
+    assert len(tg_calls) == 1
+    assert "متوقف در تعطیلی" in tg_calls[0]["text"]
+
+
+def test_nightly_report_runs_after_0005_tehran_and_matches_panel_across_all_edge_cases(
+    tg_calls: list[dict[str, Any]], buyer: Any, plan: Any, operator: Any
+) -> None:
+    from apps.accounts.models import User
+
+    # Plan is renewable so we can also test expiring-soon wording.
+    plan.product.renewable = True
+    plan.product.save(update_fields=["renewable"])
+    report_day = date(2026, 12, 26)
+    prev_day = datetime(2026, 12, 25, 10, 0, tzinfo=UTC)
+    day_morning = datetime(2026, 12, 26, 7, 0, tzinfo=UTC)  # 10:30 Tehran
+    day_evening = datetime(2026, 12, 26, 20, 15, tzinfo=UTC)  # 23:45 Tehran (after old 23:30!)
+
+    buyers = [
+        User.objects.create_user(f"rep{i}@example.test", phone=f"0912000880{i}") for i in range(9)
+    ]
+
+    # Prior day setup:
+    # - b0: delivered yesterday (will get replacement with extra_cost today + staff claim today)
+    # - b1: paid yesterday (will have payment undone today)
+    # - b2: cancelled yesterday, refund transfer executed yesterday evening, entered this morning
+    # - b3: delivered yesterday, buyer claim rejected today (must NOT count as replacement)
+    with time_machine.travel(prev_day, tick=False):
+        o0, i0 = queued(buyers[0], plan, operator)
+        deliver(i0, operator, note=NOTE, actual_cost=Decimal("100000"))
+
+        o1, _i1 = queued(buyers[1], plan, operator)
+        p1 = Payment.objects.get(order=o1, status=Payment.Status.VERIFIED)
+
+        o2, i2 = queued(buyers[2], plan, operator)
+        services.cancel_paid_item(
+            order_id=o2.pk,
+            item_id=i2.pk,
+            actor=operator,
+            expected_event_id=i2.events.latest("pk").pk,
+            reason=OrderItem.CancelReason.SUPPLY_FAILURE,
+            note="ناموجود",
+        )
+        r2 = Refund.objects.get(order_item=i2)
+
+        o3, i3 = queued(buyers[3], plan, operator)
+        deliver(i3, operator, note=NOTE, actual_cost=Decimal("100000"))
+        services.open_customer_claim(
+            order_id=o3.pk,
+            item_id=i3.pk,
+            actor=buyers[3],
+            expected_event_id=i3.events.latest("pk").pk,
+            reason=OrderItemEvent.ClaimReason.DETAILS,
+        )
+
+    # Report day (2026-12-26):
+    with time_machine.travel(day_morning, tick=False):
+        # 1) Staff opens claim on i0 and replaces it with 60,000 extra cost.
+        services.open_claim(
+            order_id=o0.pk,
+            item_id=i0.pk,
+            actor=operator,
+            expected_event_id=i0.events.latest("pk").pk,
+            note="تأیید مشکل",
+            reason=OrderItemEvent.ClaimReason.DETAILS,
+        )
+        services.replace_delivery(
+            order_id=o0.pk,
+            item_id=i0.pk,
+            actor=operator,
+            expected_event_id=i0.events.latest("pk").pk,
+            lines=(services.DeliveryLine("ایمیل", "r0@example.test"),),
+            note="جایگزین",
+            expires_at=report_day + timedelta(days=5),
+            extra_cost=Decimal("60000"),
+        )
+
+        # 2) Undo yesterday's payment p1 today.
+        payment_services.undo_payment(payment_id=p1.pk, actor=operator, reason="اشتباه")
+
+        # 3) Enter backdated refund r2 this morning for yesterday's transfer time.
+        payment_services.execute_refunds(
+            order_id=o2.pk,
+            refund_ids=[r2.pk],
+            actor=operator,
+            amount=r2.amount,
+            destination_kind=Refund.Destination.CARD,
+            destination_last4="1111",
+            bank_ref="BACKDATED-1",
+            executed_at=prev_day + timedelta(hours=2),
+        )
+
+        # 4) Reject claim on i3 today (must NOT count as replacement!).
+        services.reject_claim(
+            order_id=o3.pk,
+            item_id=i3.pk,
+            actor=operator,
+            expected_event_id=i3.events.latest("pk").pk,
+            note="اکانت سالم است",
+        )
+
+        # 5) b4: paid, delivered, buyer opens claim, then cancelled & refunded AND returned on the SAME day!
+        # Must NOT count in profit, MUST appear in sent & returned, return must NOT add a cancellation.
+        o4, i4 = queued(buyers[4], plan, operator)
+        deliver(i4, operator, note=NOTE, actual_cost=Decimal("50000"))
+        services.open_customer_claim(
+            order_id=o4.pk,
+            item_id=i4.pk,
+            actor=buyers[4],
+            expected_event_id=i4.events.latest("pk").pk,
+            reason=OrderItemEvent.ClaimReason.DETAILS,
+        )
+        services.cancel_paid_item(
+            order_id=o4.pk,
+            item_id=i4.pk,
+            actor=operator,
+            expected_event_id=i4.events.latest("pk").pk,
+            reason=OrderItem.CancelReason.WARRANTY_REFUND,
+            note="لغو",
+        )
+        r4 = Refund.objects.get(order_item=i4)
+        payment_services.execute_refunds(
+            order_id=o4.pk,
+            refund_ids=[r4.pk],
+            actor=operator,
+            amount=r4.amount,
+            destination_kind=Refund.Destination.CARD,
+            destination_last4="2222",
+            bank_ref="SAMEDAY-RET",
+            executed_at=day_morning,
+        )
+        payment_services.return_transfer(
+            refund_id=r4.pk,
+            actor=operator,
+            returned_on=report_day,
+            expected_event_id=i4.events.latest("pk").pk,
+        )
+
+        # 6) b5: open unpaid order + unmatched money in bank.
+        make_order(buyers[5], plan, quantity=1)
+        payment_services.list_unmatched_money(
+            actor=operator,
+            amount=Decimal("250000"),
+            bank_ref="UNMATCH-99",
+            arrived_on=report_day,
+        )
+
+    # 7) b6: paid & delivered at 23:45 Tehran (after old 23:30 cutoff!), standing profit = price - 100k.
+    with time_machine.travel(day_evening, tick=False):
+        o6, i6 = queued(buyers[6], plan, operator)
+        deliver(i6, operator, note=NOTE, actual_cost=Decimal("100000"))
+        _drain_huey()
+
+    # Failed mail reading + unread urgent supplier alert.
+    supplier = SupplierSnapshot.objects.create(key="sup_rep", display_name="RepSup")
     SupplierAlert.objects.create(
-        dedupe_key="daily-alert-1",
+        dedupe_key="rep-alert-1",
         kind=SupplierAlert.Kind.ALL_SUPPLY_OOS,
         severity=SupplierAlert.Severity.URGENT,
         supplier=supplier,
@@ -258,57 +570,215 @@ def test_daily_report_summarizes_day_queues_health_and_dedupes_per_tehran_day(
         body_html="<b>توقف</b>",
     )
     MailCycleReading.objects.create(
-        started_at=report_moment - timedelta(minutes=10),
-        read_at=report_moment - timedelta(minutes=10),
-        used=40,
-        allowance=1000,
-        outcome=MailCycleReading.Outcome.READ,
+        started_at=day_evening,
+        read_at=day_evening,
+        outcome=MailCycleReading.Outcome.FAILED,
     )
     SmsCreditReading.objects.create(
-        started_at=report_moment - timedelta(minutes=10),
-        read_at=report_moment - timedelta(minutes=10),
-        credit=Decimal("850.00"),
+        started_at=day_evening,
+        read_at=day_evening,
+        credit=Decimal("700"),
         outcome=SmsCreditReading.Outcome.READ,
     )
 
-    with time_machine.travel(report_moment, tick=False):
-        assert send_daily_events_report.call_local() is True
-        # Second call on the same Tehran day is skipped by the cache guard.
-        assert send_daily_events_report.call_local() is True
+    tg_calls.clear()
+
+    # Before 00:05 Tehran (20:34 UTC), minute run does NOT queue yesterday's report yet.
+    with time_machine.travel(datetime(2026, 12, 26, 20, 34, tzinfo=UTC), tick=False):
+        assert operator_events.ensure_daily_report() is None
+
+    # At 00:05 Tehran (20:35 UTC on Dec 26 = 00:05 Tehran Dec 27), missed 00:05 run is caught up
+    # by the minute task `deliver_operator_events`, covering Dec 26!
+    run_at = datetime(2026, 12, 26, 20, 40, tzinfo=UTC)
+    with time_machine.travel(run_at, tick=False):
+        assert deliver_operator_events.call_local() == 1
+        # Subsequent call is a no-op because the OperatorEvent row is already SENT.
+        assert send_daily_events_report.call_local() == 0
 
     assert len(tg_calls) == 1
     msg = tg_calls[0]["text"]
     assert tg_calls[0]["silent"] is True
-    assert "گزارش روزانه‌ی پرم‌شاپ" in msg
-    assert "سفارش پرداخت‌شده: ۲" in msg
-    assert "تحویل‌شده: ۱" in msg
-    assert "سود برآوردی تحویل‌های امروز" in msg
-    assert "آماده‌ی تحویل: ۱ (۱ تأخیردار)" in msg
-    assert "هشدار تأمین‌کننده خوانده‌نشده: ۱ (۱ مهم)" in msg
-    assert "اعتبار پیامک: ۸۵۰" in msg
-    assert "سهمیه‌ی باقی‌مانده‌ی ایمیل: ۹۶۰ از ۱۰۰۰" in msg
-    assert VALUE not in msg and buyer.email not in msg
-    assert tg_calls[0]["buttons"][0][0]["url"] == "https://panel.example.test/admin/"
+
+    # Compare directly against the panel's own reconciliation & queue selectors!
+    recon = reconciliation(report_day, viewable=lambda ids: set(ids))
+    assert len(recon["payments"]) == 2  # o4 and o6 (including 23:45 Tehran!)
+    assert f"سفارش پرداخت‌شده: ۲ · {operator_events._toman(recon['payment_total'])}" in msg
+    assert "پرداخت لغوشده: ۱" in msg
+    assert "تحویل‌شده: ۲ مورد · تعویض: ۱ مورد" in msg  # rejected claim NOT counted as replacement!
+    assert "هزینه‌ی تعویض‌های امروز: ۶۰,۰۰۰ تومان" in msg
+    # Standing profit = (plan.sale_price - 100,000) - 60,000 replacement cost; refunded i4 excluded.
+    expected_net = (plan.sale_price - Decimal("100000")) - Decimal("60000")
+    if expected_net < 0:
+        assert f"ضرر برآوردی امروز: {operator_events._toman(-expected_net)}" in msg
+    else:
+        assert f"سود برآوردی امروز: {operator_events._toman(expected_net)}" in msg
+    assert (
+        "درخواست تعویض ثبت‌شده: ۲ مورد" in msg
+    )  # staff claim on i0 + buyer claim on i4 both counted!
+    assert "لغو پس از پرداخت: ۱ مورد" in msg  # returned refund on i4 is NOT a second cancellation!
+    assert "بازپرداخت واریزشده: ۱ مورد" in msg  # same-day executed & returned r4 IS in sent!
+    assert "بازپرداخت برگشت‌خورده: ۱ مورد" in msg  # same-day returned r4 IS in returned!
+    assert "بازپرداخت ثبت‌شده برای روزهای قبل: ۱ مورد" in msg  # backdated r2 entered this morning!
+
+    # Panel queue parity (counted by orders, includes unpaid + unmatched!).
+    tiles = queue_overview(operator)
+    jobs = order_work.order_jobs(tiles)
+    unmatched = order_work.unmatched_job()
+    assert any(j.key == "unpaid" for j in jobs)
+    assert unmatched is not None
+    assert "همه‌ی صف‌ها خالی است." not in msg
+    assert "سفارش منتظر پرداخت" in msg
+    assert "پول بلاتکلیف در حساب" in msg
+    assert "اشتراک‌های رو به پایان در ۷ روز آینده: ۱ مورد" in msg
+    assert "تمدیدهای ۷ روز آینده" not in msg
+    assert "هشدار تأمین‌کننده بررسی‌نشده: ۱ (۱ فوری)" in msg
+    assert "سهمیه‌ی ایمیل: نتوانستیم بخوانیم" in msg
+    assert "اعتبار پیامک: ۷۰۰" in msg
 
 
-def test_daily_report_empty_day_and_retry_after_telegram_failure(
-    tg_calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+def test_bidi_helpers_supplier_price_line_and_code_html(
+    plan: Any,
 ) -> None:
-    day = date(2026, 12, 26)
-    msg, _ = operator_events.build_daily_report(
-        day=day, now=datetime(2026, 12, 26, 20, 0, tzinfo=UTC)
+    # D.13: FSI for names keeps Persian names RTL; LRI reserved for strictly LTR tokens.
+    mixed = "اشتراک ChatGPT پلاس"
+    assert isolate_name(mixed) == f"{FSI}{mixed}{PDI}"
+    assert LRI not in isolate_name(mixed)
+
+    # D.15: code_html puts invisible bidi isolates OUTSIDE <code>.
+    rendered = code_html("198.51.100.2")
+    assert rendered == f"{LRI}<code>198.51.100.2</code>{PDI}"
+    inside_code = re.search(r"<code>(.*?)</code>", rendered)
+    assert inside_code is not None and inside_code.group(1) == "198.51.100.2"
+    assert LRI not in inside_code.group(1) and PDI not in inside_code.group(1)
+
+    # D.14: Supplier price line isolates each non-USD amount individually, and headline isolates only product name.
+    from apps.catalog import supplier_feed
+
+    plan.product.name = "ChatGPT Plus"
+    plan.product.save(update_fields=["name"])
+    now = timezone.now()
+    SupplierSettings.objects.update_or_create(pk=1, defaults={"usdt_rate_toman": 80000})
+    supplier = SupplierSnapshot.objects.create(
+        key="sup_usdt", display_name="تأمین‌کننده Alpha", fetched_at=now
     )
-    assert "سفارش پرداخت‌شده: ۰" in msg
-    assert "همه‌ی صف‌ها خالی است." in msg
+    s_item = SupplierItem.objects.create(
+        supplier=supplier,
+        product_id="sku-1",
+        name="ChatGPT Plus 1m",
+        price_amount=Decimal("6"),
+        price_currency="USDT",
+        stock_status="in_stock",
+        is_active=True,
+    )
+    link = PlanSupplierLink.objects.create(
+        plan=plan,
+        supplier_item=s_item,
+        priority=1,
+        verified_at=now,
+        price_baseline_amount=Decimal("5"),
+        price_baseline_currency="USDT",
+        price_baseline_at=now - timedelta(hours=2),
+    )
+    links = list(supplier_watch.plan_links([plan.pk], now=now))
+    supply = supplier_watch.evaluate_plan_supply(plan, links, usdt_rate_toman=80000, now=now)
+    assert supplier_watch._tell_of_price(supply, Decimal("20.0"), refresh_job=None, now=now)
+    alert = SupplierAlert.objects.get(link=link)
+    link.refresh_from_db()
+    s_item.refresh_from_db()
+    old_disp = supplier_feed.format_currency_amount(str(link.price_baseline_amount), "USDT")
+    new_disp = supplier_feed.format_currency_amount(str(s_item.price_amount), "USDT")
+    # Amounts isolated individually around ← (not wrapped as one LRI block).
+    assert f"قیمت تأمین‌کننده: {isolate_ltr(old_disp)} ← {isolate_ltr(new_disp)}" in alert.body_html
+    assert f"{LRI}{old_disp} ← {new_disp}{PDI}" not in alert.body_html
+    # Headline isolates only product name, leaving Persian plan title outside the isolate.
+    assert f"{FSI}{plan.product.name}{PDI} · {plan.title}" in alert.body_html
+    assert f"{LRI}{plan.product.name} · {plan.title}{PDI}" not in alert.body_html
 
-    def boom(*args: Any, **kwargs: Any) -> Any:
-        raise telegram.TelegramError(502)
 
-    working = telegram.send_message
-    monkeypatch.setattr(telegram, "send_message", boom)
-    assert operator_events.send_daily_report(day=day) is False
+def test_signin_alerts_are_always_loud_without_panel_button_and_keep_exact_instructions(
+    tg_calls: list[dict[str, Any]], buyer: Any, plan: Any, operator: Any
+) -> None:
+    now = datetime(2026, 12, 26, 10, 0, tzinfo=UTC)
+    cases = [
+        (
+            PanelSignInEvent.Outcome.SIGNED_IN,
+            False,
+            "اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت این حساب را عوض کنید.",
+        ),
+        (
+            PanelSignInEvent.Outcome.SIGNED_IN,
+            True,
+            "اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت این حساب را عوض کنید.",
+        ),
+        (
+            PanelSignInEvent.Outcome.WRONG_CODE,
+            False,
+            "این یعنی رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید.",
+        ),
+        (
+            PanelSignInEvent.Outcome.NO_KEY,
+            False,
+            "اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید.",
+        ),
+        (
+            "key_unreadable",
+            False,
+            "اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. رمز عبور را عوض کنید و کلید احراز هویت را از روی سرور دوباره بسازید.",
+        ),
+    ]
+    for idx, (outcome, backup, _expected_footer) in enumerate(cases, start=1):
+        deliver_panel_sign_in_alert(
+            event_id=idx,
+            account_label="09120000001",
+            ip="198.51.100.2",
+            outcome=outcome,
+            used_backup_code=backup,
+            happened_at=now,
+        )
+    assert len(tg_calls) == len(cases)
+    for call, (_, _, expected_footer) in zip(tg_calls, cases, strict=True):
+        assert call["silent"] is False
+        assert call["buttons"] is None
+        assert expected_footer in call["text"]
+        assert f"{LRI}<code>198.51.100.2</code>{PDI}" in call["text"]
 
-    # Failed delivery cleared its dedupe key so the next attempt sends cleanly.
-    monkeypatch.setattr(telegram, "send_message", working)
-    assert operator_events.send_daily_report(day=day) is True
+    # Many-openings alert carries exact closing instruction from templates/email/many_openings.txt.
+    tg_calls.clear()
+    items = [queued(buyer, plan, operator)[1] for _ in range(10)]
+    _drain_huey()
+    tg_calls.clear()
+    CredentialAccessLog.objects.bulk_create(
+        CredentialAccessLog(
+            order_item=it,
+            user=operator,
+            ip="198.51.100.7",
+            target="delivery",
+            created_at=now - timedelta(minutes=i),
+        )
+        for i, it in enumerate(items)
+    )
+    with time_machine.travel(now + timedelta(seconds=20), tick=False):
+        tell_of_many_openings()
     assert len(tg_calls) == 1
+    assert (
+        "اگر این کار خودتان یا همکارتان نیست، همین حالا از روی سرور رمز عبور و کلید احراز هویت این حساب را عوض کنید. "
+        "با عوض شدن کلید، این حساب از همه‌ی دستگاه‌ها خارج می‌شود."
+    ) in tg_calls[0]["text"]
+
+
+def test_migration_0037_operator_event_is_reversible() -> None:
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    executor = MigrationExecutor(connection)
+    try:
+        executor.migrate([("orders", "0036_access_log_names")])
+        with connection.cursor() as cur:
+            assert "orders_operatorevent" not in connection.introspection.table_names(cur)
+        executor = MigrationExecutor(connection)
+        executor.migrate([("orders", "0037_operator_event")])
+        with connection.cursor() as cur:
+            assert "orders_operatorevent" in connection.introspection.table_names(cur)
+    finally:
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())

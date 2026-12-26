@@ -30,7 +30,7 @@ flowchart LR
 | Redis | Sign-in and delivery-proof hashes, rate-limit counters and Huey's queue. Sign-in fails closed (503) if Redis is unreachable. |
 | SMS.ir | SMS codes, straight from `web` (`core.sms`). |
 | SMTP2GO | Transactional SMTP relay and monthly quota API ([ADR-0022](decisions/0022-transactional-email.md)). |
-| Telegram Bot API | Reached outbound by `worker` for bot commands, queued login codes and order updates. |
+| Telegram Bot API | Reached outbound by `worker` for bot commands, queued login codes, customer updates and private operator event cards. |
 | GlitchTip | Scrubbed `sentry-sdk` error tracking when `SENTRY_DSN` is set ([ADR-0015](decisions/0015-error-tracking-glitchtip.md)). |
 
 Production runs one Docker image per commit (`deploy/compose.yaml`); see [development](development.md#production-image) and [deploy](runbooks/deploy.md). Encrypted copies go to a second company, and an outside monitor hears whether all is well ([ADR-0038](decisions/0038-copies-alarms-and-archive.md)). A relay abroad carries Telegram and the suppliers ([ADR-0039](decisions/0039-the-server-and-its-relay.md)).
@@ -84,34 +84,36 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 
 ## Background jobs
 
-All Huey crontabs run in UTC (`flush_locks` clears stale Redis locks on startup):
+All Huey crontabs run in UTC (`flush_locks` clears stale locks on startup):
 
 | Task | Schedule | Purpose |
 |---|---|---|
-| `notifications.tasks.send_order_notifications` | every minute (+ on commit) | Discovers confirmations and claims, drops superseded delay notices, releases 15-minute email fallbacks, sends due rows. |
-| `accounts.tasks.poll_telegram` | continuous (+ minute restart) | 55-second Bot API long-poll; `send_telegram_code` and `delete_login_message` run as queued tasks. |
-| `orders.tasks.sweep_unpaid_orders` | every minute | Expires up to 100 overdue unpaid orders, each in its own transaction; updates `UnpaidExpirySweep`. |
-| `orders.tasks.report_many_openings` | every minute | Alerts the operator when one account opens ten orders' details within an hour. |
-| `core.tasks.read_mail_cycle` | every 5 minutes | Polls SMTP2GO's billing-cycle usage into `MailCycleReading`. |
-| `orders.tasks.climb_input_ladder` | hourly (acts 10:00–22:00 Tehran) | Sends 48h and day-14 missing-input reminders and cancels at 21:00 on day 21. |
-| `notifications.tasks.remind_renewals` | daily 06:30 (10:00 Tehran) | Queues one renewal reminder 7–3 days before expiry, one that day. |
+| `notifications.tasks.send_order_notifications` | every minute (+ on commit) | Discovers confirmations and claims, drops superseded delays, releases 15-minute fallbacks, sends due rows. |
+| `accounts.tasks.poll_telegram` | continuous (+ minute restart) | 55-second Bot API long-poll; queued tasks send and delete login codes. |
+| `orders.tasks.sweep_unpaid_orders` | every minute | Expires up to 100 overdue unpaid orders; updates `UnpaidExpirySweep`. |
+| `orders.tasks.report_many_openings` | every minute | Alerts when one account opens ten orders' details within an hour. |
+| `orders.tasks.deliver_operator_events` | every minute (+ on commit) | Queues the finished Tehran day's report after 00:05 and delivers `OperatorEvent` cards. |
+| `orders.tasks.send_daily_events_report` | daily 20:35 (00:05 Tehran) | Queues and delivers the finished Tehran day's summary via `OperatorEvent`. |
+| `core.tasks.read_mail_cycle` | every 5 minutes | Polls SMTP2GO cycle usage into `MailCycleReading`. |
+| `orders.tasks.climb_input_ladder` | hourly (10:00–22:00 Tehran) | Sends 48h and day-14 missing-input reminders; cancels on day 21. |
+| `notifications.tasks.remind_renewals` | daily 06:30 (10:00 Tehran) | Queues renewal reminders 7–3 days before expiry and on expiry day. |
 | `cart.tasks.clean_guest_carts` | daily 03:00 | Purges guest carts idle over 30 days. |
-| `core.tasks.clean_expired_sessions` / `clean_mail_attempts` | daily 03:10 / 03:15 | Purges expired sessions and >90-day mail attempt/cycle rows. |
-| `orders.tasks.clean_credential_access_logs` / `clean_delivered_details` | daily 03:20 / 03:25 | Purges >365-day reveal logs; wipes deliveries, inputs and claim text past ADR-0007 retention. |
-| `catalog.supplier_queue.run_supplier_watch_tick` (`supplier-worker`) | every minute | Queues due supplier refreshes, settles linked plans' cost and stock, recovers expired alert leases and delivers `SupplierAlert` rows to the operator Telegram channel. |
-| `catalog.supplier_queue.reconcile_stalled_supplier_jobs` / `clean_supplier_history` (`supplier-worker`) | every minute / daily 03:30 | Recovers dead-worker refresh claims and prunes supplier changes, jobs, sent alerts and delisted unlinked offers after 90 days. |
+| `core.tasks.clean_expired_sessions` / `clean_mail_attempts` | daily 03:10 / 03:15 | Purges expired sessions and >90-day mail rows. |
+| `orders.tasks.clean_credential_access_logs` / `clean_delivered_details` | daily 03:20 / 03:25 | Purges >365-day reveal logs and wipes expired delivery/input/claim secrets. |
+| `catalog.supplier_queue.run_supplier_watch_tick` (`supplier-worker`) | every minute | Queues supplier refreshes, settles plan cost/stock, delivers `SupplierAlert` rows. |
+| `catalog.supplier_queue.reconcile_stalled_supplier_jobs` / `clean_supplier_history` (`supplier-worker`) | every minute / daily 03:30 | Recovers stalled refresh claims and prunes >90-day supplier history. |
 
 ## Notifications, email and Telegram
 
-Each email is a trio in `templates/email/` (`<name>.{subject.txt,txt,html}`) registered in `EMAIL_PREVIEWS` (`apps/core/views.py`). `core.MailAttempt` logs each recipient submission on a separate DB connection using a keyed address hash and brakes ordinary mail against the higher of local and SMTP2GO usage while holding a security reserve.
+Each email is a trio in `templates/email/` registered in `EMAIL_PREVIEWS` (`apps/core/views.py`). `core.MailAttempt` logs each submission on a separate DB connection with a keyed address hash and brakes ordinary mail against local and SMTP2GO usage while keeping a security reserve.
 
-`notifications.Notification` stores frozen content-free messages ([ADR-0008](decisions/0008-content-free-messages-and-magic-link.md), [ADR-0010](decisions/0010-event-log-and-notification-outbox.md)) retried for ten days. A linked buyer hears on Telegram first, by email when that fails for 15 minutes; refunds and purchase confirmations always go by email too, given an address. A single-use token of 10 minutes links a Telegram, confirmed by a button in the bot. Bot tokens never reach a log.
+`notifications.Notification` stores content-free buyer messages ([ADR-0008](decisions/0008-content-free-messages-and-magic-link.md), [ADR-0010](decisions/0010-event-log-and-notification-outbox.md)) retried for ten days: Telegram first for linked buyers, email after 15 minutes; refunds and confirmations always email too. `orders.OperatorEvent` stores operator event cards and the 00:05 Tehran report under the same retry rules, with no typed text or credentials. A 10-minute token links Telegram. Bot tokens never reach logs.
 
 ## Security and database invariants
 
-- **Object-level authorization and privacy:** every customer query filters by owner in SQL; services check model permissions again; private pages are `no-store`; logs and error reports lose tracking and bot tokens.
-- **Encryption and audit triggers:** `customer_input`, `DeliveryField.value`, `Delivery.note`, `ClaimDetail.text` and `OrderSupportIdentifier.support_token` use Fernet (`FIELD_ENCRYPTION_KEY` + rotation fallbacks); every reveal writes `CredentialAccessLog` before decrypting. PostgreSQL triggers keep every `OrderItemEvent` and money row, let refunds never exceed the verified payment, and allow `REFUNDED` only with an executed `Refund`.
-- **Content Security Policy and the panel's preview:** `core.middleware.ContentSecurityPolicy` lets every shop answer, error pages included, load only this host's files, `data:` images and style attributes; `/styleguide/`, `/dev/emails/` and the panel go without. The panel's previews are sandboxed to `allow-scripts`, so static files answer with `Access-Control-Allow-Origin: *` for their fonts.
-- **Safe HTML, uploads and startup checks:** `test_safe_markup.py` restricts `mark_safe` to three audited helpers; `ReencodedImageField` and banner uploads decode with Pillow and write fresh images under random names; `RejectNul` 404s NUL bytes early.
+- **Authorization and privacy:** customer queries scope by owner in SQL; services recheck permissions; private pages send `no-store`; logs and error reports strip tracking and bot tokens.
+- **Encryption and triggers:** `customer_input`, `DeliveryField.value`, `Delivery.note`, `ClaimDetail.text` and `OrderSupportIdentifier.support_token` use Fernet (`FIELD_ENCRYPTION_KEY` + rotation); reveals log `CredentialAccessLog` first. PostgreSQL triggers protect `OrderItemEvent` and money rows, cap refunds at verified payment, and require an executed `Refund` for `REFUNDED`.
+- **CSP and panel previews:** `core.middleware.ContentSecurityPolicy` restricts shop and error pages to self, `data:` images and style attributes; `/styleguide/`, `/dev/emails/` and the panel opt out. Panel previews run sandboxed (`allow-scripts`), with CORS fonts on static files.
+- **Safe HTML and uploads:** `test_safe_markup.py` limits `mark_safe` to three audited helpers; `ReencodedImageField` and banners re-encode uploads with Pillow under random names; `RejectNul` 404s NUL bytes.
 
 Deliberate exclusions: [ADR-0014](decisions/0014-deliberate-simplifications.md).
