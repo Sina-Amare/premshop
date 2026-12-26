@@ -2040,9 +2040,11 @@ def _receive_input(
     # During a holiday the stop runs on, and its end moves the deadline once for all of it.
     item.status = OrderItem.Status.QUEUED
     item.save(update_fields=fields)
-    _input_event(
+    event = _input_event(
         item, account, OrderItem.Status.AWAITING_INPUT, customer=customer_input is not None
     )
+    if customer_input is not None:
+        events.emit_operator("customer_input_received", event.pk, item.order_id, item_id=item.pk)
     return item
 
 

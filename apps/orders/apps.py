@@ -9,6 +9,8 @@ class OrdersConfig(AppConfig):
 
     def ready(self) -> None:
         from apps.accounts import telegram
-        from apps.orders import telegram_panel
+        from apps.core import events
+        from apps.orders import operator_events, telegram_panel
 
         telegram.register_panel(telegram_panel.render)
+        events.register_operator(operator_events.enqueue_event)

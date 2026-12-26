@@ -15,6 +15,10 @@ GUIDE, SHIELD, KEY, RENEW, CLOCK = "📖", "🛡️", "🔑", "🔁", "🕒"
 # Field labels: «📦 محصول: …».
 PRODUCT, STATUS, AMOUNT, DATE, DEADLINE = "📦", "🔖", "💰", "📅", "⏰"
 OTHER_PRODUCT = PRODUCT
+# Operator events channel headers.
+CLAIM, INPUT, CANCEL, REFUND, UNDO = "🚨", "📩", "🛑", "💸", "↩️"
+LOCK, REPORT, ALERT = "🔐", "📊", "🔴"
+SUPPLY_STOP, SUPPLY_OK, PRICE_UP, PRICE_DOWN = "⛔", "🟢", "📈", "📉"
 
 # Matched as whole words of the product's name, first match first, so a narrower name
 # (apple-music) comes before a wider one (apple).

@@ -10,8 +10,10 @@ from django.db.models import Count, Max, Min
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.core import telegram_emoji as emoji
 from apps.core.formatting import format_jalali, to_persian_digits
-from apps.core.operator_alert import tell_operator
+from apps.core.operator_alert import code_html, event_card, panel_button, tell_operator
+from apps.core.panel_links import panel_url
 from apps.orders.models import CredentialAccessLog
 
 MANY_ORDERS = 10
@@ -50,17 +52,25 @@ def tell_of_many_openings() -> None:
         ]
         first = timezone.localtime(row["first"])
         orders = to_persian_digits(row["orders"])
-        from_where = "، ".join(f"<code>{escape(address)}</code>" for address in addresses)
-        message = (
-            f"<b>اطلاعات محرمانه‌ی {orders} سفارش پشت سر هم باز شد</b>\n"
-            f"حساب {escape(to_persian_digits(account))} از {format_jalali(first)}، ساعت "
-            f"{to_persian_digits(first.strftime('%H:%M'))} اطلاعات محرمانه‌ی {orders} سفارش را "
-            "در پنل باز کرده است.\n"
-            + (f"نشانی شبکه: {from_where}\n" if from_where else "")
-            + "اگر این کار خودتان یا همکارتان نیست، همین حالا از روی سرور رمز عبور و کلید احراز "
-            "هویت این حساب را عوض کنید. با عوض شدن کلید، این حساب از همه‌ی دستگاه‌ها خارج "
-            "می‌شود.\n"
-            "سفارش‌ها را در پنل، در «تاریخچه‌ی دیدن اطلاعات محرمانه» ببینید."
+        from_where = "، ".join(code_html(address) for address in addresses)
+        since_text = f"{format_jalali(first)}، ساعت {to_persian_digits(first.strftime('%H:%M'))}"
+        rows = [
+            ("حساب", escape(to_persian_digits(account))),
+            ("تعداد", escape(f"{orders} سفارش از {since_text}")),
+        ]
+        if from_where:
+            rows.append(("نشانی شبکه", from_where))
+        message = event_card(
+            emoji.ALERT,
+            f"اطلاعات محرمانه‌ی {orders} سفارش پشت سر هم باز شد",
+            rows,
+            footer="اگر این کار خودتان نیست، از روی سرور رمز عبور و کلید احراز هویت این حساب را عوض کنید.",
+            raw_values=True,
+        )
+        buttons = panel_button(
+            f"{emoji.SHIELD} تاریخچه‌ی دیدن اطلاعات محرمانه",
+            panel_url("admin:orders_credentialaccesslog_changelist"),
+            style="danger",
         )
         said_it = tell_operator(
             f"many openings alert (user={user_id}, orders={row['orders']})",
@@ -72,6 +82,7 @@ def tell_of_many_openings() -> None:
                 "since": row["first"],
                 "addresses": addresses,
             },
+            buttons=buttons,
         )
         if said_it:
             cache.set(told, now, timeout=2 * hour)

@@ -3,8 +3,9 @@ from datetime import timedelta
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from huey import crontab
-from huey.contrib.djhuey import db_periodic_task
+from huey.contrib.djhuey import db_periodic_task, db_task
 
+from apps.orders import operator_events
 from apps.orders.access_alert import tell_of_many_openings
 from apps.orders.models import CredentialAccessLog, Order, OrderItem, UnpaidExpirySweep
 from apps.orders.services import delete_expired_details, expire_unpaid_orders, run_input_ladder
@@ -33,6 +34,19 @@ def clean_credential_access_logs() -> int:
 @db_periodic_task(crontab(minute="*"))
 def report_many_openings() -> None:
     tell_of_many_openings()
+
+
+@db_task(retries=3, retry_delay=60)
+def send_operator_order_event(
+    event_name: str, occurrence_id: int, order_id: int, item_id: int | None = None
+) -> bool:
+    return operator_events.deliver_order_event(event_name, occurrence_id, order_id, item_id=item_id)
+
+
+# 23:30 in Tehran (UTC+03:30): huey reads a crontab in UTC.
+@db_periodic_task(crontab(hour="20", minute="0"))
+def send_daily_events_report() -> bool:
+    return operator_events.send_daily_report()
 
 
 @db_periodic_task(crontab(minute="*"))

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
+from html import escape
 from typing import Any
 
 from django.conf import settings
@@ -11,9 +13,98 @@ from apps.core import telegram
 from apps.core.email import send_templated_email
 
 logger = logging.getLogger(__name__)
+# Left-to-right isolate keeps Latin product names, supplier labels, and IPs from flipping RTL lines.
+LRI, PDI = "\u2066", "\u2069"
 
 
-def tell_operator(about: str, message: str, template: str, context: dict[str, Any]) -> bool:
+def isolate_ltr(text: str) -> str:
+    """Wrap a Latin or numeric token so Telegram renders it cleanly inside a Persian line."""
+    return f"{LRI}{text}{PDI}" if text else ""
+
+
+def code_html(value: str) -> str:
+    """Render an escaped monospace token isolated left-to-right."""
+    return f"<code>{LRI}{escape(value)}{PDI}</code>"
+
+
+def panel_button(
+    label: str, url: str, *, style: str = "primary"
+) -> list[list[dict[str, Any]]] | None:
+    """Telegram rejects non-HTTPS URLs (such as local 127.0.0.1) in inline keyboard buttons."""
+    if not url or not url.startswith("https://"):
+        return None
+    return [[{"text": label, "url": url, "style": style}]]
+
+
+def event_card(
+    icon: str,
+    title: str,
+    rows: Sequence[tuple[str, str]],
+    *,
+    footer: str = "",
+    link: tuple[str, str] | None = None,
+    raw_values: bool = False,
+) -> str:
+    """Build a compact Telegram HTML card for the private operator events channel.
+
+    Pass `raw_values=True` only when every row value is already HTML-escaped by the caller.
+    """
+    heading = f"<b>{escape(icon)} {escape(title)}</b>" if icon else f"<b>{escape(title)}</b>"
+    parts = [heading]
+    lines: list[str] = []
+    for label, value in rows:
+        if not value:
+            continue
+        rendered = value if raw_values else escape(value)
+        lines.append(f"{escape(label)}: {rendered}" if label else rendered)
+    if lines:
+        parts.append("<blockquote>" + "\n".join(lines) + "</blockquote>")
+    if footer:
+        parts.append(escape(footer))
+    if link:
+        link_label, link_url = link
+        if link_url:
+            parts.append(f'<a href="{escape(link_url, quote=True)}">{escape(link_label)}</a>')
+    return "\n".join(parts)
+
+
+def operator_telegram_configured() -> bool:
+    return bool(settings.TELEGRAM_BOT_TOKEN and settings.OPERATOR_TELEGRAM_CHAT_ID is not None)
+
+
+def send_operator_event(
+    about: str,
+    message: str,
+    *,
+    silent: bool = False,
+    buttons: list[list[dict[str, Any]]] | None = None,
+) -> bool:
+    """Send a Telegram-only operational card to the private operator channel."""
+    chat = settings.OPERATOR_TELEGRAM_CHAT_ID if settings.TELEGRAM_BOT_TOKEN else None
+    if chat is None:
+        return True
+    try:
+        telegram.send_message(
+            int(chat),
+            message,
+            buttons=buttons,
+            disable_notification=silent,
+        )
+    except Exception as error:  # noqa: BLE001 - caller decides whether to retry
+        logger.error("%s: Telegram failed: %s", about, type(error).__name__)
+        return False
+    return True
+
+
+def tell_operator(
+    about: str,
+    message: str,
+    template: str,
+    context: dict[str, Any],
+    *,
+    silent: bool = False,
+    buttons: list[list[dict[str, Any]]] | None = None,
+) -> bool:
     """`message` is Telegram HTML, `template` the email. Each channel goes whether or not the
     other does. False when every channel that is set failed, so the caller may try again."""
     chat = settings.OPERATOR_TELEGRAM_CHAT_ID if settings.TELEGRAM_BOT_TOKEN else None
@@ -27,7 +118,12 @@ def tell_operator(about: str, message: str, template: str, context: dict[str, An
     told = False
     if chat is not None:
         try:
-            telegram.send_message(int(chat), message)
+            telegram.send_message(
+                int(chat),
+                message,
+                buttons=buttons,
+                disable_notification=silent,
+            )
             told = True
         except Exception as error:  # noqa: BLE001 - the email still goes when Telegram fails
             logger.error("%s: Telegram failed: %s", about, type(error).__name__)
