@@ -80,7 +80,7 @@ NOT_APPLICABLE = normalize_for_search("موضوعیت ندارد")
 MAX_PLAN_DAYS = 3660
 
 # The fields whose change re-dates a plan's price confirmation.
-PRICE_FIELDS = ("cost_price", "sale_price", "promo_price")
+PRICE_FIELDS = ("cost_price", "sale_price", "min_profit", "promo_price")
 
 # Uploads are redrawn by Pillow before they are stored, so the file on disk is a
 # new encoding with no metadata, and the original never reaches MEDIA_ROOT,
@@ -1336,6 +1336,8 @@ class Plan(ChecksNameTheirField, PageRow):
         help_text=_("فقط در پنل، برای محاسبه‌ی سود فروش."),
     )  # operator-only; snapshotted at order time
     sale_price = MoneyField(verbose_name=_("قیمت فروش"))
+    # Operator-only. A cost that leaves less raises the sale price (ADR-0035).
+    min_profit = MoneyField(verbose_name=_("حداقل سود"), null=True, blank=True)
     promo_price = MoneyField(
         verbose_name=_("قیمت تخفیفی (تومان)"),
         null=True,
@@ -1435,6 +1437,7 @@ class Plan(ChecksNameTheirField, PageRow):
         "plan_promo_price_below_sale_price": "promo_price",
         "plan_promo_window_starts_before_it_ends": "promo_starts_at",
         "plan_prices_not_negative": "sale_price",
+        "plan_min_profit_not_negative": "min_profit",
         "plan_duration_positive_or_unlimited": "duration_days",
         "plan_max_quantity_1_to_10": "max_quantity",
         "plan_customer_input_is_one_per_order": "max_quantity",
@@ -1491,6 +1494,11 @@ class Plan(ChecksNameTheirField, PageRow):
                 name="plan_prices_not_negative",
                 violation_error_message=_("قیمت خرید و قیمت فروش نمی‌توانند منفی باشند."),
             ),
+            models.CheckConstraint(
+                condition=Q(min_profit__isnull=True) | Q(min_profit__gte=0),
+                name="plan_min_profit_not_negative",
+                violation_error_message=_("حداقل سود نمی‌تواند منفی باشد."),
+            ),
             # NULL means the plan never expires; zero or less would date the expiry
             # on or before delivery, and the renewal reminder would fire at once.
             models.CheckConstraint(
@@ -1533,6 +1541,8 @@ class Plan(ChecksNameTheirField, PageRow):
 
     @transaction.atomic
     def save(self, *args: Any, **kwargs: Any) -> None:
+        from apps.catalog.pricing import with_least_profit
+
         if self.pk and self.stock_quantity is not None:
             Plan.objects.select_for_update().get(pk=self.pk)
         fields = kwargs.get("update_fields")
@@ -1550,7 +1560,8 @@ class Plan(ChecksNameTheirField, PageRow):
         if (fields is None or set(fields) & set(PRICE_FIELDS)) and self._price_is_new():
             self.price_confirmed_at = timezone.now()
             if fields is not None:
-                kwargs["update_fields"] = {*fields, "price_confirmed_at"}
+                kwargs["update_fields"] = {*fields, "price_confirmed_at", "sale_price"}
+            self.sale_price = with_least_profit(self, self.sale_price, self.cost_price)
         super().save(*args, **kwargs)
 
     def clean(self) -> None:

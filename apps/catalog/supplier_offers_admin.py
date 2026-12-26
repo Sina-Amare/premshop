@@ -26,7 +26,7 @@ from django.utils.timesince import timesince
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog import plan_matching, supplier_admin, supplier_feed, supplier_watch
+from apps.catalog import plan_matching, pricing, supplier_admin, supplier_feed, supplier_watch
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
@@ -775,7 +775,8 @@ def plan_margin(plan: Plan, cost_toman: int | None) -> dict[str, int]:
     zero is a mistake in a list."""
     if not cost_toman:
         return {}
-    margin = int(plan.effective_price) - int(cost_toman)
+    price = pricing.effective_price(plan, cost=cost_toman)
+    margin = int(price) - int(cost_toman)
     return {"margin": margin, "loss": max(0, -margin)}
 
 

@@ -10038,3 +10038,37 @@ msgstr "What"
 
 msgid "دیدن اطلاعات سفارش %(number)s"
 msgstr "Details of order %(number)s opened"
+
+msgid "این پلن را از اولین تأمین‌کننده‌ی این فهرست می‌خرید که موجودی داشته باشد. قیمت تأمین و موجودی پلن هم از او می‌آید."
+msgstr "The plan is sold from the first supplier in this list that has stock. The supply price and stock update by themselves."
+
+msgid "اگر سود از این کمتر شود، قیمت فروش خودش بالا می‌رود. اگر نمی‌خواهید، خالی بگذارید."
+msgstr "If the profit would be less than this, the sale price goes up by itself. Leave it empty if you don't want that."
+
+#, python-format
+msgid "قیمت فروش پلن «%(plan)s» %(price)s شد تا %(profit)s سود بماند."
+msgstr "The sale price of the plan “%(plan)s” is now %(price)s, to leave a profit of %(profit)s."
+
+#, python-format
+msgid "با این نرخ، قیمت فروش %(count)s پلن بالا رفت تا حداقل سودشان بماند."
+msgstr "This rate raised the sale price of %(count)s plans, to keep their minimum profit."
+
+#, python-format
+msgid "قیمت سایت %(price)s است."
+msgstr "The site's price is %(price)s."
+
+msgid "حداقل سود"
+msgstr "Minimum profit"
+
+msgid "حداقل سود (تومان)"
+msgstr "Minimum profit (toman)"
+
+msgid "حداقل سود نمی‌تواند منفی باشد."
+msgstr "The minimum profit cannot be negative."
+
+msgctxt "word"
+msgid "حداقل سود"
+msgstr "Minimum profit"
+
+msgid "کمترین سودی که از هر فروش می‌خواهید. اگر قیمت تأمین بالا برود و سود از این کمتر شود، قیمت فروش خودش بالا می‌رود و به شما خبر می‌دهیم. با ارزان شدن تأمین، قیمت خودش پایین نمی‌آید و خودتان می‌توانید کمش کنید."
+msgstr "The least you want to earn on each sale. If the cost goes up and leaves less, the sale price goes up by itself and we tell you. It does not come down by itself when the cost does; you can lower it yourself."

@@ -325,7 +325,11 @@ def _outcome_of(
     else:
         text = gettext("هر عدد را %(cost)s از %(supplier)s می‌خرید و هر فروش %(profit)s دارد.")
     is_plain = not lines and supply.cost is not None and supply.cost <= price
-    return " ".join([*lines, text % money]), "done" if is_plain else "attention"
+    lines.append(text % money)
+    if plan.min_profit is not None:
+        # What was just done may have raised it.
+        lines.append(gettext("قیمت سایت %(price)s است.") % money)
+    return " ".join(lines), "done" if is_plain else "attention"
 
 
 def _to_sell_again(plan: Plan, price: Decimal | int) -> str:
@@ -1363,8 +1367,10 @@ def _price_form(plan: Plan, submitted: dict[str, str] | None, now: Any) -> dict[
     """What the price form shows: the prices just sent, else those of the plan, and what each
     sale loses at them. The loss is worked out as `save_sale_price` does it."""
     promo = "" if plan.promo_price is None else str(int(plan.promo_price))
+    least = "" if plan.min_profit is None else str(int(plan.min_profit))
     form: dict[str, Any] = submitted or {
         "new_sale_price": str(int(plan.sale_price)),
+        "new_min_profit": least,
         "promo_action": "keep",
         "new_promo_price": promo,
         "confirm_loss": "",
@@ -1388,6 +1394,7 @@ def _price_form(plan: Plan, submitted: dict[str, str] | None, now: Any) -> dict[
     agreed = _agreed_price(form["confirm_loss"])
     return {
         "sale": form["new_sale_price"],
+        "min_profit": form["new_min_profit"],
         "promo_action": form["promo_action"],
         "promo": form["new_promo_price"],
         "shown_promo": promo,
@@ -1397,7 +1404,9 @@ def _price_form(plan: Plan, submitted: dict[str, str] | None, now: Any) -> dict[
         "cost_display": formatting.panel_toman(plan.cost_price),
         "lowest_display": formatting.panel_toman(lowest),
         "loss_display": (
-            formatting.panel_toman(plan.cost_price - lowest) if lowest < plan.cost_price else ""
+            formatting.panel_toman(plan.cost_price - lowest)
+            if lowest < plan.cost_price and not form["new_min_profit"].strip()
+            else ""
         ),
     }
 
@@ -1527,6 +1536,7 @@ def supplier_watch_plan_approve_view(
     _plan_or_404(plan_id)
     submitted = {
         "new_sale_price": request.POST.get("new_sale_price", ""),
+        "new_min_profit": request.POST.get("new_min_profit", ""),
         "promo_action": request.POST.get("promo_action", "keep").strip(),
         "new_promo_price": request.POST.get("new_promo_price", ""),
         "confirm_loss": request.POST.get("confirm_loss", ""),
@@ -1550,6 +1560,9 @@ def supplier_watch_plan_approve_view(
             # Without a blank allowed this always gives an amount.
             new_sale_price=supplier_watch.parse_toman_amount(submitted["new_sale_price"])
             or Decimal(0),
+            min_profit=supplier_watch.parse_toman_amount(
+                submitted["new_min_profit"], allow_blank=True
+            ),
             promo_action=promo_action,
             new_promo_price=(
                 supplier_watch.parse_toman_amount(raw_promo) if promo_action == "update" else None

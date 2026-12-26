@@ -22,3 +22,15 @@
 **Consequences.** The shop stops and starts sales by itself. Every cost depends on a Tether rate that a person types, so the box shows its age and asks before it saves one far from the last; a wrong rate is wrong for every plan at once. A supplier that claims stock it does not have is still believed. Two plans sold from one offer do not see each other's orders. Offers priced in another currency are counted once that currency has a rate in the same box. This replaces ADR-0014's amendment of 2026-12-21 on approvals and on a check that starts switched off.
 
 **Revisit when** the rate can be read from a source the shop trusts, when a margin should set the sale price, or when orders are placed with suppliers without a person.
+
+**Amended 2026-12-26 — a least profit.** A plan can have a least profit (`Plan.min_profit`, empty by default, read only by those who may change a plan).
+
+- When the cost leaves less than this, the sale price itself goes up to the cost plus the least profit, to the next 1,000 toman (`pricing.with_least_profit`). It never comes down by itself: while the least profit is kept, the price stays as it is.
+- The price stops no sale of such a plan. It is sold from the first supplier in the operator's order that has it, whatever that one asks, and closes only when none has it.
+- A supplier that has run out may name any price, so its price is neither the plan's cost nor a reason to raise.
+- A promotion is held to the least profit as it is read, and never above the sale price. A discount code still takes its share, and the panel warns as before.
+- The operator hears of every raise. An order keeps the price it was placed at; checkout asks again when a price has moved.
+
+Refused: *a limit on the raise, past which the sale stops.* It would catch a slip in a supplier's list, but close a sale that still earns. *A price that comes back down with the cost.* Customers would see it move both ways.
+
+The risk that remains is a wrong digit in a supplier's list: it raises the price until the operator, told at once, lowers it.

@@ -1,5 +1,5 @@
 {% load i18n fa %}
-{% comment %}What the plan sells for. Its cost is the supplier's word, so it stands beside the box as text.{% endcomment %}
+{% comment %}What the plan sells for and the least it has to leave. Its cost is the supplier's word, so it stands beside the box as text.{% endcomment %}
 <form method="post" action="{{ approve_url }}" class="watch-approval-form" novalidate>
   {% csrf_token %}
   {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
@@ -8,6 +8,11 @@
     <div class="offer-field">
       <label for="approve-sale">{% translate "قیمت فروش (تومان)" %}</label>
       <input id="approve-sale" name="new_sale_price" type="text" dir="ltr" inputmode="numeric" autocomplete="off" value="{{ price_form.sale }}"{% if approval_error %} aria-describedby="approval-error"{% endif %}>
+    </div>
+    <div class="offer-field">
+      <label for="approve-least">{% translate "حداقل سود (تومان)" %}</label>
+      <input id="approve-least" name="new_min_profit" data-money type="text" dir="ltr" inputmode="numeric" autocomplete="off" value="{{ price_form.min_profit }}" aria-describedby="approve-least-hint">
+      <p class="link-card__hint" id="approve-least-hint">{% translate "اگر سود از این کمتر شود، قیمت فروش خودش بالا می‌رود. اگر نمی‌خواهید، خالی بگذارید." %}</p>
     </div>
     <p class="offer-field plan-price__cost">{% if margin.estimated_cost is None %}{% translate "آخرین قیمت تأمین هر عدد" %}{% else %}{% translate "قیمت تأمین هر عدد" %}{% endif %} <strong>{{ price_form.cost_display }}</strong></p>
   </div>

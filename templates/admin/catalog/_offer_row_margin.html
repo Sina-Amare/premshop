@@ -2,6 +2,6 @@
 {% comment %}A row's profit for the plan in hand, else what its price did. Its id lets the script renew it: a link just made or confirmed can change what the profit is worth.{% endcomment %}
 {% if plan or offer.change_hint_label %}<span class="offer__margin{% if offer.margin_is_estimate %} link-card__estimate{% endif %}" id="offer-{{ offer_id }}-margin">
   {% if plan and offer.has_no_profit %}{% translate "سود حساب نشده" %}
-  {% elif plan and offer.margin is not None %}{% if offer.margin_is_estimate %}{% translate "برآورد" %}: {% endif %}{% include "admin/catalog/_offer_margin.html" with margin=offer.margin loss=offer.loss usd=offer.usd_equivalent_price price=plan.effective_price only %}
+  {% elif plan and offer.margin is not None %}{% if offer.margin_is_estimate %}{% translate "برآورد" %}: {% endif %}{% include "admin/catalog/_offer_margin.html" with margin=offer.margin loss=offer.loss usd=offer.usd_equivalent_price price=plan.effective_price plan=plan only %}
   {% elif offer.change_hint_label %}{{ offer.change_hint_label }}{% if offer.previous_price_display %} <s dir="ltr">{{ offer.previous_price_display }}</s>{% endif %}{% endif %}
 </span>{% endif %}

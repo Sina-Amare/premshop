@@ -15,23 +15,46 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 from datetime import datetime
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from apps.catalog.models import Plan
 
 
-def effective_price(plan: Plan, at: datetime | None = None) -> Decimal:
+THOUSAND = Decimal("1E3")
+# The largest whole thousand a price column holds.
+MAX_PRICE = Decimal("999999999000")
+
+
+def with_least_profit(plan: Plan, price: Decimal, cost: Decimal | int) -> Decimal:
+    """``price`` where it leaves the plan's least profit over ``cost``, else the next 1,000 toman
+    that does."""
+    if plan.min_profit is None or price >= cost + plan.min_profit:
+        return price
+    asked = (cost + plan.min_profit).quantize(THOUSAND, rounding=ROUND_CEILING)
+    # Through int: quantize answers «3.300E+6», which is no price for a page or a script.
+    return max(price, min(Decimal(int(asked)), MAX_PRICE))
+
+
+def effective_price(
+    plan: Plan, at: datetime | None = None, *, cost: Decimal | int | None = None
+) -> Decimal:
     """The promotional price while its window is open, otherwise the list price.
+
+    A promotion keeps the plan's least profit as well. The list price needs no look: it was raised
+    when the cost was written (`supplier_watch._follow`, `Plan.save`). ``cost`` asks what the
+    price would be at another cost.
 
     An absent bound is open-ended: no start means "already started", no end
     means "until further notice". The window is half-open — a promotion that
     ends at 10:00 is over at 10:00, not at 10:00:59.
     """
+    price = plan.sale_price if cost is None else with_least_profit(plan, plan.sale_price, cost)
     if plan.promo_price is not None and plan.promo_window_open_at(at):
-        return plan.promo_price
-    return plan.sale_price
+        cost = plan.cost_price if cost is None else cost
+        return min(price, with_least_profit(plan, plan.promo_price, cost))
+    return price
 
 
 class MonthlyPrice(NamedTuple):
@@ -51,7 +74,7 @@ def monthly_price(
     if plan.duration_days is None or plan.duration_days < 60:
         return None
     exact = Decimal(effective_price(plan, at)) / round(plan.duration_days / 30)
-    price = exact.quantize(Decimal("1E3"), rounding=ROUND_HALF_UP)
+    price = exact.quantize(THOUSAND, rounding=ROUND_HALF_UP)
     if not price:
         return None
     month = min(

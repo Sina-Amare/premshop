@@ -383,6 +383,9 @@ class PlanForm(KeepsNewerValues):
                 "برای گیفت کارت یا لایسنس دائمی که تاریخ پایان ندارد، خالی بگذارید."
             ),
             "cost_price": _("سود فروش با این عدد حساب می‌شود. مشتری آن را نمی‌بیند."),
+            "min_profit": _(
+                "اگر سود از این کمتر شود، قیمت فروش خودش بالا می‌رود. اگر نمی‌خواهید، خالی بگذارید."
+            ),
             "promo_starts_at": _("اگر تخفیف باید همین حالا شروع شود، خالی بگذارید."),
             "promo_ends_at": _(
                 "برای تخفیف بدون پایان، خالی بگذارید. اگر تاریخ بگذارید، سایت شمارش "
@@ -481,6 +484,10 @@ class PlanForm(KeepsNewerValues):
         return now
 
 
+# What a plan costs, said outright or by what it has to leave.
+COST_FIELDS = ("cost_price", "min_profit")
+
+
 def readable_plan_fieldsets(fieldsets: Any, request: HttpRequest, *, may_edit: bool) -> list[Any]:
     """A plan's sections as this person may read them (ADR-0014): the supplier is the owner's, and
     what a plan costs is for whoever may change it. The cost is a required field, so an editor
@@ -492,7 +499,7 @@ def readable_plan_fieldsets(fieldsets: Any, request: HttpRequest, *, may_edit: b
         if not may_edit:
             lines = [
                 (
-                    tuple(field for field in line if field != "cost_price")
+                    tuple(field for field in line if field not in COST_FIELDS)
                     if isinstance(line, tuple)
                     else line
                 )
@@ -551,7 +558,8 @@ class PlanInline(StackedInline):
             None,
             {
                 "fields": [
-                    ("title", "duration_days", "cost_price", "sale_price"),
+                    ("title", "duration_days"),
+                    ("cost_price", "sale_price", "min_profit"),
                     ("stock_version", "stock_quantity", "max_quantity", "is_available"),
                     # A row of its own: Unfold hides the whole row that holds
                     # the ordering field, and while it shared one with title
@@ -866,7 +874,9 @@ def warn_if_below_cost(request: HttpRequest, plan: Plan) -> None:
 
 
 # What a loss was agreed to at: another price takes the agreement back (supplier_watch).
-SALE_TERMS = frozenset({"sale_price", "promo_price", "promo_starts_at", "promo_ends_at"})
+SALE_TERMS = frozenset(
+    {"sale_price", "min_profit", "promo_price", "promo_starts_at", "promo_ends_at"}
+)
 # From a plan that needs nobody to one that is not sold.
 SUPPLY_FROM_THE_BEST = (
     supplier_watch.FROM_THE_FIRST,
@@ -895,6 +905,9 @@ def settle_and_tell(
         product_id,
         repriced=[form.instance.pk for form in edited if SALE_TERMS & {*form.changed_data}],
     )
+    for form in edited:
+        if line := raised_line(form.instance.pk, form.cleaned_data.get("sale_price")):
+            messages.info(request, line)
     lines: dict[int, str] = {}
     for plan in with_supply(linked.order_by("sort_order", "id"), request):
         # One the operator does not sell has nothing to stop.
@@ -914,6 +927,19 @@ def settle_and_tell(
     for plan in saved:
         if plan.pk not in lines and cost_source(plan) is None:
             warn_if_below_cost(request, plan)
+
+
+def raised_line(plan_id: int, typed: Decimal | None) -> str:
+    """What the least profit has made of the sale price just typed."""
+    plan = Plan.objects.select_related("product").get(pk=plan_id)
+    if typed is None or plan.min_profit is None or plan.sale_price <= typed:
+        return ""
+    text = gettext("قیمت فروش پلن «%(plan)s» %(price)s شد تا %(profit)s سود بماند.")
+    return text % {
+        "plan": f"\u2068{plan}\u2069",
+        "price": panel_toman(plan.sale_price),
+        "profit": panel_toman(plan.min_profit),
+    }
 
 
 def supply_line(request: HttpRequest, plan: Plan) -> str:
@@ -1974,7 +2000,7 @@ class PlanAdmin(
     stock_levels = staticmethod(stock_levels)
     fieldsets = [
         (_("پلن"), {"fields": ["product", ("title", "duration_days"), "sort_order"]}),
-        (_("قیمت"), {"fields": [("cost_price", "sale_price")]}),
+        (_("قیمت"), {"fields": [("cost_price", "sale_price", "min_profit")]}),
         (
             _("قیمت تخفیفی"),
             {
@@ -2070,7 +2096,7 @@ class PlanAdmin(
         field = lookup.split("__", 1)[0]
         if field == "supplier_url" and not request.user.is_superuser:
             return False
-        if field == "cost_price" and not self.has_change_permission(request):
+        if field in COST_FIELDS and not self.has_change_permission(request):
             return False
         return super().lookup_allowed(lookup, value, request)
 
