@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from django.db import transaction
 from django.utils.translation import gettext as _
 
 from apps.core import email_log, sms_log
@@ -76,7 +77,8 @@ def mail_quota() -> dict[str, Any]:
 
 def sms_quota() -> dict[str, Any]:
     try:
-        return sms_log.usage()
+        with transaction.atomic():  # a failed count must not end the caller's transaction
+            return sms_log.usage()
     except Exception:  # noqa: BLE001 — the reader must be told of an accounting outage
         return {"error": True, "unavailable": True}
 

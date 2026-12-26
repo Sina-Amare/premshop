@@ -28,6 +28,7 @@ from apps.catalog.models import SupplierAlert
 from apps.core import quota_notices, telegram
 from apps.core import telegram_emoji as emoji
 from apps.core.formatting import format_jalali, format_toman, to_persian_digits
+from apps.core.models import MailAttempt, SmsAttempt
 from apps.core.operator_alert import (
     event_card,
     isolate_name,
@@ -50,6 +51,9 @@ _BACKOFF_SECONDS = (60, 300, 900)
 _KEEP_TRYING = timedelta(days=10)
 # A card that comes twice harms less than one that never comes, up to a point.
 _UNSURE_SENDS = 10
+# Doubled after each of them, so ten spread over a day and a half.
+_UNSURE_WAIT_SECONDS = 225
+_REFUSED_IN_A_ROW = 3
 _LEASE_SECONDS = 30
 _DAILY_REPORT_TIME = time(0, 5)
 _MISSED_REPORTS = 10
@@ -676,9 +680,9 @@ def _build_item_cancelled(
 def _build_unpaid_cancelled(
     row: OperatorEvent, order: Order, url: str
 ) -> tuple[str, bool, list[list[dict[str, Any]]] | None] | None:
+    if order.cancelled_at is None:
+        return None  # paid late, whatever became of it since
     items = list(order.items.defer("customer_input").order_by("pk"))
-    if any(it.status != OrderItem.Status.CANCELLED for it in items):
-        return None  # paid late, and going on
     payload = row.payload or {}
     reason_code = payload.get("cancel_reason") or ""
     actor = payload.get("actor") or ""
@@ -727,6 +731,11 @@ def _build_item_refunded(
     if raw_executed := payload.get("executed_at"):
         rows.append(("زمان واریز", _moment(datetime.fromisoformat(raw_executed))))
     rows.append(("زمان ثبت", _moment(row.event_at)))
+    owed = Refund.objects.filter(order_item_id__in=item_ids, status=Refund.Status.OWED).aggregate(
+        total=Sum("amount")
+    )["total"]
+    if owed:
+        rows.append(("وضعیت فعلی", f"بانک این واریز را برگرداند و {_toman(owed)} دوباره بدهی است"))
     msg = event_card(emoji.REFUND, "بازپرداخت واریز شد", rows)
     return msg, True, panel_button(f"{emoji.ORDER} مشاهده‌ی سفارش", url, style="primary")
 
@@ -823,7 +832,7 @@ def deliver_pending_events(
     if raw_chat is None:
         return 0
     chat_id = int(raw_chat)
-    delivered = 0
+    delivered = refused = 0
 
     while True:
         # Each card's lease starts with the card: a long run would hand out ones already over.
@@ -915,13 +924,15 @@ def deliver_pending_events(
                 delivered += 1
             else:
                 unsure = send_error.uncertain and not asking
+                wait = send_error.retry_after or 0
                 if unsure:
+                    wait = max(wait, _UNSURE_WAIT_SECONDS * 2**locked.unsure_sends)
                     locked.unsure_sends += 1
                 _try_again_later(
                     locked,
                     done_at,
                     f"{'uncertain' if unsure else 'telegram'}_{send_error.status or 'network'}",
-                    wait=send_error.retry_after or 0,
+                    wait=wait,
                 )
 
             locked.save(
@@ -936,9 +947,11 @@ def deliver_pending_events(
                 ]
             )
 
-        # Only a 400 can be about this one card. After anything else the others would fail as
-        # well, and hold a worker's thread meanwhile.
-        if send_error is not None and send_error.status != 400:
+        # Only a 400 can be about this one card, and three together are not. After anything
+        # else the others would fail as well, and hold a worker's thread meanwhile.
+        refused = refused + 1 if send_error is not None else 0
+        if send_error is not None and (send_error.status != 400 or refused >= _REFUSED_IN_A_ROW):
+            logger.warning("operator events wait: telegram %s", send_error.status or "network")
             return delivered
 
 
@@ -1236,13 +1249,22 @@ def build_daily_report(
         if unread_urgent:
             h += f" ({to_persian_digits(unread_urgent)} فوری)"
         health_lines.append(h)
-    # The panel's own sentences: a count alone reads as healthy while nothing goes out.
+    # The panel's own warnings, or the counts alone: those know the quota and not whether the
+    # provider took the messages, so what it refused that day has a line of its own.
     for notice in quota_notices.notices(
         {**quota_notices.mail_quota(), "show_reading": True},
         {**quota_notices.sms_quota(), "show_reading": True},
         readings={"mail", "sms"},
     ):
-        health_lines.append(" ".join(line.text for line in notice.lines) + f" {notice.figures}")
+        warnings = [line.text for line in notice.lines if notice.tone != "info"]
+        name = "ایمیل" if notice.kind == "mail" else "پیامک"
+        health_lines.append(" ".join([f"{name}:", *warnings, notice.figures]))
+    for name, attempts in (
+        ("ایمیل", MailAttempt.objects.filter(status=MailAttempt.Status.REJECTED)),
+        ("پیامک", SmsAttempt.objects.filter(status=SmsAttempt.Status.REJECTED)),
+    ):
+        if failed := attempts.filter(created_at__gte=start, created_at__lt=end).count():
+            health_lines.append(f"ارسال ناموفق {name} در این روز: {to_persian_digits(failed)}")
     if health_lines:
         parts.append(
             f"<b>{emoji.SHIELD} سلامت سرویس</b>\n<blockquote>"

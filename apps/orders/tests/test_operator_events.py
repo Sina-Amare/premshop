@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 import time_machine
-from django.db import ProgrammingError
+from django.db import ProgrammingError, connection
 from django.utils import timezone
 from huey.contrib.djhuey import HUEY
 
@@ -23,9 +23,9 @@ from apps.catalog.models import (
     SupplierSettings,
     SupplierSnapshot,
 )
-from apps.core import email_log, quota_notices, telegram
+from apps.core import email_log, quota_notices, sms_log, telegram
 from apps.core.formatting import format_jalali
-from apps.core.models import MailCycleReading, SmsCreditReading
+from apps.core.models import MailAttempt, MailCycleReading, SmsAttempt, SmsCreditReading
 from apps.core.operator_alert import FSI, LRI, PDI, code_html, isolate_ltr, isolate_name
 from apps.orders import holiday, operator_events, services
 from apps.orders import work as order_work
@@ -846,7 +846,11 @@ def test_a_card_that_may_have_come_is_repeated_ten_times_at_most_and_giving_up_i
     queued(buyer, plan, operator)
     HUEY.storage.flush_all()
     now = timezone.now()
-    for quarter in range(40):
+    for quarter in range(4 * 24):
+        operator_events.deliver_pending_events(now=now + timedelta(minutes=15 * quarter))
+    # A day of answers to `getMe` alone loses nothing yet.
+    assert OperatorEvent.objects.get(kind="payment_confirmed").status == "pending"
+    for quarter in range(4 * 24, 4 * 48):
         operator_events.deliver_pending_events(now=now + timedelta(minutes=15 * quarter))
     assert len(sends) == 10
     assert OperatorEvent.objects.get(kind="payment_confirmed").status == "failed"
@@ -1051,12 +1055,107 @@ def test_an_order_paid_late_gets_no_card_saying_it_ended(
     assert any("سفارش جدید پرداخت شد" in text for text in texts)
     assert not any("پایان مهلت پرداخت" in text for text in texts)
 
+    # Not even once the shop has cancelled all of it after the payment.
+    OperatorEvent.objects.filter(kind="unpaid_cancelled").update(
+        status="pending", next_attempt_at=t0, last_error=""
+    )
+    item = order.items.get()
+    services.cancel_paid_item(
+        order_id=order.pk,
+        item_id=item.pk,
+        actor=operator,
+        expected_event_id=item.events.latest("pk").pk,
+        reason=OrderItem.CancelReason.SUPPLY_FAILURE,
+        note="ناموجود",
+    )
+    HUEY.storage.flush_all()
+    operator_events.deliver_pending_events()
+    assert not any("پایان مهلت پرداخت" in text for text in _texts(tg_calls))
 
-def test_the_report_says_when_mail_has_stopped(
+
+def test_the_report_says_when_mail_and_sms_do_not_go_out(
     tg_calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    day = date(2026, 12, 25)
+    noon = datetime(2026, 12, 25, 9, 0, tzinfo=UTC)
+    assert "ناموفق" not in _report(day)
+    MailAttempt.objects.create(
+        template="payment_confirmed", recipient_hash="a", created_at=noon, status="rejected"
+    )
+    for hours in (0, 1, 24):
+        SmsAttempt.objects.create(
+            kind="login_code", created_at=noon + timedelta(hours=hours), status="rejected"
+        )
+    assert "ارسال ناموفق ایمیل در این روز: ۱" in _report(day)
+    assert "ارسال ناموفق پیامک در این روز: ۲" in _report(day)
+    assert "مثل همیشه" not in _report(day)  # the counts cannot promise that
+
     monkeypatch.setattr(email_log, "DAILY_LIMIT", 0)
-    assert "فعلاً هیچ ایمیلی نمی‌فرستیم" in _report(date(2026, 12, 25))
+    assert "فعلاً هیچ ایمیلی نمی‌فرستیم" in _report(day)
+
+
+def test_a_failed_count_of_sms_does_not_stop_the_report(
+    tg_calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken() -> Any:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT nothing_here")
+
+    monkeypatch.setattr(sms_log, "usage", broken)
+    operator_events.ensure_daily_report(date(2026, 12, 25))
+    assert operator_events.deliver_pending_events() == 1
+    assert "وضعیت ارسال پیامک در دسترس نیست" in tg_calls[0]["text"]
+
+
+def test_a_refusal_of_the_whole_channel_ends_the_run(
+    tg_calls: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tries: list[int] = []
+
+    def no_chat(*args: Any, **kwargs: Any) -> Any:
+        tries.append(1)
+        raise telegram.TelegramError(400)
+
+    monkeypatch.setattr(telegram, "send_message", no_chat)
+    for day in range(10, 20):
+        operator_events.ensure_daily_report(date(2026, 12, day))
+    operator_events.deliver_pending_events()
+    assert len(tries) == 3
+
+
+def test_a_late_refund_card_says_when_the_money_is_owed_again(
+    tg_calls: list[dict[str, Any]], buyer: Any, plan: Any, operator: Any
+) -> None:
+    order, item = queued(buyer, plan, operator)
+    services.cancel_paid_item(
+        order_id=order.pk,
+        item_id=item.pk,
+        actor=operator,
+        expected_event_id=item.events.latest("pk").pk,
+        reason=OrderItem.CancelReason.SUPPLY_FAILURE,
+        note="ناموجود",
+    )
+    refund = Refund.objects.get(order_item=item)
+    payment_services.execute_refunds(
+        order_id=order.pk,
+        refund_ids=[refund.pk],
+        actor=operator,
+        amount=refund.amount,
+        destination_kind=Refund.Destination.CARD,
+        destination_last4="1111",
+        bank_ref="SENT-THEN-BACK",
+        executed_at=timezone.now(),
+    )
+    payment_services.return_transfer(
+        refund_id=refund.pk,
+        actor=operator,
+        returned_on=timezone.localdate(),
+        expected_event_id=item.events.latest("pk").pk,
+    )
+    HUEY.storage.flush_all()
+    operator_events.deliver_pending_events()
+    sent = next(text for text in _texts(tg_calls) if "بازپرداخت واریز شد" in text)
+    assert f"{operator_events._toman(refund.amount)} دوباره بدهی است" in sent
 
 
 def test_migration_0037_operator_event_is_reversible() -> None:
