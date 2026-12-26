@@ -877,7 +877,7 @@ def edited_plans(formset: Any) -> list[forms.ModelForm]:
 
 def warn_if_below_cost(request: HttpRequest, plan: Plan) -> None:
     loss = plan.cost_price - plan.effective_price
-    if plan.is_available and loss > 0:
+    if plan.is_available and plan.has_known_cost and loss > 0:
         messages.warning(
             request,
             gettext(
@@ -2207,7 +2207,7 @@ class PlanAdmin(
         leading minus sign is moved to the far end by the bidi algorithm.
         """
         offer, cost = offer_in_use(obj)
-        if offer is not None and cost is None:
+        if not obj.has_known_cost or (offer is not None and cost is None):
             return gettext("حساب نشده")
         price = obj.effective_price
         if price <= 0:

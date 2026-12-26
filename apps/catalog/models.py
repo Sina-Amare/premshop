@@ -1336,8 +1336,13 @@ class Plan(ChecksNameTheirField, PageRow):
         help_text=_("فقط در پنل، برای محاسبه‌ی سود فروش."),
     )  # operator-only; snapshotted at order time
     sale_price = MoneyField(verbose_name=_("قیمت فروش"))
-    # Operator-only. A cost that leaves less raises the sale price (ADR-0035).
+    # Operator-only. A cost that leaves less raises the sale price (ADR-0040).
     min_profit = MoneyField(verbose_name=_("حداقل سود"), null=True, blank=True)
+    # Whether `cost_price` is what a unit costs now. False where the plan went over to a supplier
+    # whose price is not known: the last one's cost stays as a record, and raises nothing.
+    cost_is_current = models.BooleanField(
+        _("قیمت تأمین فعلی است"), default=True, db_default=True, editable=False
+    )
     promo_price = MoneyField(
         verbose_name=_("قیمت تخفیفی (تومان)"),
         null=True,
@@ -1541,8 +1546,7 @@ class Plan(ChecksNameTheirField, PageRow):
 
     @transaction.atomic
     def save(self, *args: Any, **kwargs: Any) -> None:
-        from apps.catalog.pricing import with_least_profit
-        from apps.catalog.supplier_watch import lasting_cost
+        from apps.catalog.supplier_watch import keep_least_profit
 
         if self.pk and self.stock_quantity is not None:
             Plan.objects.select_for_update().get(pk=self.pk)
@@ -1558,13 +1562,14 @@ class Plan(ChecksNameTheirField, PageRow):
                 fields = {*fields, "requires_customer_input"}
                 kwargs["update_fields"] = fields
         # A price someone has just typed is a price someone has just checked.
-        if (fields is None or set(fields) & set(PRICE_FIELDS)) and self._price_is_new():
+        if (fields is None or set(fields) & set(PRICE_FIELDS)) and (new := self._new_prices()):
             self.price_confirmed_at = timezone.now()
+            written = {"price_confirmed_at"}
+            if self.min_profit is not None:
+                keep_least_profit(self, cost_is_typed="cost_price" in new)
+                written |= {"sale_price", "cost_is_current"}
             if fields is not None:
-                kwargs["update_fields"] = {*fields, "price_confirmed_at", "sale_price"}
-            cost = None if self.min_profit is None else lasting_cost(self)
-            if cost is not None:
-                self.sale_price = with_least_profit(self, self.sale_price, cost)
+                kwargs["update_fields"] = {*fields, *written}
         super().save(*args, **kwargs)
 
     def clean(self) -> None:
@@ -1634,11 +1639,16 @@ class Plan(ChecksNameTheirField, PageRow):
         }
         return self.customer_input_label or labels.get(self.input_type, "")
 
-    def _price_is_new(self) -> bool:
-        if self._state.adding:
-            return True
-        stored = Plan.objects.filter(pk=self.pk).values(*PRICE_FIELDS).first()
-        return stored is None or any(stored[name] != getattr(self, name) for name in PRICE_FIELDS)
+    def _new_prices(self) -> set[str]:
+        stored = None
+        if not self._state.adding:
+            stored = Plan.objects.filter(pk=self.pk).values(*PRICE_FIELDS).first()
+        return {name for name in PRICE_FIELDS if not stored or stored[name] != getattr(self, name)}
+
+    @property
+    def has_known_cost(self) -> bool:
+        """Whether a loss or a profit can be counted from `cost_price`."""
+        return self.min_profit is None or self.cost_is_current
 
     @property
     def stock_left(self) -> int | None:

@@ -266,13 +266,23 @@ class PlanSupplySummary:
         return self.supply_state in {OUT_OF_STOCK, STOPPED_FOR_LOSS}
 
     @property
+    def has_none(self) -> bool:
+        """Whether the plan is closed for want of a unit, also by lists that no longer say."""
+        return (self.stock if self.is_decided else self.plan.supplier_stock) == 0
+
+    @property
     def is_stopgap(self) -> bool:
         """Whether one before the supplier in use has not said that it ran out: its last units are
         ordered but not paid or sent, it has not answered, its price cannot be counted, or what
-        it offers no longer fits the plan."""
+        it offers no longer fits the plan. One that never fitted stands before nobody."""
+        if self.current_eval is None:
+            return False
         before = takewhile(lambda ev: ev is not self.current_eval, self.link_evals)
         gone = OUT_CODES - {"all_reserved"}
-        return any(not gone.intersection(ev.reasons) for ev in before)
+        return any(
+            (ev.fits or ev.link.verified_at is not None) and not gone.intersection(ev.reasons)
+            for ev in before
+        )
 
     def state_of(self, ev: LinkUsability) -> LinkState:
         """`link_state`, and beside it what only the plan knows: that an offer which is fine in
@@ -1212,7 +1222,7 @@ def _follow(
     plan: Plan, state: PlanWatchState, supply: PlanSupplySummary, *, gone: int, now: datetime
 ) -> tuple[bool, bool]:
     """Write the outcome on the two rows in memory. Says which of the two it changed."""
-    plan_was = (plan.cost_price, plan.sale_price, plan.supplier_stock)
+    plan_was = (plan.cost_price, plan.cost_is_current, plan.sale_price, plan.supplier_stock)
     state_was = (
         state.supply_state,
         state.current_link_id,
@@ -1254,27 +1264,21 @@ def _follow(
     # Nothing is bought at the price of one that has none, and it may name any. A least profit
     # would raise the sale price by it.
     ev = supply.current_eval
-    if supply.cost is not None and (plan.min_profit is None or plan.supplier_stock != 0):
-        plan.cost_price = Decimal(supply.cost)
+    if supply.cost is not None and (plan.min_profit is None or not supply.has_none):
+        plan.cost_price, plan.cost_is_current = Decimal(supply.cost), True
         if not supply.is_stopgap:
             plan.sale_price = pricing.with_least_profit(plan, plan.sale_price, plan.cost_price)
-    elif ev is not None and ev.link.pk != state.current_link_id:
-        _end_stopgap_price(plan)
+    elif state.current_link_id not in (None, ev and ev.link.pk):
+        # The cost is that of a supplier no longer in use, and so is the price it raised.
+        plan.cost_is_current = False
     state.supply_state = supply.supply_state
     state.current_link = supply.current_eval.link if supply.current_eval is not None else None
     state.margin_state = _margin_state(pricing.effective_price(plan, at=now), supply.cost)
     return (
-        plan_was != (plan.cost_price, plan.sale_price, plan.supplier_stock),
+        plan_was != (plan.cost_price, plan.cost_is_current, plan.sale_price, plan.supplier_stock),
         state_was
         != (state.supply_state, state.current_link_id, state.margin_state, state.supplier_total),
     )
-
-
-def _end_stopgap_price(plan: Plan) -> None:
-    """The dearer price of a supplier that stood in ends with it, also where nobody says what a
-    unit costs now. The cost that raised it becomes the most that the sale price allows."""
-    if plan.min_profit is not None:
-        plan.cost_price = min(plan.cost_price, max(Decimal(0), plan.sale_price - plan.min_profit))
 
 
 def supply_now(plan: Plan) -> PlanSupplySummary | None:
@@ -1290,15 +1294,20 @@ def supply_now(plan: Plan) -> PlanSupplySummary | None:
     )
 
 
-def lasting_cost(plan: Plan) -> Decimal | None:
-    """The cost that a price being saved is measured by for good: the operator's own, or that of
-    the supplier the plan is sold from. None where that one only stands in, or none has it."""
+def keep_least_profit(plan: Plan, *, cost_is_typed: bool) -> None:
+    """Raise a sale price that is being saved to what leaves the least profit: over the cost of
+    the supplier the plan is sold from, or the operator's own where none gives one. Not where that
+    supplier only stands in, or none has it: nothing of theirs is written down."""
     supply = supply_now(plan)
-    if supply is None:
-        return plan.cost_price
-    if supply.cost is None or supply.is_stopped or supply.is_stopgap:
-        return None
-    return Decimal(supply.cost)
+    cost = None if supply is None else supply.cost
+    if cost is None:
+        if supply is None or cost_is_typed:
+            plan.cost_is_current = True
+        if not plan.cost_is_current:
+            return
+    if supply is None or not (supply.is_stopgap or supply.has_none):
+        cost = plan.cost_price if cost is None else cost
+        plan.sale_price = pricing.with_least_profit(plan, plan.sale_price, cost)
 
 
 def _price_base(ev: LinkUsability) -> Decimal | None:
@@ -1416,7 +1425,9 @@ def _settle_locked(
         if is_news or state_changed:
             state.updated_at = now
             changed_states.append(state)
-    Plan.objects.bulk_update(changed_plans, ["cost_price", "sale_price", "supplier_stock"])
+    Plan.objects.bulk_update(
+        changed_plans, ["cost_price", "cost_is_current", "sale_price", "supplier_stock"]
+    )
     PlanWatchState.objects.bulk_update(
         changed_states,
         [
@@ -2202,17 +2213,24 @@ def remove_plan_link(link_id: int) -> None:
     link, plan, state, links = _lock_link(link_id)
     links.remove(link)
     _put_link_alerts_away(link, now=now)
+    is_known = plan.cost_is_current
+    if link.pk == state.current_link_id:
+        # Its cost goes with it, unless one of the others is found to give another.
+        state.current_link, plan.cost_is_current = None, False
+        Plan.objects.filter(pk=plan.pk).update(cost_is_current=False)
     link.delete()
-    state.current_link = None
     if links:
         # The last count stays until one of the others is known to have it: without one the plan
         # would be sold without end, and a stopped sale would start.
         _normalize_priorities_locked(links)
         _settle_plan(plan, state, links, now=now)
         return
-    # With none left the stock is the operator's own again, and nobody stands in for another.
-    _end_stopgap_price(plan)
-    Plan.objects.filter(pk=plan.pk).update(supplier_stock=None, cost_price=plan.cost_price)
+    # With none left the stock and the cost are the operator's own again.
+    if is_known:
+        plan.sale_price = pricing.with_least_profit(plan, plan.sale_price, plan.cost_price)
+    Plan.objects.filter(pk=plan.pk).update(
+        supplier_stock=None, cost_is_current=is_known, sale_price=plan.sale_price
+    )
     # The row stays, so that its count of episodes never repeats and an alert of a later outage
     # is never taken for one that was already sent.
     state.supply_state, state.margin_state = UNDECIDED, PlanWatchState.MarginState.UNKNOWN

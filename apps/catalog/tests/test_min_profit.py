@@ -302,6 +302,101 @@ def test_a_price_for_the_time_being_ends_with_the_last_supplier(
     assert _site(plan) == 3_000_000
 
 
+@pytest.mark.parametrize("way", ["removed", "no longer fits", "another delivery"])
+def test_a_price_for_the_time_being_ends_when_nobody_is_left_who_fits(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], way: str
+) -> None:
+    first, second = _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 60, 9))
+    suppliers.lists["first"][0]["name"] = "ChatGPT Plus 3 months"
+    suppliers.read("first")
+    assert (_now(plan)[2], _site(plan)) == ("second", 6_500_000)
+    if way == "removed":
+        supplier_watch.remove_plan_link(second.pk)
+    elif way == "no longer fits":
+        suppliers.lists["second"][0]["name"] = "ChatGPT Plus 3 months"
+        suppliers.read("second")
+    else:
+        SupplierItem.objects.update(access_type="ready_account")
+        delivery = Product.DeliveryType.ON_CUSTOMER_ACCOUNT
+        Product.objects.filter(pk=plan.product_id).update(delivery_type=delivery)
+        supplier_watch.settle_after_edit(plan.product_id)
+    assert (_now(plan)[2], _site(plan)) == ("", 3_000_000)
+    assert order(plan).price_snapshot == 3_000_000
+
+
+def test_a_plan_that_loses_its_last_supplier_keeps_the_least_profit(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    link = _link(plan, suppliers.says("main", 20, 9))[0]
+    suppliers.says("main", 20, 0)
+    _send(client, plan, new_min_profit="1500000")
+    supplier_watch.remove_plan_link(link.pk)
+    assert (_site(plan), _stored(plan)) == (3_500_000, 3_500_000)
+
+
+def test_removing_a_supplier_that_is_not_used_ends_no_price(
+    suppliers: Suppliers, plan: Plan, stopgap: Callable[[], None]
+) -> None:
+    spare = _link(plan, suppliers.says("third", 30, 0))[0]
+    supplier_feed.save_shared_usdt_rate(None)
+    supplier_watch.remove_plan_link(spare.pk)
+    assert (_now(plan)[2], _site(plan)) == ("second", 6_500_000), "what a unit last cost"
+    stopgap()
+    assert _site(plan) == 3_000_000
+
+
+def test_a_cost_nobody_asks_any_more_raises_nothing(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 60, 5))
+    suppliers.says("first", 0, 5)
+    suppliers.says("second", 60, 0)
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_000_000)
+    page = client.get(_supply_page(plan))
+    assert (page.context["cost_display"], page.context["margin_display"]) == ("حساب نشده", "")
+    _send(client, plan, new_sale_price="2800000")
+    assert (_site(plan), _stored(plan)) == (2_800_000, 2_800_000), "the price is the operator's"
+    Plan.objects.filter(pk=plan.pk).update(promo_price=2_600_000)
+    assert _site(plan) == 2_600_000
+
+    url, form = both_forms(plan)[1]
+    data = form_of(client, url, form)
+    data[box(data, plan, "cost_price")] = ["2400000"]
+    client.post(url, data, follow=True)
+    assert (_site(plan), _stored(plan)) == (2_900_000, 2_900_000), "unless they know the cost"
+    _send(client, plan, new_sale_price="2700000")
+    assert (_site(plan), _stored(plan)) == (2_900_000, 2_900_000), "which then stands"
+
+
+def test_a_cost_nobody_asks_any_more_is_told_as_no_loss(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan, stopgap: Callable[[], None]
+) -> None:
+    for link in plan.supplier_links.order_by("-priority"):
+        supplier_watch.remove_plan_link(link.pk)
+    left = Plan.objects.get(pk=plan.pk)
+    assert (left.cost_price, left.effective_price) == (6_000_000, 3_000_000)
+    url, form = both_forms(plan)[0]
+    data = form_of(client, url, form)
+    data[box(data, plan, "title")] = ["ماهانه"]
+    assert "ضرر" not in _messages(client.post(url, data, follow=True))
+    assert Plan.objects.get(pk=plan.pk).title == "ماهانه"
+    listed = client.get(reverse("admin:catalog_plan_changelist")).content.decode()
+    assert "حساب نشده" in listed.split("</thead>")[1]
+
+
+def test_an_offer_that_never_fitted_makes_no_raise_pass(suppliers: Suppliers, plan: Plan) -> None:
+    offer = suppliers.says("first", 20, 5)
+    suppliers.lists["first"][0]["min_quantity"] = 5
+    suppliers.read("first")
+    _link(plan, offer, suppliers.says("second", 20, 9))
+    shown = []
+    for dollars in (30, 20, 28):
+        suppliers.says("second", dollars, 9)
+        shown.append(_site(plan))
+    assert shown == [3_500_000] * 3
+    assert "موقتی" not in "".join(_alerts(plan))
+
+
 def test_a_price_for_the_time_being_that_rises_says_from_where(
     suppliers: Suppliers, plan: Plan, stopgap: Callable[[], None]
 ) -> None:
@@ -361,6 +456,13 @@ def test_the_customer_sees_and_pays_one_price(
     assert "cart-line__unit--promoted" not in cart
     for html in (page, cart):
         assert "۲,۸۰۰,۰۰۰" not in html and "۵۰۰,۰۰۰ تومان" not in html, "cost and profit are ours"
+
+
+def test_a_discount_is_never_dearer_than_the_plan_without_it(plan: Plan) -> None:
+    Plan.objects.filter(pk=plan.pk).update(
+        cost_price=2_000_000, sale_price=3_000_500, min_profit=1_000_001, promo_price=2_500_000
+    )
+    assert _site(plan) == 3_000_500, "the next whole thousand is above the price itself"
 
 
 def test_a_price_for_the_time_being_is_no_discount(plan: Plan, client: Client) -> None:
@@ -600,8 +702,44 @@ def test_a_closed_plan_is_shown_with_no_loss_when_a_supplier_stops_counting(
     _link(plan, suppliers.says("first", 20, 0), suppliers.says("second", 60, 0))
     suppliers.says("second", 60, None)
     page = client.get(_supply_page(plan))
-    assert page.context["margin_display"] == "۱,۰۰۰,۰۰۰ تومان"
-    assert not page.context["margin"].margin_toman < 0
+    assert (page.context["cost_display"], page.context["margin_display"]) == ("حساب نشده", "")
+    listed = client.get(reverse("admin:catalog_plan_changelist")).content.decode()
+    assert "ضرر" not in listed.split("</thead>")[1]
+
+
+@pytest.mark.parametrize("page", [0, 1, 2])
+@pytest.mark.parametrize("typed", [("min_profit", "400000"), ("sale_price", "3100000")])
+def test_a_closed_plan_is_not_raised_by_one_that_may_have_none(
+    client: Client,
+    operator: User,
+    suppliers: Suppliers,
+    plan: Plan,
+    page: int,
+    typed: tuple[str, str],
+) -> None:
+    _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 60, 0))
+    suppliers.says("first", 20, 0)
+    suppliers.says("second", 60, None)
+    if page == 2:
+        _send(client, plan, **{f"new_{typed[0]}": typed[1]})
+    else:
+        url, form = both_forms(plan)[page]
+        data = form_of(client, url, form)
+        data[box(data, plan, typed[0])] = [typed[1]]
+        client.post(url, data, follow=True)
+    suppliers.says("second", 60, 0)
+    suppliers.says("first", 20, 5)
+    assert _site(plan) == (3_100_000 if typed[0] == "sale_price" else 3_000_000)
+
+
+def test_only_a_supplier_that_stands_in_makes_a_price_pass(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("first", 20, 5))
+    suppliers.lists["first"][0]["name"] = "ChatGPT Plus 3 months"
+    suppliers.read("first")
+    assert "موقتی" not in _messages(_send(client, plan, new_sale_price="2100000"))
+    assert (_site(plan), _stored(plan)) == (2_100_000, 2_100_000)
 
 
 def test_a_page_from_before_the_box_is_refused_politely(

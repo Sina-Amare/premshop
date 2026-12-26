@@ -17,6 +17,16 @@ class Migration(migrations.Migration):
                 blank=True, decimal_places=0, max_digits=12, null=True, verbose_name="حداقل سود"
             ),
         ),
+        migrations.AddField(
+            model_name="plan",
+            name="cost_is_current",
+            field=models.BooleanField(
+                db_default=True,
+                default=True,
+                editable=False,
+                verbose_name="قیمت تأمین فعلی است",
+            ),
+        ),
         migrations.AddConstraint(
             model_name="plan",
             constraint=models.CheckConstraint(

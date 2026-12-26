@@ -569,6 +569,7 @@ def _catalogue_facts() -> dict[str, Any]:
             "cost_price",
             "sale_price",
             "min_profit",
+            "cost_is_current",
             "promo_price",
             "promo_starts_at",
             "promo_ends_at",

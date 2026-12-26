@@ -10067,6 +10067,9 @@ msgstr "This discount leaves less than the minimum profit. The site's price is n
 msgid "حداقل سود"
 msgstr "Minimum profit"
 
+msgid "قیمت تأمین فعلی است"
+msgstr "Cost is current"
+
 msgid "حداقل سود (تومان)"
 msgstr "Minimum profit (toman)"
 

@@ -44,8 +44,8 @@ def effective_price(
     raised where it leaves less than the plan's least profit.
 
     A raise that lasts is in `sale_price` already (`supplier_watch._follow`, `Plan.save`). One for
-    the time being is only here, so it ends by itself. ``cost`` asks what the price would be at
-    another cost.
+    the time being is only here, so it ends by itself, and a cost that nobody asks any more
+    (`Plan.cost_is_current`) raises nothing. ``cost`` asks what the price would be at another.
 
     An absent bound is open-ended: no start means "already started", no end
     means "until further notice". The window is half-open — a promotion that
@@ -54,7 +54,12 @@ def effective_price(
     price = plan.sale_price
     if plan.promo_price is not None and plan.promo_window_open_at(at):
         price = plan.promo_price
-    return with_least_profit(plan, price, plan.cost_price if cost is None else cost)
+    if cost is None:
+        if not plan.cost_is_current:
+            return price
+        cost = plan.cost_price
+    # A raised discount goes up in whole thousands, and may not pass the price it is a discount of.
+    return min(with_least_profit(plan, one, cost) for one in (price, plan.sale_price))
 
 
 class MonthlyPrice(NamedTuple):

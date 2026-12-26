@@ -118,11 +118,10 @@ def _known_cost(plan: Plan, supply: supplier_watch.PlanSupplySummary) -> int | N
     """What one unit costs now. The operator's own figure as long as no supplier gives one, and
     nothing where the supplier in use has a price that cannot be counted in toman."""
     # With a least profit, the price of one that has none is not taken (`_follow`).
-    is_closed = supply.supply_state == supplier_watch.OUT_OF_STOCK or (
-        not supply.is_decided and plan.supplier_stock == 0
-    )
-    is_own = plan.min_profit is not None and is_closed
-    return int(plan.cost_price) if supply.current_eval is None or is_own else supply.cost
+    is_own = plan.min_profit is not None and supply.has_none
+    if supply.current_eval is not None and not is_own:
+        return supply.cost
+    return int(plan.cost_price) if plan.has_known_cost or not supply.link_evals else None
 
 
 def plan_money(
