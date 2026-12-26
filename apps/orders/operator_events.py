@@ -51,6 +51,7 @@ _KEEP_TRYING = timedelta(days=10)
 _UNCERTAIN_WAIT_SECONDS = 3600
 _LEASE_SECONDS = 30
 _DAILY_REPORT_TIME = time(0, 5)
+_EMPTY_ATTEMPT = ""
 _enqueue_lock = threading.Lock()
 
 
@@ -765,7 +766,7 @@ def recover_expired_leases(*, now: datetime | None = None) -> int:
         )
         for row in expired:
             row.status = OperatorEvent.Status.PENDING
-            row.attempt_token = ""
+            row.attempt_token = _EMPTY_ATTEMPT
             row.lease_until = None
             row.next_attempt_at = ref
             row.save(update_fields=["status", "attempt_token", "lease_until", "next_attempt_at"])
@@ -852,7 +853,7 @@ def deliver_pending_events(
             ):
                 continue
 
-            locked.attempt_token = ""
+            locked.attempt_token = _EMPTY_ATTEMPT
             locked.lease_until = None
             if send_error is None:
                 locked.status = OperatorEvent.Status.SENT
