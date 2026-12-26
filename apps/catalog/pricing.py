@@ -40,21 +40,21 @@ def with_least_profit(plan: Plan, price: Decimal, cost: Decimal | int) -> Decima
 def effective_price(
     plan: Plan, at: datetime | None = None, *, cost: Decimal | int | None = None
 ) -> Decimal:
-    """The promotional price while its window is open, otherwise the list price.
+    """The promotional price while its window is open, otherwise the list price, and either one
+    raised where it leaves less than the plan's least profit.
 
-    A promotion keeps the plan's least profit as well. The list price needs no look: it was raised
-    when the cost was written (`supplier_watch._follow`, `Plan.save`). ``cost`` asks what the
-    price would be at another cost.
+    A raise that lasts is in `sale_price` already (`supplier_watch._follow`, `Plan.save`). One for
+    the time being is only here, so it ends by itself. ``cost`` asks what the price would be at
+    another cost.
 
     An absent bound is open-ended: no start means "already started", no end
     means "until further notice". The window is half-open — a promotion that
     ends at 10:00 is over at 10:00, not at 10:00:59.
     """
-    price = plan.sale_price if cost is None else with_least_profit(plan, plan.sale_price, cost)
+    price = plan.sale_price
     if plan.promo_price is not None and plan.promo_window_open_at(at):
-        cost = plan.cost_price if cost is None else cost
-        return min(price, with_least_profit(plan, plan.promo_price, cost))
-    return price
+        price = plan.promo_price
+    return with_least_profit(plan, price, plan.cost_price if cost is None else cost)
 
 
 class MonthlyPrice(NamedTuple):

@@ -22,7 +22,7 @@
     <dl class="plan-facts__list">
       <div>
         <dt>{% translate "قیمت فعلی" %}</dt>
-        <dd>{{ pre_code_display }}{% if margin.promo_active %}<small>{% translate "بدون تخفیف" %}: {{ sale_price_display }}</small>{% endif %}</dd>
+        <dd>{{ pre_code_display }}{% if margin.promo_active and margin.pre_code_price < margin.sale_price %}<small>{% translate "بدون تخفیف" %}: {{ sale_price_display }}</small>{% endif %}</dd>
       </div>
       <div>
         <dt>{% translate "قیمت تأمین هر عدد" %}</dt>

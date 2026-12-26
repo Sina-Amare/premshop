@@ -10,7 +10,7 @@
       {% if card.has_no_profit %}
         <span>{% translate "سود حساب نشده" %}</span>
       {% elif card.margin is not None %}
-        <span{% if card.margin_is_estimate %} class="link-card__estimate"{% endif %}>{% if card.margin_is_estimate %}{% translate "برآورد" %}: {% endif %}{% include "admin/catalog/_offer_margin.html" with margin=card.margin loss=card.loss usd=offer.usd_equivalent_price price=card.price plan=card.plan only %}</span>
+        <span{% if card.margin_is_estimate %} class="link-card__estimate"{% endif %}>{% if card.margin_is_estimate %}{% translate "برآورد" %}: {% endif %}{% include "admin/catalog/_offer_margin.html" with margin=card.margin loss=card.loss usd=offer.usd_equivalent_price price=card.own_price plan=card.plan only %}</span>
       {% endif %}
     </p>
     {% if card.source %}<p class="link-card__money"><span{% if card.source_tone %} class="offer__change" data-tone="{{ card.source_tone }}"{% endif %}>{{ card.source }}</span></p>{% endif %}

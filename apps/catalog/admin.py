@@ -432,7 +432,7 @@ class PlanForm(KeepsNewerValues):
         if "cost_price" in self.fields and self.instance.pk:
             box = self.add_prefix("cost_price")
             offer, cost = offer_in_use(self.instance)
-            if offer is not None and cost is None:
+            if offer is not None and cost is None and self.instance.min_profit is None:
                 self.fields["cost_price"].help_text = _(
                     "قیمت تأمین‌کننده هنوز به تومان حساب نشده است. فعلاً اگر قیمت "
                     "فروش از این عدد کمتر باشد، فروش متوقف می‌شود."
@@ -488,7 +488,9 @@ class PlanForm(KeepsNewerValues):
 COST_FIELDS = ("cost_price", "min_profit")
 
 
-def readable_plan_fieldsets(fieldsets: Any, request: HttpRequest, *, may_edit: bool) -> list[Any]:
+def readable_plan_fieldsets(
+    fieldsets: Any, request: HttpRequest, *, hidden: tuple[str, ...]
+) -> list[Any]:
     """A plan's sections as this person may read them (ADR-0014): the supplier is the owner's, and
     what a plan costs is for whoever may change it. The cost is a required field, so an editor
     cannot do without it."""
@@ -496,10 +498,10 @@ def readable_plan_fieldsets(fieldsets: Any, request: HttpRequest, *, may_edit: b
     for name, options in fieldsets:
         if options["fields"] == ["supplier_url"] and not request.user.is_superuser:
             continue
-        if not may_edit:
+        if hidden:
             lines = [
                 (
-                    tuple(field for field in line if field not in COST_FIELDS)
+                    tuple(field for field in line if field not in hidden)
                     if isinstance(line, tuple)
                     else line
                 )
@@ -590,9 +592,14 @@ class PlanInline(StackedInline):
     ]
 
     def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
-        may_edit = self.has_change_permission(request, obj) or self.has_add_permission(request, obj)
-        fieldsets = super().get_fieldsets(request, obj)
-        return readable_plan_fieldsets(fieldsets, request, may_edit=may_edit)
+        hidden: tuple[str, ...] = COST_FIELDS
+        if self.has_change_permission(request, obj):
+            hidden = ()
+        elif self.has_add_permission(request, obj):
+            # A new plan needs its cost. The least profit can wait for whoever may change plans:
+            # the rows of the plans there are would show theirs.
+            hidden = ("min_profit",)
+        return readable_plan_fieldsets(super().get_fieldsets(request, obj), request, hidden=hidden)
 
     def get_extra(self, request: HttpRequest, obj: Any = None, **kwargs: Any) -> int:
         # A new product needs its first plan; on one that has plans, a blank row at the
@@ -818,7 +825,8 @@ def _money(value: Decimal | None) -> str:
 
 
 def price_changes(form: forms.ModelForm) -> list[str]:
-    """Each price `form` changed, as «قیمت فروش از ۲۰۰,۰۰۰ تومان به ۲۵۰,۰۰۰ تومان».
+    """Each price `form` changed, as «قیمت فروش از ۲۰۰,۰۰۰ تومان به ۲۵۰,۰۰۰ تومان», read from
+    the saved plan: a least profit may have raised the sale price past the one typed.
 
     Built with translations off, like Django's own change messages, so the
     history reads the same whichever language the operator had chosen.
@@ -826,9 +834,9 @@ def price_changes(form: forms.ModelForm) -> list[str]:
     with translation.override(None):
         return [
             f"{form.fields[name].label} از {_money(form.initial.get(name))} "
-            f"به {_money(form.cleaned_data.get(name))}"
+            f"به {_money(getattr(form.instance, name))}"
             for name in PRICE_FIELDS
-            if name in form.changed_data
+            if form.initial.get(name) != getattr(form.instance, name)
         ]
 
 
@@ -850,6 +858,12 @@ def with_price_changes(
         changed = entry.get("changed", {})
         if "fields" in changed and changed.get("object") == target:
             changed["fields"] = [f for f in changed["fields"] if f not in labels] + changes
+
+
+def typed_plans(formset: Any) -> list[forms.ModelForm]:
+    """The forms of plans that this save wrote, new ones too."""
+    new = [form for form in formset.extra_forms if form.instance.pk and form.has_changed()]
+    return [*edited_plans(formset), *(form for form in new if form not in formset.deleted_forms)]
 
 
 def edited_plans(formset: Any) -> list[forms.ModelForm]:
@@ -906,7 +920,7 @@ def settle_and_tell(
         repriced=[form.instance.pk for form in edited if SALE_TERMS & {*form.changed_data}],
     )
     for form in edited:
-        if line := raised_line(form.instance.pk, form.cleaned_data.get("sale_price")):
+        if line := raised_line(form):
             messages.info(request, line)
     lines: dict[int, str] = {}
     for plan in with_supply(linked.order_by("sort_order", "id"), request):
@@ -929,15 +943,19 @@ def settle_and_tell(
             warn_if_below_cost(request, plan)
 
 
-def raised_line(plan_id: int, typed: Decimal | None) -> str:
-    """What the least profit has made of the sale price just typed."""
-    plan = Plan.objects.select_related("product").get(pk=plan_id)
-    if typed is None or plan.min_profit is None or plan.sale_price <= typed:
+def raised_line(form: forms.ModelForm) -> str:
+    """What the least profit has made of the prices just typed."""
+    plan = Plan.objects.select_related("product").get(pk=form.instance.pk)
+    typed, discount = form.cleaned_data.get("sale_price"), plan.promo_price
+    if discount is not None and plan.promo_window_open_at(None):
+        typed = discount if {"cost_price", *SALE_TERMS} & {*form.changed_data} else None
+    price = plan.effective_price
+    if typed is None or plan.min_profit is None or price <= typed:
         return ""
-    text = gettext("قیمت فروش پلن «%(plan)s» %(price)s شد تا %(profit)s سود بماند.")
+    text = gettext("قیمت سایت پلن «%(plan)s» %(price)s شد تا %(profit)s سود بماند.")
     return text % {
         "plan": f"\u2068{plan}\u2069",
-        "price": panel_toman(plan.sale_price),
+        "price": panel_toman(price),
         "profit": panel_toman(plan.min_profit),
     }
 
@@ -1818,7 +1836,7 @@ class ProductAdmin(
                 for formset in plans
                 for plan in (*formset.new_objects, *(row for row, _ in formset.changed_objects))
             ],
-            edited=[plan_form for formset in plans for plan_form in edited_plans(formset)],
+            edited=[plan_form for formset in plans for plan_form in typed_plans(formset)],
         )
         if change and "status" in form.changed_data:
             request.product_saved = self._moved(  # type: ignore[attr-defined]
@@ -2088,7 +2106,7 @@ class PlanAdmin(
             if obj is None
             else self.has_change_permission(request, obj)
         )
-        return readable_plan_fieldsets(fieldsets, request, may_edit=may_edit)
+        return readable_plan_fieldsets(fieldsets, request, hidden=() if may_edit else COST_FIELDS)
 
     def lookup_allowed(self, lookup: str, value: Any, request: HttpRequest) -> bool:
         # ?cost_price__gte= and ?supplier_url__startswith= answer with one row or none, so
@@ -2161,7 +2179,7 @@ class PlanAdmin(
     @admin.display(description=_("قیمت"), ordering="sale_price")
     def price(self, obj: Plan) -> str:
         effective = obj.effective_price
-        if effective == obj.sale_price:
+        if not obj.promotion_is_active:
             return amount(effective)
         # The struck original matters here: this page is where a wrong
         # promotion is spotted.

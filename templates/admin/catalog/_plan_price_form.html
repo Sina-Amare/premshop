@@ -20,6 +20,7 @@
     <fieldset class="plan-price__promo">
       <legend>{% if margin.promo_active %}{% blocktranslate with promo=promo_price_display %}قیمت تخفیفی فعلی: {{ promo }}{% endblocktranslate %}{% else %}{% blocktranslate with promo=promo_price_display %}قیمت تخفیفی ثبت‌شده: {{ promo }}{% endblocktranslate %}{% endif %}</legend>
       {% if not margin.promo_active %}<p class="link-card__hint">{% translate "این تخفیف شروع نشده یا تمام شده است و مشتری آن را نمی‌بیند. شروع و پایان آن را در «ویرایش پلن» تنظیم کنید." %}</p>{% endif %}
+      {% if margin.promo_active and margin.pre_code_price > plan.promo_price %}<p class="link-card__hint">{% blocktranslate with price=pre_code_display %}با این تخفیف، حداقل سود نمی‌ماند. قیمت سایت الان {{ price }} است.{% endblocktranslate %}</p>{% endif %}
       <input type="hidden" name="promo_shown" value="{{ price_form.shown_promo }}">
       <label class="offer-check"><input type="radio" name="promo_action" value="keep"{% if price_form.promo_action == "keep" %} checked{% endif %}> <span>{% translate "نگه داشتن تخفیف فعلی" %}</span></label>
       <label class="offer-check"><input type="radio" name="promo_action" value="clear"{% if price_form.promo_action == "clear" %} checked{% endif %}> <span>{% translate "حذف تخفیف فعلی" %}</span></label>

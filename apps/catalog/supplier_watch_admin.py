@@ -117,7 +117,9 @@ def _share_of_price(amount: int, price: Any) -> str:
 def _known_cost(plan: Plan, supply: supplier_watch.PlanSupplySummary) -> int | None:
     """What one unit costs now. The operator's own figure as long as no supplier gives one, and
     nothing where the supplier in use has a price that cannot be counted in toman."""
-    return int(plan.cost_price) if supply.current_eval is None else supply.cost
+    # With a least profit, the price of one that has run out is not taken (`_follow`).
+    is_own = plan.min_profit is not None and supply.supply_state == supplier_watch.OUT_OF_STOCK
+    return int(plan.cost_price) if supply.current_eval is None or is_own else supply.cost
 
 
 def plan_money(
@@ -236,6 +238,16 @@ def outcome(plan_id: int) -> tuple[str, str]:
     usdt_rate = supplier_watch.usdt_rate_of(supplier_watch.get_watch_settings())
     supply = _supply_of(plan, links, usdt_rate=usdt_rate, now=now)
     text, tone = _outcome_of(plan, supply, usdt_rate=usdt_rate, now=now)
+    if plan.min_profit is not None:
+        # What was just done may have raised it.
+        price = pricing.effective_price(plan, at=now)
+        now_at = gettext("قیمت سایت %(price)s است.") % {"price": formatting.panel_toman(price)}
+        text = f"{text} {now_at}"
+        if price > plan.sale_price:
+            passing = gettext(
+                "این قیمت موقتی است و با برگشتن پلن به تأمین‌کننده‌ی قبلی پایین می‌آید."
+            )
+            text = f"{text} {passing}"
     held = _held_back(plan) if links else ""
     if held:
         return f"{text} {held}", "problem" if tone == "problem" else "attention"
@@ -326,9 +338,6 @@ def _outcome_of(
         text = gettext("هر عدد را %(cost)s از %(supplier)s می‌خرید و هر فروش %(profit)s دارد.")
     is_plain = not lines and supply.cost is not None and supply.cost <= price
     lines.append(text % money)
-    if plan.min_profit is not None:
-        # What was just done may have raised it.
-        lines.append(gettext("قیمت سایت %(price)s است.") % money)
     return " ".join(lines), "done" if is_plain else "attention"
 
 
@@ -1570,10 +1579,14 @@ def supplier_watch_plan_approve_view(
             confirm_loss=_agreed_price(submitted["confirm_loss"]),
         )
     except supplier_watch.WatchServiceError as exc:
+        plan = _plan_or_404(plan_id)
+        if exc.code == "plan_changed":
+            token = request.POST["price_token"].strip()
+            submitted = supplier_watch.with_newer_prices(submitted, token, plan)
         context = _build_plan_review_context(
             admin_instance,
             request,
-            _plan_or_404(plan_id),
+            plan,
             approval_error=exc.message,
             submitted_form=submitted,
         )

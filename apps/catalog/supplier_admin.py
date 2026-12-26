@@ -999,7 +999,7 @@ def _stopped_for_loss() -> set[int]:
 
 
 def _least_profit_prices() -> dict[int, Decimal]:
-    return dict(Plan.objects.exclude(min_profit=None).values_list("pk", "sale_price"))
+    return {plan.pk: plan.effective_price for plan in Plan.objects.exclude(min_profit=None)}
 
 
 def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decimal]) -> None:
@@ -1022,7 +1022,7 @@ def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decima
         )
     prices = _least_profit_prices().items()
     if raised := sum(price > prices_before.get(plan, price) for plan, price in prices):
-        text = gettext("با این نرخ، قیمت فروش %(count)s پلن بالا رفت تا حداقل سودشان بماند.")
+        text = gettext("با این نرخ، قیمت سایت %(count)s پلن بالا رفت تا حداقل سودشان بماند.")
         messages.info(request, text % {"count": formatting.to_panel_digits(raised)})
     # One whose supplier has none left stays closed after the loss.
     ended = Plan.objects.filter(pk__in=stopped_before - stopped_now)

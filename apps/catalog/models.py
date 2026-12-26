@@ -1656,13 +1656,14 @@ class Plan(ChecksNameTheirField, PageRow):
 
     @property
     def promotion_is_active(self) -> bool:
-        return self.effective_price != self.sale_price
+        # A price raised for the least profit can stand above the list price, and is no discount.
+        return self.effective_price < self.sale_price
 
     @property
     def discount_percent(self) -> int:
         return (
             int((self.sale_price - self.effective_price) * 100 / self.sale_price)
-            if self.sale_price
+            if self.promotion_is_active
             else 0
         )
 
