@@ -36,16 +36,20 @@ def report_many_openings() -> None:
     tell_of_many_openings()
 
 
-@db_task(retries=3, retry_delay=60)
-def send_operator_order_event(
-    event_name: str, occurrence_id: int, order_id: int, item_id: int | None = None
-) -> bool:
-    return operator_events.deliver_order_event(event_name, occurrence_id, order_id, item_id=item_id)
+@db_task()
+def deliver_operator_events_now() -> int:
+    return operator_events.deliver_pending_events()
 
 
-# 23:30 in Tehran (UTC+03:30): huey reads a crontab in UTC.
-@db_periodic_task(crontab(hour="20", minute="0"))
-def send_daily_events_report() -> bool:
+@db_periodic_task(crontab(minute="*"))
+def deliver_operator_events() -> int:
+    operator_events.ensure_daily_report()
+    return operator_events.deliver_pending_events()
+
+
+# 00:05 in Tehran (UTC+03:30): huey reads a crontab in UTC.
+@db_periodic_task(crontab(hour="20", minute="35"))
+def send_daily_events_report() -> int:
     return operator_events.send_daily_report()
 
 

@@ -194,6 +194,9 @@ def undo_payment(*, payment_id: int, actor: User, reason: str) -> Payment:
         status=UnmatchedMoney.Status.OPEN, payment=None, closed_by=None, closed_at=None
     )
     mark_order_unpaid(order=order, actor=account, note=reason)
+    from apps.orders import operator_events
+
+    operator_events.record_payment_undone(order, payment)
     return payment
 
 
@@ -290,6 +293,7 @@ def execute_refunds(
         )
     if not early and (said := sent_early(refunds, executed_at)):
         raise ValidationError(said, code="before_debt")
+    moves = []
     for refund in refunds:
         refund.status = Refund.Status.EXECUTED
         refund.destination_kind, refund.destination_last4 = destination_kind, destination_last4
@@ -304,7 +308,14 @@ def execute_refunds(
                 "executed_at",
             ]
         )
-        mark_item_refunded(item=items[refund.order_item_id], refund=refund, actor=account)
+        moves.append(
+            mark_item_refunded(item=items[refund.order_item_id], refund=refund, actor=account)
+        )
+    from apps.orders import operator_events
+
+    operator_events.record_refunds_executed(
+        order, refunds, first_event_id=moves[0].pk, executed_at=executed_at
+    )
     return refunds
 
 
@@ -377,6 +388,11 @@ def return_transfer(
         )
     # One transfer, one message, whatever it carried.
     events.emit("refund_returned", moves[0].pk, order.pk)
+    from apps.orders import operator_events
+
+    operator_events.record_refunds_returned(
+        order, together, first_event_id=moves[0].pk, returned_on=returned_on, at=now
+    )
     return together
 
 
