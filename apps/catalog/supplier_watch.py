@@ -61,7 +61,7 @@ from apps.catalog.models import (
 )
 from apps.core import formatting, telegram
 from apps.core import telegram_emoji as emoji
-from apps.core.operator_alert import isolate_ltr
+from apps.core.operator_alert import FSI, LRI, PDI, isolate_ltr, isolate_name
 from apps.core.panel_links import panel_url
 
 logger = logging.getLogger(__name__)
@@ -1079,12 +1079,15 @@ _ALERT_KIND_ICON: dict[str, str] = {
 
 
 def _isolate_latin_value(line: str) -> str:
-    """Keep Latin supplier/product names after a Persian colon from reversing the line in RTL."""
-    if ": " not in line:
+    """Isolate mixed Latin/Persian names after a Persian colon using first-strong isolation."""
+    if any(ch in line for ch in (LRI, FSI, PDI)) or ": " not in line:
         return line
     label, value = line.split(": ", 1)
     if any("A" <= ch <= "Z" or "a" <= ch <= "z" for ch in value):
-        return f"{label}: {isolate_ltr(value)}"
+        if " · " in value:
+            head, tail = value.split(" · ", 1)
+            return f"{label}: {isolate_name(head)} · {tail}"
+        return f"{label}: {isolate_name(value)}"
     return line
 
 
@@ -1523,7 +1526,7 @@ def _tell_of_supply(
         refresh_job=refresh_job,
         title=f"{title}: {plan_label}",
         body_html=_format_alert_body(
-            headline=f"{title}: {plan_label}",
+            headline=f"{title}: {isolate_name(plan.product.name)} · {plan.title}",
             lines=lines,
             panel_url=panel_url("admin:catalog_product_supplier_watch_plan", plan.pk),
             kind=kind,
@@ -1561,7 +1564,7 @@ def _tell_of_price(
     title = f"{word} قیمت تأمین‌کننده ({pct_text}٪): {plan_label}"
     lines = [
         f"تأمین‌کننده: {ev.supplier.label}",
-        f"قیمت تأمین‌کننده: {old_disp} ← {new_disp}",
+        f"قیمت تأمین‌کننده: {isolate_ltr(old_disp)} ← {isolate_ltr(new_disp)}",
     ]
     if supply.cost is not None:
         price = pricing.effective_price(plan, at=now)
@@ -1583,7 +1586,7 @@ def _tell_of_price(
         refresh_job=refresh_job,
         title=title,
         body_html=_format_alert_body(
-            headline=title,
+            headline=f"{word} قیمت تأمین‌کننده ({pct_text}٪): {isolate_name(plan.product.name)} · {plan.title}",
             lines=lines,
             panel_url=panel_url("admin:catalog_product_supplier_watch_plan", plan.pk),
             kind=SupplierAlert.Kind.PRICE_HIKE if went_up else SupplierAlert.Kind.PRICE_DROP,
@@ -1815,7 +1818,10 @@ def _tell_of_other_products(
             refresh_job=refresh_job,
             title=title,
             body_html=_format_alert_body(
-                headline=title,
+                headline=(
+                    f"پیشنهاد متصل به این پلن عوض شده است: "
+                    f"{isolate_name(plan.product.name)} · {plan.title}"
+                ),
                 lines=[
                     f"تأمین‌کننده: {supplier.label}",
                     f"نام پیشنهاد: {link.supplier_item.name}",

@@ -13,18 +13,24 @@ from apps.core import telegram
 from apps.core.email import send_templated_email
 
 logger = logging.getLogger(__name__)
-# Left-to-right isolate keeps Latin product names, supplier labels, and IPs from flipping RTL lines.
-LRI, PDI = "\u2066", "\u2069"
+# Unicode bidi isolates: LRI for strictly left-to-right tokens (amounts, IPs, handles),
+# FSI for mixed names whose reading direction should follow their first strong character.
+LRI, FSI, PDI = "\u2066", "\u2068", "\u2069"
 
 
 def isolate_ltr(text: str) -> str:
-    """Wrap a Latin or numeric token so Telegram renders it cleanly inside a Persian line."""
+    """Wrap a strictly left-to-right token (currency amount, IP, handle) inside a Persian line."""
     return f"{LRI}{text}{PDI}" if text else ""
 
 
+def isolate_name(text: str) -> str:
+    """Wrap a product or supplier name with first-strong isolation so Persian names stay RTL."""
+    return f"{FSI}{text}{PDI}" if text else ""
+
+
 def code_html(value: str) -> str:
-    """Render an escaped monospace token isolated left-to-right."""
-    return f"<code>{LRI}{escape(value)}{PDI}</code>"
+    """Render an escaped monospace token isolated left-to-right without hidden chars inside <code>."""
+    return f"{LRI}<code>{escape(value)}</code>{PDI}"
 
 
 def panel_button(

@@ -41,8 +41,7 @@ from apps.core import ratelimit, sms, support
 from apps.core import telegram_emoji as emoji
 from apps.core.email import send_templated_email
 from apps.core.formatting import format_jalali, to_persian_digits
-from apps.core.operator_alert import code_html, event_card, panel_button, tell_operator
-from apps.core.panel_links import panel_url
+from apps.core.operator_alert import code_html, event_card, tell_operator
 from apps.core.sessions import login_session
 
 logger = logging.getLogger(__name__)
@@ -205,38 +204,43 @@ def deliver_panel_sign_in_alert(
     if ip:
         rows.append(("نشانی شبکه", code_html(ip)))
 
-    silent = False
-    button_style = "danger"
     if outcome == PanelSignInEvent.Outcome.WRONG_CODE:
         icon, title = emoji.ALERT, "هشدار ورود ناموفق به پنل"
         rows.append(("وضعیت", "رمز عبور درست بود اما کد احراز هویت اشتباه وارد شد"))
-        footer = "ممکن است رمز عبور لو رفته باشد؛ همین حالا رمز عبور این حساب را عوض کنید."
+        footer = (
+            "این یعنی رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید."
+        )
     elif outcome == PanelSignInEvent.Outcome.NO_KEY:
         icon, title = emoji.ALERT, "هشدار ورود ناموفق به پنل"
         rows.append(("وضعیت", "رمز عبور درست بود اما کلید احراز هویت تنظیم نشده است"))
-        footer = "اگر این کار خودتان نبوده، همین حالا رمز عبور این حساب را عوض کنید."
+        footer = (
+            "اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. "
+            "همین حالا رمز عبور آن را عوض کنید."
+        )
     elif outcome == "key_unreadable":
         icon, title = emoji.ALERT, "هشدار ورود ناموفق به پنل"
         rows.append(
             ("وضعیت", "رمز عبور درست بود اما نتوانستیم کلید احراز هویت این حساب را بخوانیم")
         )
         footer = (
-            "اگر این کار خودتان نبوده، رمز عبور را عوض کنید و کلید احراز هویت را دوباره بسازید."
+            "اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. "
+            "رمز عبور را عوض کنید و کلید احراز هویت را از روی سرور دوباره بسازید."
         )
     elif used_backup_code:
         icon, title = emoji.KEY, "ورود به پنل مدیریت با کد پشتیبان"
         rows.append(("روش ورود", "یکی از کدهای پشتیبان"))
-        footer = "اگر این ورود کار خودتان نیست، از روی سرور رمز عبور و کلید احراز هویت را عوض کنید."
+        footer = (
+            "اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت "
+            "این حساب را عوض کنید."
+        )
     else:
         icon, title = emoji.LOCK, "ورود به پنل مدیریت"
-        silent = True
-        button_style = "primary"
-        footer = "اگر این ورود کار خودتان نیست، رمز عبور و کلید احراز هویت را عوض کنید."
+        footer = (
+            "اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت "
+            "این حساب را عوض کنید."
+        )
 
     tg_body = event_card(icon, title, rows, footer=footer, raw_values=True)
-    buttons = panel_button(
-        f"{emoji.HOME} باز کردن پنل مدیریت", panel_url("admin:index"), style=button_style
-    )
 
     tell_operator(
         f"panel sign-in alert (event={event_id}, outcome={outcome})",
@@ -249,8 +253,7 @@ def deliver_panel_sign_in_alert(
             "used_backup_code": used_backup_code,
             "happened_at": happened_at,
         },
-        silent=silent,
-        buttons=buttons,
+        silent=False,
     )
 
 
