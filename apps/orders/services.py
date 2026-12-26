@@ -698,14 +698,11 @@ def _cancel_paid(
     item.status, item.cancel_reason = OrderItem.Status.CANCELLED, reason
     item.save(update_fields=["status", "cancel_reason"])
     event = _input_event(item, account, before, note, notification="item_cancelled")
-    refund = (
+    if amount:
         Refund.objects.create(order_item=item, amount=amount, created_by=account)
-        if amount
-        else None
-    )
     from apps.orders import operator_events
 
-    operator_events.record_item_cancelled(item, event, refund)
+    operator_events.record_item_cancelled(item, event)
     plan = plans[item.plan_id]
     if (
         reason == OrderItem.CancelReason.INPUT_TIMEOUT

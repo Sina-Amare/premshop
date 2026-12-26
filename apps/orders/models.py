@@ -714,7 +714,8 @@ class OperatorEvent(models.Model):
     last_attempt_at = models.DateTimeField(null=True, blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
     last_error = models.CharField(max_length=120, blank=True, default="")
-    delivery_uncertain = models.BooleanField(default=False)
+    # Sends that may have arrived although no answer came.
+    unsure_sends = models.PositiveSmallIntegerField(default=0)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
 
     class Meta:

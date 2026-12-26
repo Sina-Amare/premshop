@@ -135,7 +135,7 @@ class PanelSite(UnfoldAdminSite):
         return [url for url in super().get_urls() if getattr(url, "name", "") != "view_on_site"]
 
     def each_context(self, request: HttpRequest) -> dict[str, Any]:
-        from apps.core import email_log, quota_notices, sms_log, workers
+        from apps.core import quota_notices, workers
 
         context = super().each_context(request)
         # Every page starts at the same edge. Unfold centres all but the wide lists in a frame of
@@ -172,44 +172,19 @@ class PanelSite(UnfoldAdminSite):
                 context["stopped_work"] = {"start_url": workers.start_url(request.user)}
         # The counts belong to the mail history, so they show to whoever may read it.
         if request.user.is_staff and request.user.has_perm("core.view_mailattempt"):
-            try:
-                totals = email_log.usage()
-                context["mail_quota"] = totals
-                if totals.get("unavailable"):
-                    totals["error"] = True
-                else:
-                    daily, monthly = totals["daily"], totals["monthly_brake"]
-                    daily_limit, monthly_limit = email_log.DAILY_LIMIT, email_log.MONTHLY_LIMIT
-                    exhausted = daily >= daily_limit or totals["monthly"] >= monthly_limit
-                    provider_full = not exhausted and monthly >= monthly_limit
-                    totals.update(
-                        daily_limit=daily_limit,
-                        monthly_limit=monthly_limit,
-                        daily_remaining=max(0, daily_limit - daily),
-                        monthly_remaining=max(0, monthly_limit - monthly),
-                        warning=daily >= daily_limit * 0.8 or monthly >= monthly_limit * 0.8,
-                        reserve=daily >= daily_limit - email_log.DAILY_RESERVE
-                        or monthly >= monthly_limit - email_log.MONTHLY_RESERVE,
-                        exhausted=exhausted,
-                        provider_full=provider_full,
-                        error=exhausted or provider_full or bool(totals.get("provider_error")),
-                        show_reading=totals.get("provider_enabled")
-                        and place == "core_mailattempt_changelist"
-                        and "mail" in counts,
-                    )
-            except Exception:  # noqa: BLE001 — the panel must explain an accounting outage
-                context["mail_quota"] = {"error": True, "unavailable": True}
+            mail = context["mail_quota"] = quota_notices.mail_quota()
+            mail["show_reading"] = (
+                mail.get("provider_enabled")
+                and place == "core_mailattempt_changelist"
+                and "mail" in counts
+            )
         if request.user.is_staff and request.user.has_perm("core.view_smsattempt"):
-            try:
-                sms_state = sms_log.usage()
-                sms_state["show_reading"] = (
-                    sms_state.get("provider_enabled")
-                    and place == "core_smsattempt_changelist"
-                    and "sms" in counts
-                )
-                context["sms_quota"] = sms_state
-            except Exception:  # noqa: BLE001 — the panel must explain an accounting outage
-                context["sms_quota"] = {"error": True, "unavailable": True}
+            sms = context["sms_quota"] = quota_notices.sms_quota()
+            sms["show_reading"] = (
+                sms.get("provider_enabled")
+                and place == "core_smsattempt_changelist"
+                and "sms" in counts
+            )
         context["quota_notices"] = quota_notices.notices(
             context.get("mail_quota"), context.get("sms_quota"), readings=counts
         )

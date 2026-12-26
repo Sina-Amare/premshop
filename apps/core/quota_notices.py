@@ -14,6 +14,7 @@ from typing import Any
 
 from django.utils.translation import gettext as _
 
+from apps.core import email_log, sms_log
 from apps.core.formatting import panel_decimal, panel_jalali, to_panel_digits
 
 
@@ -44,6 +45,40 @@ class QuotaNotice:
 def _isolated(value: datetime | None) -> str:
     """A date as one run inside the sentence, without markup."""
     return f"\u2068{panel_jalali(value)}\u2069"
+
+
+def mail_quota() -> dict[str, Any]:
+    """The shop's mail counts with what they mean for sending."""
+    try:
+        totals = email_log.usage()
+        if totals.get("unavailable"):
+            return {**totals, "error": True}
+        daily, monthly = totals["daily"], totals["monthly_brake"]
+        daily_limit, monthly_limit = email_log.DAILY_LIMIT, email_log.MONTHLY_LIMIT
+        exhausted = daily >= daily_limit or totals["monthly"] >= monthly_limit
+        provider_full = not exhausted and monthly >= monthly_limit
+        return {
+            **totals,
+            "daily_limit": daily_limit,
+            "monthly_limit": monthly_limit,
+            "daily_remaining": max(0, daily_limit - daily),
+            "monthly_remaining": max(0, monthly_limit - monthly),
+            "warning": daily >= daily_limit * 0.8 or monthly >= monthly_limit * 0.8,
+            "reserve": daily >= daily_limit - email_log.DAILY_RESERVE
+            or monthly >= monthly_limit - email_log.MONTHLY_RESERVE,
+            "exhausted": exhausted,
+            "provider_full": provider_full,
+            "error": exhausted or provider_full or bool(totals.get("provider_error")),
+        }
+    except Exception:  # noqa: BLE001 — the reader must be told of an accounting outage
+        return {"error": True, "unavailable": True}
+
+
+def sms_quota() -> dict[str, Any]:
+    try:
+        return sms_log.usage()
+    except Exception:  # noqa: BLE001 — the reader must be told of an accounting outage
+        return {"error": True, "unavailable": True}
 
 
 def mail_lines(quota: Mapping[str, Any]) -> list[QuotaLine]:

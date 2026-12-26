@@ -73,7 +73,7 @@ class Migration(migrations.Migration):
                 ("last_attempt_at", models.DateTimeField(blank=True, null=True)),
                 ("sent_at", models.DateTimeField(blank=True, null=True)),
                 ("last_error", models.CharField(blank=True, default="", max_length=120)),
-                ("delivery_uncertain", models.BooleanField(default=False)),
+                ("unsure_sends", models.PositiveSmallIntegerField(default=0)),
                 (
                     "created_at",
                     models.DateTimeField(default=django.utils.timezone.now, editable=False),

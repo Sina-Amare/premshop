@@ -47,12 +47,6 @@ def deliver_operator_events() -> int:
     return operator_events.deliver_pending_events()
 
 
-# 00:05 in Tehran (UTC+03:30): huey reads a crontab in UTC.
-@db_periodic_task(crontab(hour="20", minute="35"))
-def send_daily_events_report() -> int:
-    return operator_events.send_daily_report()
-
-
 @db_periodic_task(crontab(minute="*"))
 def sweep_unpaid_orders() -> int:
     began = timezone.now()

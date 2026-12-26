@@ -1086,7 +1086,7 @@ def _isolate_latin_value(line: str) -> str:
     if any("A" <= ch <= "Z" or "a" <= ch <= "z" for ch in value):
         if " · " in value:
             head, tail = value.split(" · ", 1)
-            return f"{label}: {isolate_name(head)} · {tail}"
+            return f"{label}: {isolate_name(head)} · {isolate_name(tail)}"
         return f"{label}: {isolate_name(value)}"
     return line
 
@@ -1526,7 +1526,7 @@ def _tell_of_supply(
         refresh_job=refresh_job,
         title=f"{title}: {plan_label}",
         body_html=_format_alert_body(
-            headline=f"{title}: {isolate_name(plan.product.name)} · {plan.title}",
+            headline=f"{title}: {isolate_name(plan.product.name)} · {isolate_name(plan.title)}",
             lines=lines,
             panel_url=panel_url("admin:catalog_product_supplier_watch_plan", plan.pk),
             kind=kind,
@@ -1586,7 +1586,7 @@ def _tell_of_price(
         refresh_job=refresh_job,
         title=title,
         body_html=_format_alert_body(
-            headline=f"{word} قیمت تأمین‌کننده ({pct_text}٪): {isolate_name(plan.product.name)} · {plan.title}",
+            headline=f"{word} قیمت تأمین‌کننده ({pct_text}٪): {isolate_name(plan.product.name)} · {isolate_name(plan.title)}",
             lines=lines,
             panel_url=panel_url("admin:catalog_product_supplier_watch_plan", plan.pk),
             kind=SupplierAlert.Kind.PRICE_HIKE if went_up else SupplierAlert.Kind.PRICE_DROP,
@@ -1820,7 +1820,7 @@ def _tell_of_other_products(
             body_html=_format_alert_body(
                 headline=(
                     f"پیشنهاد متصل به این پلن عوض شده است: "
-                    f"{isolate_name(plan.product.name)} · {plan.title}"
+                    f"{isolate_name(plan.product.name)} · {isolate_name(plan.title)}"
                 ),
                 lines=[
                     f"تأمین‌کننده: {supplier.label}",

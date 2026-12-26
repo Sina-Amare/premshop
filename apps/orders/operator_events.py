@@ -18,17 +18,16 @@ from html import escape
 from typing import Any
 
 from django.conf import settings
-from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef, Sum
+from django.db import DatabaseError, IntegrityError, transaction
+from django.db.models import Count, Max, Sum
 from django.utils import timezone
 from huey.contrib.djhuey import HUEY
 from huey.storage import MemoryStorage
 
 from apps.catalog.models import SupplierAlert
-from apps.core import telegram
+from apps.core import quota_notices, telegram
 from apps.core import telegram_emoji as emoji
 from apps.core.formatting import format_jalali, format_toman, to_persian_digits
-from apps.core.models import MailCycleReading, SmsCreditReading
 from apps.core.operator_alert import (
     event_card,
     isolate_name,
@@ -45,12 +44,15 @@ from apps.payments.selectors import reconciliation
 
 logger = logging.getLogger(__name__)
 
-# Backoff ladder mirrors customer notifications (ADR-0010): 1m, 5m, 15m, 1h, then 6h for 10 days.
-_BACKOFF_SECONDS = (60, 300, 900, 3600, 21600)
+# A customer's message has an email behind it and may wait six hours; a card has nothing, so it
+# keeps to every quarter of an hour. A run stops at its first failure, so a try costs one call.
+_BACKOFF_SECONDS = (60, 300, 900)
 _KEEP_TRYING = timedelta(days=10)
-_UNCERTAIN_WAIT_SECONDS = 3600
+# A card that comes twice harms less than one that never comes, up to a point.
+_UNSURE_SENDS = 10
 _LEASE_SECONDS = 30
 _DAILY_REPORT_TIME = time(0, 5)
+_MISSED_REPORTS = 10
 _EMPTY_ATTEMPT = ""
 _enqueue_lock = threading.Lock()
 
@@ -74,8 +76,8 @@ def _item_label(item: OrderItem) -> str:
     product = str(item.product_snapshot.get("name") or "")
     plan_title = str(item.product_snapshot.get("plan_title") or "")
     if product and plan_title:
-        return f"{isolate_name(product)} · {plan_title}"
-    return isolate_name(product) or plan_title
+        return f"{isolate_name(product)} · {isolate_name(plan_title)}"
+    return isolate_name(product or plan_title)
 
 
 def _summarize_items(items: Sequence[OrderItem], *, max_groups: int = 4) -> str:
@@ -99,7 +101,11 @@ def _summarize_items(items: Sequence[OrderItem], *, max_groups: int = 4) -> str:
         else:
             parts.append(label)
     if len(entries) > max_groups:
-        parts.append(f"و {to_persian_digits(len(entries) - max_groups)} مورد دیگر")
+        rest = entries[max_groups:]
+        units = sum(count for _, count in rest)
+        parts.append(
+            f"و {to_persian_digits(len(rest))} محصول دیگر ({to_persian_digits(units)} عدد)"
+        )
     return "، ".join(parts)
 
 
@@ -141,7 +147,11 @@ def _schedule_delivery() -> None:
         finally:
             _enqueue_lock.release()
 
-    threading.Thread(target=run, name="operator-event-enqueue", daemon=True).start()
+    try:
+        threading.Thread(target=run, name="operator-event-enqueue", daemon=True).start()
+    except RuntimeError as error:
+        _enqueue_lock.release()
+        logger.warning("operator event delivery not queued: %s", error)
 
 
 def _record(
@@ -177,6 +187,10 @@ def _record(
             )
     except IntegrityError:
         return None
+    except DatabaseError as error:
+        # The order goes on without its card.
+        logger.error("operator event %s not recorded: %s", kind, type(error).__name__)
+        return None
     if created and row.status == OperatorEvent.Status.PENDING:
         transaction.on_commit(_schedule_delivery)
     return row if created else None
@@ -189,7 +203,6 @@ def record_order_placed(order: Order, *, at: datetime) -> OperatorEvent | None:
         order=order,
         occurrence_id=order.pk,
         event_at=at,
-        payload={"unpaid_expires_at": order.unpaid_expires_at.isoformat()},
     )
 
 
@@ -262,9 +275,7 @@ def record_customer_claim(item: OrderItem, event: OrderItemEvent) -> OperatorEve
     )
 
 
-def record_item_cancelled(
-    item: OrderItem, event: OrderItemEvent, refund: Refund | None = None
-) -> OperatorEvent | None:
+def record_item_cancelled(item: OrderItem, event: OrderItemEvent) -> OperatorEvent | None:
     return _record(
         dedupe_key=f"item_cancelled:{event.pk}",
         kind=OperatorEvent.Kind.ITEM_CANCELLED,
@@ -275,7 +286,6 @@ def record_item_cancelled(
         payload={
             "by_system": event.actor == OrderItemEvent.Actor.SYSTEM,
             "cancel_reason": item.cancel_reason or "",
-            "refund_amount": str(refund.amount) if refund is not None else None,
         },
     )
 
@@ -349,21 +359,30 @@ def record_refunds_returned(
 def ensure_daily_report(
     day: date | None = None, *, now: datetime | None = None
 ) -> OperatorEvent | None:
-    """Record one durable daily-report row for a completed Tehran day if not already recorded."""
+    """Record one row for each finished Tehran day that has none yet; return the last one made."""
     ref = now or timezone.now()
     if day is None:
         local = timezone.localtime(ref, TEHRAN)
         if local.time() < _DAILY_REPORT_TIME:
             return None
-        report_day = local.date() - timedelta(days=1)
+        day = local.date() - timedelta(days=1)
+        last = OperatorEvent.objects.filter(kind=OperatorEvent.Kind.DAILY_REPORT).aggregate(
+            last=Max("report_day")
+        )["last"]
+        # After a stop of more than a night, the days in between get their report too.
+        missed = min((day - last).days, _MISSED_REPORTS) if last else 1
     else:
-        report_day = day
-    return _record(
-        dedupe_key=f"daily_report:{report_day.isoformat()}",
-        kind=OperatorEvent.Kind.DAILY_REPORT,
-        report_day=report_day,
-        event_at=ref,
-    )
+        missed = 1
+    row = None
+    for back in reversed(range(missed)):
+        report_day = day - timedelta(days=back)
+        row = _record(
+            dedupe_key=f"daily_report:{report_day.isoformat()}",
+            kind=OperatorEvent.Kind.DAILY_REPORT,
+            report_day=report_day,
+            event_at=ref,
+        )
+    return row
 
 
 def build_event_card(
@@ -428,13 +447,11 @@ def _build_order_placed(
     items = list(order.items.defer("customer_input").order_by("pk"))
     if not items or not all(it.status == OrderItem.Status.PENDING_PAYMENT for it in items):
         return None
-    raw_deadline = row.payload.get("unpaid_expires_at")
-    deadline = datetime.fromisoformat(raw_deadline) if raw_deadline else order.unpaid_expires_at
     rows = [
         ("سفارش", _order_ref(order.order_number)),
         ("محصولات", _summarize_items(items)),
         ("مبلغ کل", _toman(order.total_amount)),
-        ("مهلت پرداخت", _moment(deadline)),
+        ("مهلت پرداخت", _moment(order.unpaid_expires_at)),
         ("زمان ثبت", _moment(row.event_at)),
     ]
     msg = event_card(emoji.ORDER, "سفارش جدید ثبت شد", rows)
@@ -576,8 +593,9 @@ def _build_delivery_completed(
                 loss_label="ضرر کل این مورد" if is_replacement else "ضرر این مورد",
             )
         )
-    raw_expires = payload.get("expires_at")
-    expires = date.fromisoformat(raw_expires) if raw_expires else item.expires_at
+    # An empty date is this delivery's own: the item may hold a later replacement's.
+    raw_expires = payload.get("expires_at", item.expires_at and item.expires_at.isoformat())
+    expires = date.fromisoformat(raw_expires) if raw_expires else None
     if expires is not None:
         rows.append(("پایان اشتراک", format_jalali(expires)))
     rows.append(("زمان", _moment(row.event_at)))
@@ -592,7 +610,10 @@ def _build_customer_claim(
     event: OrderItemEvent | None,
     url: str,
 ) -> tuple[str, bool, list[list[dict[str, Any]]] | None] | None:
-    if item.status != OrderItem.Status.REPLACEMENT_REQUESTED:
+    if (
+        item.status != OrderItem.Status.REPLACEMENT_REQUESTED
+        or item.events.filter(pk__gt=row.occurrence_id or 0).exists()
+    ):
         return None
     raw_reason = row.payload.get("claim_reason") or (event.claim_reason if event else "")
     reason = ""
@@ -633,22 +654,19 @@ def _build_item_cancelled(
         if reason_code in OrderItem.CancelReason.values
         else ""
     )
-    raw_refund = payload.get("refund_amount")
-    if "refund_amount" in payload:
-        refund_amount = Decimal(raw_refund) if raw_refund is not None else None
-    else:
-        refund = Refund.objects.filter(order_item=item).order_by("-pk").first()
-        refund_amount = refund.amount if refund is not None else None
+    refund = Refund.objects.filter(order_item=item).first()
     rows = [
         ("سفارش", _order_ref(order.order_number)),
         ("محصول", _item_label(item)),
     ]
     if reason_label:
         rows.append(("علت", reason_label))
-    if refund_amount is not None:
-        rows.append(("بازپرداخت در انتظار واریز", _toman(refund_amount)))
-    else:
+    if refund is None:
         rows.append(("بازپرداخت", "ندارد"))
+    elif refund.status == Refund.Status.EXECUTED:
+        rows.append(("بازپرداخت واریزشده", _toman(refund.amount)))
+    else:
+        rows.append(("بازپرداخت در انتظار واریز", _toman(refund.amount)))
     rows.append(("زمان", _moment(row.event_at)))
     title = "لغو خودکار به‌علت نرسیدن اطلاعات" if by_system else "محصول لغو شد"
     msg = event_card(emoji.CANCEL, title, rows)
@@ -657,20 +675,19 @@ def _build_item_cancelled(
 
 def _build_unpaid_cancelled(
     row: OperatorEvent, order: Order, url: str
-) -> tuple[str, bool, list[list[dict[str, Any]]] | None]:
+) -> tuple[str, bool, list[list[dict[str, Any]]] | None] | None:
+    items = list(order.items.defer("customer_input").order_by("pk"))
+    if any(it.status != OrderItem.Status.CANCELLED for it in items):
+        return None  # paid late, and going on
     payload = row.payload or {}
     reason_code = payload.get("cancel_reason") or ""
     actor = payload.get("actor") or ""
     if reason_code == OrderItem.CancelReason.EXPIRED_UNPAID or actor == OrderItemEvent.Actor.SYSTEM:
-        title = "مهلت پرداخت سفارش تمام شد"
         who = "پایان مهلت پرداخت"
     elif reason_code == OrderItem.CancelReason.OPERATOR or actor == OrderItemEvent.Actor.OPERATOR:
-        title = "سفارش پرداخت‌نشده لغو شد"
         who = "پشتیبانی پیش از پرداخت لغو کرد"
     else:
-        title = "سفارش پرداخت‌نشده لغو شد"
         who = "مشتری پیش از پرداخت لغو کرد"
-    items = list(order.items.defer("customer_input").order_by("pk"))
     rows = [
         ("سفارش", _order_ref(order.order_number)),
         ("محصولات", _summarize_items(items)),
@@ -678,7 +695,7 @@ def _build_unpaid_cancelled(
         ("علت", who),
         ("زمان", _moment(row.event_at)),
     ]
-    msg = event_card(emoji.CANCEL, title, rows)
+    msg = event_card(emoji.CANCEL, "سفارش پرداخت‌نشده لغو شد", rows)
     return msg, True, panel_button(f"{emoji.ORDER} مشاهده‌ی سفارش", url, style="primary")
 
 
@@ -707,7 +724,9 @@ def _build_item_refunded(
     if count > 1:
         rows.append(("تعداد موارد", f"{to_persian_digits(count)} مورد"))
     rows.append(("مبلغ واریزشده", _toman(total)))
-    rows.append(("زمان", _moment(row.event_at)))
+    if raw_executed := payload.get("executed_at"):
+        rows.append(("زمان واریز", _moment(datetime.fromisoformat(raw_executed))))
+    rows.append(("زمان ثبت", _moment(row.event_at)))
     msg = event_card(emoji.REFUND, "بازپرداخت واریز شد", rows)
     return msg, True, panel_button(f"{emoji.ORDER} مشاهده‌ی سفارش", url, style="primary")
 
@@ -716,35 +735,31 @@ def _build_refund_returned(
     row: OperatorEvent, order: Order, url: str
 ) -> tuple[str, bool, list[list[dict[str, Any]]] | None] | None:
     payload = row.payload or {}
-    item_ids = payload.get("item_ids") or ([row.order_item_id] if row.order_item_id else [])
-    if (
-        item_ids
-        and not Refund.objects.filter(
-            order_item_id__in=item_ids, status=Refund.Status.OWED
-        ).exists()
-    ):
+    # Only what is still owed: a part of it may have been sent again since.
+    owed = list(
+        Refund.objects.filter(
+            order_item__order_id=order.pk,
+            order_item_id__in=payload.get("item_ids") or [],
+            status=Refund.Status.OWED,
+        ).order_by("order_item_id")
+    )
+    if not owed:
         return None
     items = list(
-        OrderItem.objects.filter(order_id=order.pk, pk__in=item_ids)
+        OrderItem.objects.filter(pk__in=[refund.order_item_id for refund in owed])
         .defer("customer_input")
         .order_by("pk")
     )
-    count = int(payload.get("refund_count") or len(items) or 1)
-    raw_total = payload.get("refund_total")
-    if raw_total is not None:
-        total = Decimal(raw_total)
-    else:
-        total = Refund.objects.filter(
-            order_item_id__in=item_ids, status=Refund.Status.OWED
-        ).aggregate(total=Sum("amount"))["total"] or Decimal(0)
     rows = [
         ("سفارش", _order_ref(order.order_number)),
         ("محصولات", _summarize_items(items)),
     ]
-    if count > 1:
-        rows.append(("تعداد موارد", f"{to_persian_digits(count)} مورد"))
-    rows.append(("مبلغ بدهی مجدد", _toman(total)))
-    rows.append(("زمان", _moment(row.event_at)))
+    if len(owed) > 1:
+        rows.append(("تعداد موارد", f"{to_persian_digits(len(owed))} مورد"))
+    rows.append(("مبلغ بدهی مجدد", _toman(sum((r.amount for r in owed), Decimal(0)))))
+    if raw_returned := payload.get("returned_on"):
+        rows.append(("روز برگشت پول", format_jalali(date.fromisoformat(raw_returned))))
+    rows.append(("زمان ثبت", _moment(row.event_at)))
     msg = event_card(
         emoji.LIMITED,
         "واریز بازپرداخت برگشت خورد",
@@ -769,8 +784,30 @@ def recover_expired_leases(*, now: datetime | None = None) -> int:
             row.attempt_token = _EMPTY_ATTEMPT
             row.lease_until = None
             row.next_attempt_at = ref
-            row.save(update_fields=["status", "attempt_token", "lease_until", "next_attempt_at"])
+            row.unsure_sends += 1  # it may have gone before the worker died
+            row.save(
+                update_fields=[
+                    "status",
+                    "attempt_token",
+                    "lease_until",
+                    "next_attempt_at",
+                    "unsure_sends",
+                ]
+            )
     return len(expired)
+
+
+def _try_again_later(row: OperatorEvent, at: datetime, error: str, *, wait: int = 0) -> None:
+    """Back in the queue whatever the reason: a bot taken out of the channel or a card with a
+    fault gets mended, and the card is still news. Giving up is logged as an error."""
+    row.last_error = error
+    if at - row.created_at >= _KEEP_TRYING or row.unsure_sends >= _UNSURE_SENDS:
+        row.status, row.next_attempt_at = OperatorEvent.Status.FAILED, None
+        logger.error("operator event %s (%s) given up: %s", row.pk, row.kind, error)
+        return
+    step = _BACKOFF_SECONDS[min(max(row.attempts, 1), len(_BACKOFF_SECONDS)) - 1]
+    row.status = OperatorEvent.Status.PENDING
+    row.next_attempt_at = at + timedelta(seconds=max(step, wait))
 
 
 def deliver_pending_events(
@@ -778,9 +815,8 @@ def deliver_pending_events(
     now: datetime | None = None,
     after_claim_hook: Any = None,
 ) -> int:
-    """Deliver due OperatorEvent rows to Telegram, stopping at the first network or 429 failure."""
-    ref = now or timezone.now()
-    recover_expired_leases(now=ref)
+    """Deliver due OperatorEvent rows to Telegram, stopping when Telegram cannot be used."""
+    recover_expired_leases(now=now)
     if not operator_telegram_configured():
         return 0
     raw_chat = settings.OPERATOR_TELEGRAM_CHAT_ID
@@ -790,6 +826,8 @@ def deliver_pending_events(
     delivered = 0
 
     while True:
+        # Each card's lease starts with the card: a long run would hand out ones already over.
+        ref = now or timezone.now()
         with transaction.atomic():
             row = (
                 OperatorEvent.objects.select_for_update(skip_locked=True)
@@ -799,7 +837,17 @@ def deliver_pending_events(
             )
             if row is None:
                 return delivered
-            built = build_event_card(row, now=ref)
+            try:
+                with transaction.atomic():
+                    built = build_event_card(row, now=ref)
+            except Exception as error:  # noqa: BLE001 - one card's fault must not hold the others
+                logger.error(
+                    "operator event %s (%s) not built: %s", row.pk, row.kind, type(error).__name__
+                )
+                row.attempts += 1
+                _try_again_later(row, ref, f"card_{type(error).__name__}"[:120])
+                row.save(update_fields=["status", "attempts", "next_attempt_at", "last_error"])
+                continue
             if built is None:
                 row.status = OperatorEvent.Status.SKIPPED
                 row.next_attempt_at = None
@@ -822,7 +870,7 @@ def deliver_pending_events(
                 ]
             )
             event_id = row.pk
-            was_uncertain = row.delivery_uncertain
+            asking = row.unsure_sends > 0
             message, silent, buttons = built
 
         if after_claim_hook is not None:
@@ -830,6 +878,11 @@ def deliver_pending_events(
 
         send_error: telegram.TelegramError | None = None
         try:
+            if asking:
+                # The last send may have arrived. While Telegram answers nothing at all, a new
+                # one would only add to the doubt.
+                telegram.call("getMe", {})
+                asking = False
             telegram.send_message(
                 chat_id,
                 message,
@@ -843,7 +896,6 @@ def deliver_pending_events(
             send_error = telegram.TelegramError(None, uncertain=False)
 
         done_at = now or timezone.now()
-        stop_run = False
         with transaction.atomic():
             locked = OperatorEvent.objects.select_for_update().filter(pk=event_id).first()
             if (
@@ -862,34 +914,15 @@ def deliver_pending_events(
                 locked.last_error = ""
                 delivered += 1
             else:
-                permanent = not send_error.uncertain and send_error.status in (400, 403, 404)
-                uncertain_twice = was_uncertain and send_error.uncertain
-                too_old = done_at - locked.created_at >= _KEEP_TRYING
-                if send_error.uncertain:
-                    locked.delivery_uncertain = True
-                    locked.last_error = (
-                        "uncertain_twice"
-                        if uncertain_twice
-                        else f"uncertain_{send_error.status or 'network'}"
-                    )
-                else:
-                    locked.last_error = f"telegram_{send_error.status or 'network'}"
-
-                if permanent or uncertain_twice or too_old:
-                    locked.status = OperatorEvent.Status.FAILED
-                    locked.next_attempt_at = None
-                else:
-                    if send_error.uncertain:
-                        wait_seconds = _UNCERTAIN_WAIT_SECONDS
-                    else:
-                        idx = min(max(0, locked.attempts - 1), len(_BACKOFF_SECONDS) - 1)
-                        wait_seconds = max(_BACKOFF_SECONDS[idx], send_error.retry_after or 0)
-                    locked.status = OperatorEvent.Status.PENDING
-                    locked.next_attempt_at = done_at + timedelta(seconds=wait_seconds)
-                # Stop on the first transient / rate-limit failure so waiting cards do not tie
-                # up worker threads during a Telegram outage.
-                if not permanent:
-                    stop_run = True
+                unsure = send_error.uncertain and not asking
+                if unsure:
+                    locked.unsure_sends += 1
+                _try_again_later(
+                    locked,
+                    done_at,
+                    f"{'uncertain' if unsure else 'telegram'}_{send_error.status or 'network'}",
+                    wait=send_error.retry_after or 0,
+                )
 
             locked.save(
                 update_fields=[
@@ -898,12 +931,14 @@ def deliver_pending_events(
                     "lease_until",
                     "sent_at",
                     "next_attempt_at",
-                    "delivery_uncertain",
+                    "unsure_sends",
                     "last_error",
                 ]
             )
 
-        if stop_run:
+        # Only a 400 can be about this one card. After anything else the others would fail as
+        # well, and hold a worker's thread meanwhile.
+        if send_error is not None and send_error.status != 400:
             return delivered
 
 
@@ -948,58 +983,74 @@ def _backdated_refunds_entered_on(start: datetime, end: datetime) -> tuple[int, 
     return count, total
 
 
-def _delivery_profit_and_replacement_cost(
+def _backdated_returns_entered_on(day: date, start: datetime, end: datetime) -> tuple[int, Decimal]:
+    """Transfers the bank sent back on an earlier day, whose report had gone when they were
+    entered."""
+    late = ReturnedTransfer.objects.filter(
+        created_at__gte=start, created_at__lt=end, returned_on__lt=day
+    ).aggregate(count=Count("pk"), total=Sum("amount"))
+    return late["count"], late["total"] or Decimal(0)
+
+
+def _known_cost(item: OrderItem, first_costs: dict[int, Decimal]) -> Decimal | None:
+    return first_costs.get(item.pk, item.actual_cost)
+
+
+def _profit_of_the_day(
     start: datetime, end: datetime
-) -> tuple[int, int, Decimal, Decimal]:
-    """Return `(delivered_count, costed_count, net_profit, replacement_cost)` for a Tehran day.
+) -> tuple[int, Decimal | None, Decimal, Decimal]:
+    """Return `(delivered_count, profit, replacement_cost, refunded)` for a Tehran day.
 
-    Excludes items cancelled or refunded (or holding a refund), uses frozen first-delivery cost
-    when available, and subtracts the extra cost of replacements recorded on that day.
+    Every amount counts once, on its own day: the sale and its first cost when it is delivered,
+    a replacement's cost when that is delivered, and a refund when the shop comes to owe it. So
+    the days add up to what the shop really kept. An item without a known cost stays out, with
+    its refund. `profit` is None when nothing of the day has a cost.
     """
-    delivered_qs = OrderItem.objects.filter(delivered_at__gte=start, delivered_at__lt=end).defer(
-        "customer_input"
+    delivered = list(
+        OrderItem.objects.filter(delivered_at__gte=start, delivered_at__lt=end).defer(
+            "customer_input"
+        )
     )
-    delivered_count = delivered_qs.count()
-
-    has_refund = Exists(Refund.objects.filter(order_item_id=OuterRef("pk")))
-    standing_items = list(
-        delivered_qs.exclude(
-            status__in=[OrderItem.Status.CANCELLED, OrderItem.Status.REFUNDED]
-        ).exclude(has_refund)
+    refunds = list(
+        Refund.objects.filter(
+            created_at__gte=start, created_at__lt=end, order_item__delivered_at__isnull=False
+        )
+        .select_related("order_item")
+        .defer("order_item__customer_input")
     )
-    standing_ids = [it.pk for it in standing_items]
     first_costs: dict[int, Decimal] = {}
-    if standing_ids:
-        for ev in OperatorEvent.objects.filter(
-            kind=OperatorEvent.Kind.DELIVERY_COMPLETED,
-            order_item_id__in=standing_ids,
-        ).order_by("event_at", "pk"):
-            item_pk = ev.order_item_id
-            if item_pk is None or item_pk in first_costs or ev.payload.get("is_replacement"):
-                continue
-            raw_cost = ev.payload.get("actual_cost")
-            if raw_cost is not None:
-                first_costs[item_pk] = Decimal(raw_cost)
-
-    costed_count = 0
-    profit = Decimal(0)
-    for item in standing_items:
-        cost = first_costs.get(item.pk, item.actual_cost)
-        if cost is None:
-            continue
-        costed_count += 1
-        profit += (item.price_snapshot - item.discount_share) - cost
-
-    replacement_cost = Decimal(0)
     for ev in OperatorEvent.objects.filter(
         kind=OperatorEvent.Kind.DELIVERY_COMPLETED,
-        event_at__gte=start,
-        event_at__lt=end,
-    ):
-        if ev.payload.get("is_replacement") and ev.payload.get("extra_cost") is not None:
-            replacement_cost += Decimal(ev.payload["extra_cost"])
+        order_item_id__in={it.pk for it in delivered} | {r.order_item_id for r in refunds},
+    ).order_by("event_at", "pk"):
+        raw_cost = ev.payload.get("actual_cost")
+        if (
+            ev.order_item_id is not None
+            and raw_cost is not None
+            and not ev.payload.get("is_replacement")
+        ):
+            first_costs.setdefault(ev.order_item_id, Decimal(raw_cost))
 
-    return delivered_count, costed_count, profit - replacement_cost, replacement_cost
+    sales = [
+        item.price_snapshot - item.discount_share - cost
+        for item in delivered
+        if (cost := _known_cost(item, first_costs)) is not None
+    ]
+    refunded = [r.amount for r in refunds if _known_cost(r.order_item, first_costs) is not None]
+    extras = [
+        Decimal(raw_extra)
+        for payload in OperatorEvent.objects.filter(
+            kind=OperatorEvent.Kind.DELIVERY_COMPLETED, event_at__gte=start, event_at__lt=end
+        ).values_list("payload", flat=True)
+        if payload.get("is_replacement") and (raw_extra := payload.get("extra_cost")) is not None
+    ]
+    replacement_cost, refund_total = sum(extras, Decimal(0)), sum(refunded, Decimal(0))
+    profit = (
+        sum(sales, Decimal(0)) - replacement_cost - refund_total
+        if sales or replacement_cost or refund_total
+        else None
+    )
+    return len(delivered), profit, replacement_cost, refund_total
 
 
 def build_daily_report(
@@ -1032,6 +1083,7 @@ def build_daily_report(
     refunds_returned_amount: Decimal = recon["returned_total"]
 
     backdated_count, backdated_amount = _backdated_refunds_entered_on(start, end)
+    late_return_count, late_return_amount = _backdated_returns_entered_on(report_day, start, end)
 
     undone_today = Payment.objects.filter(
         status=Payment.Status.UNDONE, undone_at__gte=start, undone_at__lt=end
@@ -1040,9 +1092,7 @@ def build_daily_report(
     undone_amount: Decimal = undone_today.aggregate(total=Sum("amount"))["total"] or Decimal(0)
 
     # 2. Deliveries, real replacements (with a Delivery row), claims (buyer + staff), cancellations.
-    delivered_count, costed_count, net_profit, replacement_cost = (
-        _delivery_profit_and_replacement_cost(start, end)
-    )
+    delivered_count, net_profit, replacement_cost, refund_loss = _profit_of_the_day(start, end)
     replaced_count = Delivery.objects.filter(
         event__created_at__gte=start,
         event__created_at__lt=end,
@@ -1070,12 +1120,13 @@ def build_daily_report(
     if unmatched is not None:
         jobs.append(unmatched)
 
+    today = timezone.localtime(ref, TEHRAN).date()  # the day it is read, not the day it tells of
     expiring_7d = (
         OrderItem.objects.filter(
             status=OrderItem.Status.DELIVERED,
             plan__product__renewable=True,
-            expires_at__gte=report_day,
-            expires_at__lte=report_day + timedelta(days=7),
+            expires_at__gte=today,
+            expires_at__lte=today + timedelta(days=7),
         )
         .exclude(pk__in=renewed_items().values("pk"))
         .count()
@@ -1085,8 +1136,6 @@ def build_daily_report(
     unread_alerts = SupplierAlert.objects.filter(acknowledged_at__isnull=True)
     unread_total = unread_alerts.count()
     unread_urgent = unread_alerts.filter(severity=SupplierAlert.Severity.URGENT).count()
-    latest_mail = MailCycleReading.objects.order_by("-started_at").first()
-    latest_sms = SmsCreditReading.objects.order_by("-started_at").first()
 
     # Format clean sections
     title = f"گزارش روزانه‌ی پرم‌شاپ · {format_jalali(report_day)}"
@@ -1116,12 +1165,14 @@ def build_daily_report(
         sales_lines.append("تحویل‌شده: ۰")
 
     if replacement_cost > 0:
-        sales_lines.append(f"هزینه‌ی تعویض‌های امروز: {_toman(replacement_cost)}")
-    if costed_count or replacement_cost > 0:
+        sales_lines.append(f"هزینه‌ی تعویض‌ها: {_toman(replacement_cost)}")
+    if refund_loss > 0:
+        sales_lines.append(f"بازپرداخت محصول‌های تحویل‌شده: {_toman(refund_loss)}")
+    if net_profit is not None:
         pl_label, pl_value = _profit_or_loss(
             net_profit,
-            profit_label="سود برآوردی امروز",
-            loss_label="ضرر برآوردی امروز",
+            profit_label="سود برآوردی روز",
+            loss_label="ضرر برآوردی روز",
         )
         sales_lines.append(f"{pl_label}: {pl_value}")
 
@@ -1143,6 +1194,11 @@ def build_daily_report(
         sales_lines.append(
             f"بازپرداخت برگشت‌خورده: {to_persian_digits(refunds_returned_count)} مورد · "
             f"{_toman(refunds_returned_amount)}"
+        )
+    if late_return_count:
+        sales_lines.append(
+            f"برگشت ثبت‌شده برای روزهای قبل: {to_persian_digits(late_return_count)} مورد · "
+            f"{_toman(late_return_amount)}"
         )
     parts.append(
         f"<b>{emoji.AMOUNT} عملکرد روز</b>\n<blockquote>"
@@ -1168,7 +1224,7 @@ def build_daily_report(
     if not queue_lines:
         queue_lines.append("همه‌ی صف‌ها خالی است.")
     parts.append(
-        f"<b>{emoji.COPY} وضعیت صف</b>\n<blockquote>"
+        f"<b>{emoji.COPY} صف‌ها در {escape(_moment(ref))}</b>\n<blockquote>"
         + "\n".join(escape(x) for x in queue_lines)
         + "</blockquote>"
     )
@@ -1180,34 +1236,20 @@ def build_daily_report(
         if unread_urgent:
             h += f" ({to_persian_digits(unread_urgent)} فوری)"
         health_lines.append(h)
-    if latest_sms is not None:
-        if latest_sms.outcome == SmsCreditReading.Outcome.FAILED:
-            health_lines.append("اعتبار پیامک: نتوانستیم بخوانیم")
-        elif latest_sms.credit is not None:
-            health_lines.append(f"اعتبار پیامک: {to_persian_digits(f'{int(latest_sms.credit):,}')}")
-    if latest_mail is not None:
-        if latest_mail.outcome == MailCycleReading.Outcome.FAILED:
-            health_lines.append("سهمیه‌ی ایمیل: نتوانستیم بخوانیم")
-        elif latest_mail.allowance is not None and latest_mail.used is not None:
-            remaining = max(0, latest_mail.allowance - latest_mail.used)
-            health_lines.append(
-                f"سهمیه‌ی باقی‌مانده‌ی ایمیل: {to_persian_digits(remaining)} از "
-                f"{to_persian_digits(latest_mail.allowance)}"
-            )
+    # The panel's own sentences: a count alone reads as healthy while nothing goes out.
+    for notice in quota_notices.notices(
+        {**quota_notices.mail_quota(), "show_reading": True},
+        {**quota_notices.sms_quota(), "show_reading": True},
+        readings={"mail", "sms"},
+    ):
+        health_lines.append(" ".join(line.text for line in notice.lines) + f" {notice.figures}")
     if health_lines:
         parts.append(
             f"<b>{emoji.SHIELD} سلامت سرویس</b>\n<blockquote>"
-            + "\n".join(escape(x) for x in health_lines)
+            + "\n".join(escape(x.strip()) for x in health_lines)
             + "</blockquote>"
         )
 
     url = panel_url("admin:index")
     buttons = panel_button(f"{emoji.HOME} باز کردن پنل مدیریت", url, style="primary")
     return "\n\n".join(parts), buttons
-
-
-def send_daily_report(*, day: date | None = None, now: datetime | None = None) -> int:
-    """Queue (if missing) and deliver the daily report through the durable OperatorEvent outbox."""
-    ref = now or timezone.now()
-    ensure_daily_report(day=day, now=ref)
-    return deliver_pending_events(now=ref)
