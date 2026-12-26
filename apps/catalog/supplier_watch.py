@@ -268,10 +268,11 @@ class PlanSupplySummary:
     @property
     def is_stopgap(self) -> bool:
         """Whether one before the supplier in use has not said that it ran out: its last units are
-        ordered but not paid or sent, it has not answered, or its price cannot be counted."""
+        ordered but not paid or sent, it has not answered, its price cannot be counted, or what
+        it offers no longer fits the plan."""
         before = takewhile(lambda ev: ev is not self.current_eval, self.link_evals)
         gone = OUT_CODES - {"all_reserved"}
-        return any(ev.fits and not gone.intersection(ev.reasons) for ev in before)
+        return any(not gone.intersection(ev.reasons) for ev in before)
 
     def state_of(self, ev: LinkUsability) -> LinkState:
         """`link_state`, and beside it what only the plan knows: that an offer which is fine in
@@ -1252,10 +1253,13 @@ def _follow(
         state.supplier_total = plan.supplier_stock + ordered
     # Nothing is bought at the price of one that has none, and it may name any. A least profit
     # would raise the sale price by it.
+    ev = supply.current_eval
     if supply.cost is not None and (plan.min_profit is None or plan.supplier_stock != 0):
         plan.cost_price = Decimal(supply.cost)
         if not supply.is_stopgap:
             plan.sale_price = pricing.with_least_profit(plan, plan.sale_price, plan.cost_price)
+    elif ev is not None and ev.link.pk != state.current_link_id:
+        _end_stopgap_price(plan)
     state.supply_state = supply.supply_state
     state.current_link = supply.current_eval.link if supply.current_eval is not None else None
     state.margin_state = _margin_state(pricing.effective_price(plan, at=now), supply.cost)
@@ -1264,6 +1268,37 @@ def _follow(
         state_was
         != (state.supply_state, state.current_link_id, state.margin_state, state.supplier_total),
     )
+
+
+def _end_stopgap_price(plan: Plan) -> None:
+    """The dearer price of a supplier that stood in ends with it, also where nobody says what a
+    unit costs now. The cost that raised it becomes the most that the sale price allows."""
+    if plan.min_profit is not None:
+        plan.cost_price = min(plan.cost_price, max(Decimal(0), plan.sale_price - plan.min_profit))
+
+
+def supply_now(plan: Plan) -> PlanSupplySummary | None:
+    """How one plan is supplied, with its prices as they are in memory. None without a supplier."""
+    links = list(plan_links([plan.pk])) if plan.pk else []
+    if not links:
+        return None
+    return evaluate_plan_supply(
+        plan,
+        links,
+        usdt_rate_toman=usdt_rate_of(get_watch_settings()),
+        state=PlanWatchState.objects.filter(plan=plan).first(),
+    )
+
+
+def lasting_cost(plan: Plan) -> Decimal | None:
+    """The cost that a price being saved is measured by for good: the operator's own, or that of
+    the supplier the plan is sold from. None where that one only stands in, or none has it."""
+    supply = supply_now(plan)
+    if supply is None:
+        return plan.cost_price
+    if supply.cost is None or supply.is_stopped or supply.is_stopgap:
+        return None
+    return Decimal(supply.cost)
 
 
 def _price_base(ev: LinkUsability) -> Decimal | None:
@@ -1345,9 +1380,11 @@ def _settle_locked(
         if plan_changed:
             changed_plans.append(plan)
         # Also when a price that was up for the time being has come to stay.
-        went_up = plan.sale_price > sale_was or pricing.effective_price(plan, at=now) > price_was
-        if went_up and (emit_alerts or tell_raises):
-            raised[plan.pk] = min(price_was, sale_was)
+        if emit_alerts or tell_raises:
+            if pricing.effective_price(plan, at=now) > price_was:
+                raised[plan.pk] = price_was
+            elif plan.sale_price > sale_was:
+                raised[plan.pk] = sale_was
         ev = supply.current_eval
         if ev is not None and (
             ev.link.pk != used or (supply.cost is not None and _price_base(ev) is None)
@@ -1479,7 +1516,7 @@ def _tell_of_supply(
         if plan.cost_price != cost_was:
             cost_line = f"قیمت تأمین از {_toman(cost_was)} به {_toman(plan.cost_price)} رسید."
     profit_line = f"سود هر فروش: {_toman(price - plan.cost_price)}" if supply.cost else ""
-    price_line = _site_price_line(plan, news.price_was, now=now)
+    price_line = _site_price_line(supply, news.price_was, now=now)
     code_line = "" if supply.is_stopped else _code_loss_line(plan, supply.cost, now=now)
     severity, silent, handled = SupplierAlert.Severity.URGENT, False, False
     if supply.supply_state == FROM_THE_FIRST:
@@ -1510,6 +1547,7 @@ def _tell_of_supply(
         lines = [
             f"تأمین‌کننده: {ev.supplier.label}",
             f"علت: {supply.blocking_summary}",
+            price_line,
             ("با موجود شدن یکی از تأمین‌کننده‌ها، فروش دوباره شروع می‌شود."),
         ]
         if stood_still:
@@ -1577,16 +1615,17 @@ def _tell_of_supply(
     return alert is not None
 
 
-def _site_price_line(plan: Plan, price_was: Decimal, *, now: datetime) -> str:
+def _site_price_line(supply: PlanSupplySummary, price_was: Decimal, *, now: datetime) -> str:
     """What the shop asks for a plan whose price moves by itself. Said in every message on its
     supply: one that a later message overtakes is never sent."""
+    plan = supply.plan
     if plan.min_profit is None:
         return ""
     price = pricing.effective_price(plan, at=now)
     line = f"قیمت سایت: {_toman(price)}"
     if price != price_was:
         line = f"قیمت سایت از {_toman(price_was)} به {_toman(price)} رسید."
-    if price > plan.sale_price:
+    if supply.is_stopgap and price > plan.sale_price:
         line += " این قیمت موقتی است و با برگشتن پلن به تأمین‌کننده‌ی قبلی پایین می‌آید."
     return line
 
@@ -1626,7 +1665,7 @@ def _tell_of_price(
         price = pricing.effective_price(plan, at=now)
         lines.append(f"قیمت تأمین پلن: {_toman(plan.cost_price)}")
         if price_was is not None:
-            lines.append(_site_price_line(plan, price_was, now=now))
+            lines.append(_site_price_line(supply, price_was, now=now))
         if price >= plan.cost_price:
             lines.append(f"سود هر فروش: {_toman(price - plan.cost_price)}")
             lines.append(_code_loss_line(plan, supply.cost, now=now))
@@ -2171,8 +2210,9 @@ def remove_plan_link(link_id: int) -> None:
         _normalize_priorities_locked(links)
         _settle_plan(plan, state, links, now=now)
         return
-    # With none left the stock is the operator's own again.
-    Plan.objects.filter(pk=plan.pk).update(supplier_stock=None)
+    # With none left the stock is the operator's own again, and nobody stands in for another.
+    _end_stopgap_price(plan)
+    Plan.objects.filter(pk=plan.pk).update(supplier_stock=None, cost_price=plan.cost_price)
     # The row stays, so that its count of episodes never repeats and an alert of a later outage
     # is never taken for one that was already sent.
     state.supply_state, state.margin_state = UNDECIDED, PlanWatchState.MarginState.UNKNOWN
@@ -2229,7 +2269,8 @@ def with_newer_prices(submitted: dict[str, str], token: str, plan: Plan) -> dict
         ("new_min_profit", "min_profit"),
         ("new_promo_price", "promo_price"),
     ):
-        shown = "" if seen[name] is None else str(int(Decimal(seen[name])))
+        # A page from before a box was added names none.
+        shown = "" if seen.get(name) is None else str(int(Decimal(seen[name])))
         if submitted[box].strip() == shown:
             now_is = getattr(plan, name)
             fresh[box] = "" if now_is is None else str(int(now_is))

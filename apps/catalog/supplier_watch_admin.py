@@ -117,8 +117,11 @@ def _share_of_price(amount: int, price: Any) -> str:
 def _known_cost(plan: Plan, supply: supplier_watch.PlanSupplySummary) -> int | None:
     """What one unit costs now. The operator's own figure as long as no supplier gives one, and
     nothing where the supplier in use has a price that cannot be counted in toman."""
-    # With a least profit, the price of one that has run out is not taken (`_follow`).
-    is_own = plan.min_profit is not None and supply.supply_state == supplier_watch.OUT_OF_STOCK
+    # With a least profit, the price of one that has none is not taken (`_follow`).
+    is_closed = supply.supply_state == supplier_watch.OUT_OF_STOCK or (
+        not supply.is_decided and plan.supplier_stock == 0
+    )
+    is_own = plan.min_profit is not None and is_closed
     return int(plan.cost_price) if supply.current_eval is None or is_own else supply.cost
 
 
@@ -243,15 +246,16 @@ def outcome(plan_id: int) -> tuple[str, str]:
         price = pricing.effective_price(plan, at=now)
         now_at = gettext("قیمت سایت %(price)s است.") % {"price": formatting.panel_toman(price)}
         text = f"{text} {now_at}"
-        if price > plan.sale_price:
-            passing = gettext(
-                "این قیمت موقتی است و با برگشتن پلن به تأمین‌کننده‌ی قبلی پایین می‌آید."
-            )
-            text = f"{text} {passing}"
+        if supply.is_stopgap and price > plan.sale_price:
+            text = f"{text} {passing_price_words()}"
     held = _held_back(plan) if links else ""
     if held:
         return f"{text} {held}", "problem" if tone == "problem" else "attention"
     return text, tone
+
+
+def passing_price_words() -> str:
+    return gettext("این قیمت موقتی است و با برگشتن پلن به تأمین‌کننده‌ی قبلی پایین می‌آید.")
 
 
 def _held_back(plan: Plan) -> str:

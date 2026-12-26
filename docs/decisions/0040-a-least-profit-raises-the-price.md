@@ -9,8 +9,8 @@
 - **The price goes up by itself.** Where the cost leaves less than the least profit, the sale price becomes the cost plus the least profit, to the next 1,000 toman (`pricing.with_least_profit`). It does not come down with the cost. That is the operator's to do.
 - **A price stops no sale.** The plan is sold from the first supplier in the operator's order that has it, whatever that one asks, and closes when none has it.
 - **A supplier that has none raises nothing.** Nothing is bought from it, so the price it names is not the plan's cost.
-- **A stopgap raises for the time being.** The plan can pass over a supplier that has not said it ran out: its last units are in orders not paid or not sent, it has not answered, or its price cannot be counted. The dearer price is then asked but not written down (`pricing.effective_price`), and ends when the plan goes back. Otherwise an order nobody pays for could leave the shop dear for good.
-- **A promotion keeps the least profit too.** A discount code still takes its share, and the panel warns of one that loses, as before.
+- **A stopgap raises for the time being.** The plan can pass over a supplier that has not said it ran out: its last units are in orders not paid or not sent, it has not answered, its price cannot be counted, or its offer no longer fits the plan. The dearer price is then asked but not written down (`pricing.effective_price`), and ends when the plan goes back. Otherwise an order nobody pays for could leave the shop dear for good.
+- **A promotion keeps the least profit too.** It goes back to its own price when the cost falls. A discount code still takes its share, and the panel warns of one that loses, as before.
 - **The operator hears of every raise:** on Telegram when the shop did it, on the page when they did. Whoever may change a plan reads its least profit, and nobody else.
 
 An order keeps the price it was placed at. Checkout asks again when a price has moved.

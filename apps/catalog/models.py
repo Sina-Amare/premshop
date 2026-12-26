@@ -1542,6 +1542,7 @@ class Plan(ChecksNameTheirField, PageRow):
     @transaction.atomic
     def save(self, *args: Any, **kwargs: Any) -> None:
         from apps.catalog.pricing import with_least_profit
+        from apps.catalog.supplier_watch import lasting_cost
 
         if self.pk and self.stock_quantity is not None:
             Plan.objects.select_for_update().get(pk=self.pk)
@@ -1561,7 +1562,9 @@ class Plan(ChecksNameTheirField, PageRow):
             self.price_confirmed_at = timezone.now()
             if fields is not None:
                 kwargs["update_fields"] = {*fields, "price_confirmed_at", "sale_price"}
-            self.sale_price = with_least_profit(self, self.sale_price, self.cost_price)
+            cost = None if self.min_profit is None else lasting_cost(self)
+            if cost is not None:
+                self.sale_price = with_least_profit(self, self.sale_price, cost)
         super().save(*args, **kwargs)
 
     def clean(self) -> None:

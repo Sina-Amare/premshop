@@ -945,14 +945,21 @@ def settle_and_tell(
 
 def raised_line(form: forms.ModelForm) -> str:
     """What the least profit has made of the prices just typed."""
+    from apps.catalog import supplier_watch_admin
+
+    if not {"cost_price", *SALE_TERMS} & {*form.changed_data}:
+        return ""
     plan = Plan.objects.select_related("product").get(pk=form.instance.pk)
     typed, discount = form.cleaned_data.get("sale_price"), plan.promo_price
     if discount is not None and plan.promo_window_open_at(None):
-        typed = discount if {"cost_price", *SALE_TERMS} & {*form.changed_data} else None
+        typed = discount
     price = plan.effective_price
     if typed is None or plan.min_profit is None or price <= typed:
         return ""
     text = gettext("قیمت سایت پلن «%(plan)s» %(price)s شد تا %(profit)s سود بماند.")
+    supply = supplier_watch.supply_now(plan)
+    if supply is not None and supply.is_stopgap and price > plan.sale_price:
+        text = f"{text} {supplier_watch_admin.passing_price_words()}"
     return text % {
         "plan": f"\u2068{plan}\u2069",
         "price": panel_toman(price),

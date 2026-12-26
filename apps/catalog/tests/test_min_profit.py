@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from django.contrib.auth.models import Permission
+from django.core import signing
 from django.core.exceptions import ValidationError
 from django.test import Client
 from django.urls import reverse
@@ -18,7 +19,14 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.catalog import pricing, supplier_feed, supplier_watch
-from apps.catalog.models import Plan, PlanWatchState, Product, SupplierAlert, SupplierItem
+from apps.catalog.models import (
+    Plan,
+    PlanSupplierLink,
+    PlanWatchState,
+    Product,
+    SupplierAlert,
+    SupplierItem,
+)
 from apps.catalog.tests.test_admin import catalogue, operator  # noqa: F401
 from apps.catalog.tests.test_plan_follows_supplier import (  # noqa: F401
     Suppliers,
@@ -228,6 +236,79 @@ def test_a_first_supplier_whose_price_is_a_mistake_raises_nothing_for_good(
     assert (_now(plan), _site(plan)) == ((2_000_000, 5, "first"), 3_000_000)
 
 
+@pytest.fixture
+def stopgap(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], clock: Any
+) -> Callable[[], None]:
+    """The first supplier's only unit is in an unpaid order, and the second one stands in at
+    6,500,000. What it gives ends the order's hold."""
+    _link(plan, suppliers.says("first", 20, 1), suppliers.says("second", 60, 9))
+    clock.shift(60)
+    order(plan)
+    _check()
+    assert (_now(plan)[2], _site(plan), _stored(plan)) == ("second", 6_500_000, 3_000_000)
+
+    def let_go() -> None:
+        clock.shift(timedelta(hours=2, minutes=1))
+        _check()
+
+    return let_go
+
+
+@pytest.mark.parametrize("slip", [{"name": "ChatGPT Plus 3 months"}, {"min_quantity": 5}])
+def test_an_offer_that_does_not_fit_for_one_list_raises_nothing_for_good(
+    suppliers: Suppliers, plan: Plan, slip: dict[str, Any]
+) -> None:
+    _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 60, 9))
+    offer = suppliers.lists["first"][0]
+    was = dict(offer)
+    offer.update(slip)
+    suppliers.read("first")
+    assert (_now(plan)[2], _site(plan), _stored(plan)) == ("second", 6_500_000, 3_000_000)
+    assert "این قیمت موقتی است" in _alerts(plan)[-1]
+    offer.clear()
+    offer.update(was)
+    suppliers.read("first")
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_000_000)
+
+
+def test_a_price_for_the_time_being_ends_without_a_rate_too(
+    plan: Plan, stopgap: Callable[[], None], order: Callable[..., OrderItem]
+) -> None:
+    supplier_feed.save_shared_usdt_rate(None)
+    assert _site(plan) == 6_500_000, "the second one still stands in"
+    stopgap()
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_000_000)
+    assert "موقتی" not in _alerts(plan)[-1]
+    assert order(plan).price_snapshot == 3_000_000
+
+
+def test_a_price_for_the_time_being_ends_when_the_one_standing_in_runs_out(
+    suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 60, 5))
+    suppliers.says("first", 0, 5)
+    assert _site(plan) == 6_500_000
+    suppliers.says("second", 60, 0)
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_000_000)
+
+
+def test_a_price_for_the_time_being_ends_with_the_last_supplier(
+    plan: Plan, stopgap: Callable[[], None]
+) -> None:
+    first, second = PlanSupplierLink.objects.filter(plan=plan).order_by("priority")
+    for link in (second, first):
+        supplier_watch.remove_plan_link(link.pk)
+    assert _site(plan) == 3_000_000
+
+
+def test_a_price_for_the_time_being_that_rises_says_from_where(
+    suppliers: Suppliers, plan: Plan, stopgap: Callable[[], None]
+) -> None:
+    suppliers.says("second", 70, 9)
+    assert "قیمت سایت از ۶,۵۰۰,۰۰۰ تومان به ۷,۵۰۰,۰۰۰ تومان رسید." in _alerts(plan)[-1]
+
+
 def test_a_supplier_that_may_have_none_raises_no_closed_plan(
     suppliers: Suppliers, plan: Plan
 ) -> None:
@@ -242,6 +323,10 @@ def test_a_later_message_says_the_price_an_unsent_one_did(suppliers: Suppliers, 
     _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 60, 5))
     suppliers.says("first", 20, 0)
     suppliers.says("first", 20, 5)
+    assert "قیمت سایت: ۶,۵۰۰,۰۰۰ تومان" in _alerts(plan)[-1]
+    suppliers.says("first", 20, 0)
+    suppliers.says("second", 60, 0)
+    assert "هیچ تأمین‌کننده‌ای موجودی ندارد" in _alerts(plan)[-1]
     assert "قیمت سایت: ۶,۵۰۰,۰۰۰ تومان" in _alerts(plan)[-1]
 
 
@@ -284,6 +369,9 @@ def test_a_price_for_the_time_being_is_no_discount(plan: Plan, client: Client) -
     assert (now.effective_price, now.sale_price) == (3_300_000, 3_000_000)
     assert (now.promotion_is_active, now.discount_percent) == (False, 0)
     client.post(reverse("cart-add"), {"plan": plan.pk, "quantity": 1})
+    polled = client.get(reverse("cart-availability"), {"plan": plan.pk}).json()["options"]
+    key = polled[str(plan.pk)]["price_key"]
+    assert f'data-cart-price="{key}"' in client.get(reverse("cart")).content.decode()
     for page in (plan.product.get_absolute_url(), reverse("cart")):
         html = client.get(page).content.decode()
         assert "۳,۳۰۰,۰۰۰" in html and "۳,۰۰۰,۰۰۰" not in html.replace("|۳,۰۰۰,۰۰۰|", "")
@@ -356,6 +444,41 @@ def test_a_form_says_what_became_of_the_price_typed(
     data = form_of(client, url, form)
     data[box(data, plan, "duration_days")] = ["31"]
     assert "سود بماند" not in _messages(client.post(url, data, follow=True))
+
+
+@pytest.mark.parametrize("page", [0, 1, 2])
+@pytest.mark.parametrize("change", ["least", "discount", "stock"])
+def test_a_save_writes_no_price_down_that_is_for_the_time_being(
+    client: Client,
+    operator: User,
+    suppliers: Suppliers,
+    plan: Plan,
+    stopgap: Callable[[], None],
+    page: int,
+    change: str,
+) -> None:
+    if change == "discount":
+        Plan.objects.filter(pk=plan.pk).update(promo_price=2_600_000)
+    if page == 2:
+        sent = {"least": {"new_min_profit": "100000"}, "discount": {"promo_action": "clear"}}
+        answer = _send(client, plan, **sent.get(change, {}))
+    else:
+        url, form = both_forms(plan)[page]
+        data = form_of(client, url, form)
+        name, value = {
+            "least": ("min_profit", "100000"),
+            "discount": ("promo_price", ""),
+            "stock": ("stock_quantity", "50"),
+        }[change]
+        data[box(data, plan, name)] = [value]
+        answer = client.post(url, data, follow=True)
+    asked = 6_100_000 if change == "least" else 6_500_000
+    assert (_site(plan), _stored(plan)) == (asked, 3_000_000)
+    is_told = page == 2 or change != "stock"
+    assert ("این قیمت موقتی است" in _messages(answer)) == is_told
+    assert ("سود بماند" in _messages(answer)) == (page != 2 and is_told)
+    stopgap()
+    assert _site(plan) == 3_000_000
 
 
 def test_a_new_plan_says_it_too(client: Client, operator: User, plan: Plan) -> None:
@@ -469,6 +592,28 @@ def test_the_supply_page_says_the_price_also_where_nothing_is_sold(
     assert saved.context["pre_code_display"] == "۲,۵۰۰,۰۰۰ تومان"
     assert "۴,۰۰۰,۰۰۰" not in _messages(saved) + str(saved.context["margin_display"])
     assert not saved.context["margin"].margin_toman < 0
+
+
+def test_a_closed_plan_is_shown_with_no_loss_when_a_supplier_stops_counting(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("first", 20, 0), suppliers.says("second", 60, 0))
+    suppliers.says("second", 60, None)
+    page = client.get(_supply_page(plan))
+    assert page.context["margin_display"] == "۱,۰۰۰,۰۰۰ تومان"
+    assert not page.context["margin"].margin_toman < 0
+
+
+def test_a_page_from_before_the_box_is_refused_politely(
+    client: Client, operator: User, plan: Plan
+) -> None:
+    page = client.get(_supply_page(plan))
+    salt = supplier_watch.PRICE_TOKEN_SALT
+    seen = signing.loads(page.context["price_token"], salt=salt)
+    del seen["min_profit"]
+    sent = {"price_token": signing.dumps(seen, salt=salt), "new_sale_price": "3500000"}
+    answer = client.post(page.context["approve_url"], {**sent, "promo_action": "keep"})
+    assert answer.status_code == 400 and answer.context["approval_error"]
 
 
 def test_a_page_left_open_does_not_undo_a_raise(
