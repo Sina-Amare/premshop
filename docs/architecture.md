@@ -30,14 +30,14 @@ flowchart LR
 | Redis | Sign-in and delivery-proof hashes, rate-limit counters and Huey's queue. Sign-in fails closed (503) if Redis is unreachable. |
 | SMS.ir | SMS codes, straight from `web` (`core.sms`). |
 | SMTP2GO | Transactional SMTP relay and monthly quota API ([ADR-0022](decisions/0022-transactional-email.md)). |
-| Telegram Bot API | Reached outbound by `worker` for bot commands, queued login codes and order updates. |
+| Telegram Bot API | Reached outbound by `worker` for bot commands, queued login codes, order updates and operator cards. |
 | GlitchTip | Scrubbed `sentry-sdk` error tracking when `SENTRY_DSN` is set ([ADR-0015](decisions/0015-error-tracking-glitchtip.md)). |
 
-Production runs one Docker image per commit (`deploy/compose.yaml`); see [development](development.md#production-image) and [deploy](runbooks/deploy.md). Encrypted copies go to a second company, and an outside monitor hears whether all is well ([ADR-0038](decisions/0038-copies-alarms-and-archive.md)). A relay abroad carries Telegram and the suppliers ([ADR-0039](decisions/0039-the-server-and-its-relay.md)).
+Production runs one image per commit (`deploy/compose.yaml`): [development](development.md#production-image) and [deploy](runbooks/deploy.md). Encrypted copies go to a second company; an outside monitor hears whether all is well ([ADR-0038](decisions/0038-copies-alarms-and-archive.md)). A relay abroad carries Telegram and the suppliers ([ADR-0039](decisions/0039-the-server-and-its-relay.md)).
 
 ## Applications and boundaries
 
-Every app lives under `apps/`, layered from shared infrastructure (`core`, which imports no domain app; enforced by `test_module_boundaries.py`) toward checkout and messaging ([ADR-0002](decisions/0002-module-boundaries-and-service-layer.md)):
+Apps live under `apps/`, layered from `core` (which imports no domain app; enforced by `test_module_boundaries.py`) toward checkout and messaging ([ADR-0002](decisions/0002-module-boundaries-and-service-layer.md)):
 
 ```text
 core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifications
@@ -45,7 +45,7 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 
 | App | Owns |
 |---|---|
-| `core` | Fernet `EncryptedTextField`, templated email and `MailAttempt` / `MailCycleReading` accounting, SMS client, rate limiter, Persian/panel formatting, restricted Markdown, support metadata, middleware, error views, `/healthz` and the custom admin site. |
+| `core` | Fernet `EncryptedTextField`, templated email and `MailAttempt` / `MailCycleReading` accounting, SMS client, rate limiter, Persian/panel formatting, restricted Markdown, support metadata, middleware, errors, `/healthz` and the custom admin site. |
 | `accounts` | Phone-identified `User`, sign-in by code for customers and by password for staff, Telegram linking and account views. |
 | `catalog` | Categories, products, plans, specs, prose sections, FAQs, home banners, `effective_price`, search, publishing rules, panel previews, read-only supplier directory, plans that take their cost and stock from linked suppliers (`PlanSupplierLink`, `PlanWatchState`, [ADR-0035](decisions/0035-plan-follows-its-suppliers.md)), and the operator `SupplierAlert` outbox. |
 | `cms` | Five legal and information pages with protected draft previews ([ADR-0030](decisions/0030-legal-page-drafts.md)). |
@@ -54,11 +54,11 @@ core  →  accounts, catalog, cms  →  cart, orders  →  payments  →  notifi
 | `payments` | Checkout coordination, `Payment` and `Refund` ledgers, manual payments and refund transfers, unmatched money and daily Tehran reconciliation. The online gateway is not built yet. |
 | `notifications` | Durable email/Telegram outbox, its discovery and routing, and renewal reminders. |
 
-`orders.services.place_order` accepts plain `OrderLine` values bridged from the cart by `payments.services.checkout` ([ADR-0018](decisions/0018-shopping-cart-and-guest-checkout.md)), while `cart` and `orders` link renewals (`CartItem.renews`, `cart.services.renewable`). Some earlier apps also read later ones: `accounts` and `catalog` read `orders`, and `orders` reads `payments.models`.
+`orders.services.place_order` accepts plain `OrderLine` values bridged from the cart by `payments.services.checkout` ([ADR-0018](decisions/0018-shopping-cart-and-guest-checkout.md)), and `cart` and `orders` link renewals (`CartItem.renews`, `cart.services.renewable`). Some earlier apps read later ones: `accounts` and `catalog` read `orders`; `orders` reads `payments.models`.
 
 ## Inside an application
 
-`models.py` holds schema and constraints; `services.py` holds every state-changing write inside a locking transaction (keyword-only in `orders` and `payments`); `selectors.py` scopes customer reads by owner in SQL; `views.py` stays thin (scope ownership, validate format with a form, call at most one write service on POST, render or redirect, set privacy headers). Customer forms submit plan IDs, quantities and discount codes — prices and totals are always computed on the server.
+`models.py` holds schema and constraints; `services.py` every state-changing write inside a locking transaction (keyword-only in `orders` and `payments`); `selectors.py` scopes customer reads by owner in SQL; `views.py` stays thin (scope ownership, validate with a form, call at most one write service on POST, render or redirect, set privacy headers). Customer forms submit plan IDs, quantities and discount codes; the server computes prices and totals.
 
 ## Single entry points
 
@@ -90,28 +90,29 @@ All Huey crontabs run in UTC (`flush_locks` clears stale Redis locks on startup)
 |---|---|---|
 | `notifications.tasks.send_order_notifications` | every minute (+ on commit) | Discovers confirmations and claims, drops superseded delay notices, releases 15-minute email fallbacks, sends due rows. |
 | `accounts.tasks.poll_telegram` | continuous (+ minute restart) | 55-second Bot API long-poll; `send_telegram_code` and `delete_login_message` run as queued tasks. |
-| `orders.tasks.sweep_unpaid_orders` | every minute | Expires up to 100 overdue unpaid orders, each in its own transaction; updates `UnpaidExpirySweep`. |
-| `orders.tasks.report_many_openings` | every minute | Alerts the operator when one account opens ten orders' details within an hour. |
-| `core.tasks.read_mail_cycle` | every 5 minutes | Polls SMTP2GO's billing-cycle usage into `MailCycleReading`. |
-| `orders.tasks.climb_input_ladder` | hourly (acts 10:00–22:00 Tehran) | Sends 48h and day-14 missing-input reminders and cancels at 21:00 on day 21. |
+| `orders.tasks.sweep_unpaid_orders` | every minute | Expires up to 100 overdue unpaid orders, one transaction each; updates `UnpaidExpirySweep`. |
+| `orders.tasks.report_many_openings` | every minute | Alerts the operator when one account opens ten orders' details in an hour. |
+| `orders.tasks.deliver_operator_events` | every minute (+ on commit) | Sends due `OperatorEvent` cards to the operator's channel; reports each finished Tehran day at 00:05. |
+| `core.tasks.read_mail_cycle` | every 5 minutes | Polls SMTP2GO's cycle usage into `MailCycleReading`. |
+| `orders.tasks.climb_input_ladder` | hourly (acts 10:00–22:00 Tehran) | Sends 48h and day-14 missing-input reminders, cancels at 21:00 on day 21. |
 | `notifications.tasks.remind_renewals` | daily 06:30 (10:00 Tehran) | Queues one renewal reminder 7–3 days before expiry, one that day. |
 | `cart.tasks.clean_guest_carts` | daily 03:00 | Purges guest carts idle over 30 days. |
-| `core.tasks.clean_expired_sessions` / `clean_mail_attempts` | daily 03:10 / 03:15 | Purges expired sessions and >90-day mail attempt/cycle rows. |
+| `core.tasks.clean_expired_sessions` / `clean_mail_attempts` | daily 03:10 / 03:15 | Purges expired sessions and >90-day mail rows. |
 | `orders.tasks.clean_credential_access_logs` / `clean_delivered_details` | daily 03:20 / 03:25 | Purges >365-day reveal logs; wipes deliveries, inputs and claim text past ADR-0007 retention. |
-| `catalog.supplier_queue.run_supplier_watch_tick` (`supplier-worker`) | every minute | Queues due supplier refreshes, settles linked plans' cost and stock, recovers expired alert leases and delivers `SupplierAlert` rows to the operator Telegram channel. |
-| `catalog.supplier_queue.reconcile_stalled_supplier_jobs` / `clean_supplier_history` (`supplier-worker`) | every minute / daily 03:30 | Recovers dead-worker refresh claims and prunes supplier changes, jobs, sent alerts and delisted unlinked offers after 90 days. |
+| `catalog.supplier_queue.run_supplier_watch_tick` (`supplier-worker`) | every minute | Queues due supplier refreshes, settles linked plans' cost and stock, recovers expired alert leases, sends `SupplierAlert` rows to the operator's channel. |
+| `catalog.supplier_queue.reconcile_stalled_supplier_jobs` / `clean_supplier_history` (`supplier-worker`) | every minute / daily 03:30 | Recovers dead workers' refresh claims; prunes supplier changes, jobs, sent alerts and delisted unlinked offers after 90 days. |
 
 ## Notifications, email and Telegram
 
-Each email is a trio in `templates/email/` (`<name>.{subject.txt,txt,html}`) registered in `EMAIL_PREVIEWS` (`apps/core/views.py`). `core.MailAttempt` logs each recipient submission on a separate DB connection using a keyed address hash and brakes ordinary mail against the higher of local and SMTP2GO usage while holding a security reserve.
+Emails are trios in `templates/email/` (`<name>.{subject.txt,txt,html}`) registered in `EMAIL_PREVIEWS` (`apps/core/views.py`). `core.MailAttempt` logs each recipient on a separate DB connection by keyed address hash and brakes ordinary mail against the higher of local and SMTP2GO usage, keeping a security reserve.
 
-`notifications.Notification` stores frozen content-free messages ([ADR-0008](decisions/0008-content-free-messages-and-magic-link.md), [ADR-0010](decisions/0010-event-log-and-notification-outbox.md)) retried for ten days. A linked buyer hears on Telegram first, by email when that fails for 15 minutes; refunds and purchase confirmations always go by email too, given an address. A single-use token of 10 minutes links a Telegram, confirmed by a button in the bot. Bot tokens never reach a log.
+`notifications.Notification` stores frozen content-free messages ([ADR-0008](decisions/0008-content-free-messages-and-magic-link.md), [ADR-0010](decisions/0010-event-log-and-notification-outbox.md)) retried for ten days. Linked buyers hear on Telegram first, by email when that fails for 15 minutes; refunds and purchase confirmations also go by email, given an address. A single-use 10-minute token links a Telegram, confirmed by a button in the bot. `orders.OperatorEvent` keeps operator cards the same way, without typed text, credentials or contact details. Bot tokens never reach a log.
 
 ## Security and database invariants
 
-- **Object-level authorization and privacy:** every customer query filters by owner in SQL; services check model permissions again; private pages are `no-store`; logs and error reports lose tracking and bot tokens.
-- **Encryption and audit triggers:** `customer_input`, `DeliveryField.value`, `Delivery.note`, `ClaimDetail.text` and `OrderSupportIdentifier.support_token` use Fernet (`FIELD_ENCRYPTION_KEY` + rotation fallbacks); every reveal writes `CredentialAccessLog` before decrypting. PostgreSQL triggers keep every `OrderItemEvent` and money row, let refunds never exceed the verified payment, and allow `REFUNDED` only with an executed `Refund`.
-- **Content Security Policy and the panel's preview:** `core.middleware.ContentSecurityPolicy` lets every shop answer, error pages included, load only this host's files, `data:` images and style attributes; `/styleguide/`, `/dev/emails/` and the panel go without. The panel's previews are sandboxed to `allow-scripts`, so static files answer with `Access-Control-Allow-Origin: *` for their fonts.
-- **Safe HTML, uploads and startup checks:** `test_safe_markup.py` restricts `mark_safe` to three audited helpers; `ReencodedImageField` and banner uploads decode with Pillow and write fresh images under random names; `RejectNul` 404s NUL bytes early.
+- **Object-level authorization and privacy:** customer queries filter by owner in SQL; services check model permissions again; private pages are `no-store`; logs and error reports lose tracking and bot tokens.
+- **Encryption and audit triggers:** `customer_input`, `DeliveryField.value`, `Delivery.note`, `ClaimDetail.text` and `OrderSupportIdentifier.support_token` use Fernet (`FIELD_ENCRYPTION_KEY` + rotation fallbacks); every reveal writes `CredentialAccessLog` before decrypting. PostgreSQL triggers keep every `OrderItemEvent` and money row, cap refunds at the verified payment, and allow `REFUNDED` only with an executed `Refund`.
+- **Content Security Policy and the panel's preview:** `core.middleware.ContentSecurityPolicy` lets shop answers, error pages included, load only this host's files, `data:` images and style attributes; `/styleguide/`, `/dev/emails/` and the panel go without. Panel previews are sandboxed to `allow-scripts`, so static files send `Access-Control-Allow-Origin: *` for fonts.
+- **Safe HTML, uploads and startup checks:** `test_safe_markup.py` restricts `mark_safe` to three audited helpers; `ReencodedImageField` and banner uploads are redrawn by Pillow under random names; `RejectNul` 404s NUL bytes.
 
 Deliberate exclusions: [ADR-0014](decisions/0014-deliberate-simplifications.md).

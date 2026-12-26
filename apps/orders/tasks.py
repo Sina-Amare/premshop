@@ -3,8 +3,9 @@ from datetime import timedelta
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from huey import crontab
-from huey.contrib.djhuey import db_periodic_task
+from huey.contrib.djhuey import db_periodic_task, db_task
 
+from apps.orders import operator_events
 from apps.orders.access_alert import tell_of_many_openings
 from apps.orders.models import CredentialAccessLog, Order, OrderItem, UnpaidExpirySweep
 from apps.orders.services import delete_expired_details, expire_unpaid_orders, run_input_ladder
@@ -33,6 +34,17 @@ def clean_credential_access_logs() -> int:
 @db_periodic_task(crontab(minute="*"))
 def report_many_openings() -> None:
     tell_of_many_openings()
+
+
+@db_task()
+def deliver_operator_events_now() -> int:
+    return operator_events.deliver_pending_events()
+
+
+@db_periodic_task(crontab(minute="*"))
+def deliver_operator_events() -> int:
+    operator_events.ensure_daily_report()
+    return operator_events.deliver_pending_events()
 
 
 @db_periodic_task(crontab(minute="*"))

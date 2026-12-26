@@ -38,9 +38,10 @@ from apps.accounts.backends import CODE_SIGN_IN, PANEL_SIGN_IN
 from apps.accounts.models import PanelSignInEvent, StaffTotp, User
 from apps.accounts.validators import normalize_mobile_phone
 from apps.core import ratelimit, sms, support
+from apps.core import telegram_emoji as emoji
 from apps.core.email import send_templated_email
 from apps.core.formatting import format_jalali, to_persian_digits
-from apps.core.operator_alert import tell_operator
+from apps.core.operator_alert import code_html, event_card, tell_operator
 from apps.core.sessions import login_session
 
 logger = logging.getLogger(__name__)
@@ -194,44 +195,52 @@ def deliver_panel_sign_in_alert(
 ) -> None:
     """Send operator alerts outside the panel for panel sign-ins and wrong-code attempts."""
     local_at = timezone.localtime(happened_at)
-    when_date = format_jalali(local_at)
-    when_clock = to_persian_digits(local_at.strftime("%H:%M"))
+    when = f"{format_jalali(local_at)}، ساعت {to_persian_digits(local_at.strftime('%H:%M'))}"
     shown_account = escape(to_persian_digits(account_label))
-    ip_line = f"\nنشانی شبکه: <code>{escape(ip)}</code>" if ip else ""
+    rows: list[tuple[str, str]] = [
+        ("حساب", shown_account),
+        ("زمان", escape(when)),
+    ]
+    if ip:
+        rows.append(("نشانی شبکه", code_html(ip)))
 
     if outcome == PanelSignInEvent.Outcome.WRONG_CODE:
-        tg_body = (
-            "<b>هشدار ورود ناموفق به پنل</b>\n"
-            f"کسی در {when_date}، ساعت {when_clock} با رمز عبور درست حساب {shown_account} "
-            "تلاش کرد وارد پنل شود، اما کد احراز هویت را اشتباه زد."
-            f"{ip_line}\n"
+        icon, title = emoji.ALERT, "هشدار ورود ناموفق به پنل"
+        rows.append(("وضعیت", "رمز عبور درست بود اما کد احراز هویت اشتباه وارد شد"))
+        footer = (
             "این یعنی رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید."
         )
     elif outcome == PanelSignInEvent.Outcome.NO_KEY:
-        tg_body = (
-            "<b>هشدار ورود ناموفق به پنل</b>\n"
-            f"کسی در {when_date}، ساعت {when_clock} با رمز عبور درست حساب {shown_account} "
-            "تلاش کرد وارد پنل شود. برای این حساب هنوز کلید احراز هویت تنظیم نشده است، پس ورود انجام نشد."
-            f"{ip_line}\n"
-            "اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. همین حالا رمز عبور آن را عوض کنید."
+        icon, title = emoji.ALERT, "هشدار ورود ناموفق به پنل"
+        rows.append(("وضعیت", "رمز عبور درست بود اما کلید احراز هویت تنظیم نشده است"))
+        footer = (
+            "اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. "
+            "همین حالا رمز عبور آن را عوض کنید."
         )
     elif outcome == "key_unreadable":
-        tg_body = (
-            "<b>هشدار ورود ناموفق به پنل</b>\n"
-            f"کسی در {when_date}، ساعت {when_clock} با رمز عبور درست حساب {shown_account} "
-            "تلاش کرد وارد پنل شود، اما نتوانستیم کلید احراز هویت این حساب را بخوانیم و ورود انجام نشد."
-            f"{ip_line}\n"
-            "اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. رمز عبور را عوض کنید و کلید احراز هویت را از روی سرور دوباره بسازید."
+        icon, title = emoji.ALERT, "هشدار ورود ناموفق به پنل"
+        rows.append(
+            ("وضعیت", "رمز عبور درست بود اما نتوانستیم کلید احراز هویت این حساب را بخوانیم")
+        )
+        footer = (
+            "اگر این کار خودتان نبوده، رمز عبور این حساب ممکن است لو رفته باشد. "
+            "رمز عبور را عوض کنید و کلید احراز هویت را از روی سرور دوباره بسازید."
+        )
+    elif used_backup_code:
+        icon, title = emoji.KEY, "ورود به پنل مدیریت با کد پشتیبان"
+        rows.append(("روش ورود", "یکی از کدهای پشتیبان"))
+        footer = (
+            "اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت "
+            "این حساب را عوض کنید."
         )
     else:
-        title = "ورود به پنل مدیریت با کد پشتیبان" if used_backup_code else "ورود به پنل مدیریت"
-        backup_line = "\nاین ورود با یکی از کدهای پشتیبان انجام شد." if used_backup_code else ""
-        tg_body = (
-            f"<b>{title}</b>\n"
-            f"حساب {shown_account} در {when_date}، ساعت {when_clock} وارد پنل مدیریت شد."
-            f"{backup_line}{ip_line}\n"
-            "اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت این حساب را عوض کنید."
+        icon, title = emoji.LOCK, "ورود به پنل مدیریت"
+        footer = (
+            "اگر این ورود کار خودتان یا همکارتان نیست، از روی سرور رمز عبور و کلید احراز هویت "
+            "این حساب را عوض کنید."
         )
+
+    tg_body = event_card(icon, title, rows, footer=footer, raw_values=True)
 
     tell_operator(
         f"panel sign-in alert (event={event_id}, outcome={outcome})",
@@ -244,6 +253,7 @@ def deliver_panel_sign_in_alert(
             "used_backup_code": used_backup_code,
             "happened_at": happened_at,
         },
+        silent=False,
     )
 
 

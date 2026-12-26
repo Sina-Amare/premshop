@@ -279,7 +279,13 @@ def deliver_item(
             "sla_paused_at",
         ]
     )
-    return _write_set(item, account, OrderItem.Status.QUEUED, content)
+    delivery = _write_set(item, account, OrderItem.Status.QUEUED, content)
+    from apps.orders import operator_events
+
+    operator_events.record_delivery_completed(
+        item, delivery.event, actual_cost=actual_cost, is_replacement=False
+    )
+    return delivery
 
 
 @transaction.atomic
@@ -321,7 +327,17 @@ def replace_delivery(
         total,
     )
     item.save(update_fields=["status", "expires_at", "actual_cost"])
-    return _write_set(item, account, OrderItem.Status.REPLACEMENT_REQUESTED, content)
+    delivery = _write_set(item, account, OrderItem.Status.REPLACEMENT_REQUESTED, content)
+    from apps.orders import operator_events
+
+    operator_events.record_delivery_completed(
+        item,
+        delivery.event,
+        actual_cost=item.actual_cost,
+        extra_cost=extra_cost,
+        is_replacement=True,
+    )
+    return delivery
 
 
 @transaction.atomic
@@ -435,6 +451,9 @@ def open_customer_claim(
     )
     if words or handle:
         ClaimDetail.objects.create(event=event, text=words or None, telegram=handle)
+    from apps.orders import operator_events
+
+    operator_events.record_customer_claim(item, event)
     return item
 
 
@@ -678,9 +697,12 @@ def _cancel_paid(
     before = item.status
     item.status, item.cancel_reason = OrderItem.Status.CANCELLED, reason
     item.save(update_fields=["status", "cancel_reason"])
-    _input_event(item, account, before, note, notification="item_cancelled")
+    event = _input_event(item, account, before, note, notification="item_cancelled")
     if amount:
         Refund.objects.create(order_item=item, amount=amount, created_by=account)
+    from apps.orders import operator_events
+
+    operator_events.record_item_cancelled(item, event)
     plan = plans[item.plan_id]
     if (
         reason == OrderItem.CancelReason.INPUT_TIMEOUT
@@ -705,7 +727,7 @@ def _cancel_paid(
     return item
 
 
-def mark_item_refunded(*, item: OrderItem, refund: Refund, actor: User) -> None:
+def mark_item_refunded(*, item: OrderItem, refund: Refund, actor: User) -> OrderItemEvent:
     """A12; execute_refunds holds the order, item and refund locks."""
     if (
         item.status != OrderItem.Status.CANCELLED
@@ -715,7 +737,7 @@ def mark_item_refunded(*, item: OrderItem, refund: Refund, actor: User) -> None:
         raise ValidationError(gettext_lazy("این محصول بازپرداخت واریزشده ندارد."))
     item.status = OrderItem.Status.REFUNDED
     item.save(update_fields=["status"])
-    _input_event(item, actor, OrderItem.Status.CANCELLED, notification="item_refunded")
+    return _input_event(item, actor, OrderItem.Status.CANCELLED, notification="item_refunded")
 
 
 def mark_item_owed_again(*, item: OrderItem, actor: User) -> OrderItemEvent:
@@ -1582,6 +1604,9 @@ def place_order(
     # The checkout says so when it asks for this.
     if save_email and email and not account.email:
         User.objects.filter(pk=account.pk).update(email=email)
+    from apps.orders import operator_events
+
+    operator_events.record_order_placed(order, at=at)
     return order
 
 
@@ -1734,6 +1759,9 @@ def mark_order_paid(*, order: Order, payment: Any, actor: User) -> None:
             request_input(
                 order_id=order.pk, item_id=item.pk, actor=actor, expected_event_id=event.pk
             )
+    from apps.orders import operator_events
+
+    operator_events.record_payment_confirmed(order, payment)
 
 
 def undo_payment_refusal(items: Iterable[OrderItem]) -> Any | None:
@@ -2040,9 +2068,13 @@ def _receive_input(
     # During a holiday the stop runs on, and its end moves the deadline once for all of it.
     item.status = OrderItem.Status.QUEUED
     item.save(update_fields=fields)
-    _input_event(
+    event = _input_event(
         item, account, OrderItem.Status.AWAITING_INPUT, customer=customer_input is not None
     )
+    if customer_input is not None:
+        from apps.orders import operator_events
+
+        operator_events.record_input_received(item, event)
     return item
 
 
@@ -2232,6 +2264,15 @@ def _release(
             Plan.objects.filter(pk=plan_id).update(stock_quantity=quantity)
     _release_redemption(order, code, at)
     released = []
+    event_actor = (
+        OrderItemEvent.Actor.SYSTEM
+        if actor is None
+        else (
+            OrderItemEvent.Actor.OPERATOR
+            if reason == OrderItem.CancelReason.OPERATOR
+            else OrderItemEvent.Actor.CUSTOMER
+        )
+    )
     for item in pending:
         item.status, item.cancel_reason = OrderItem.Status.CANCELLED, reason
         item.save(update_fields=["status", "cancel_reason"])
@@ -2239,21 +2280,19 @@ def _release(
             order_item=item,
             from_status=OrderItem.Status.PENDING_PAYMENT,
             to_status=item.status,
-            actor=(
-                OrderItemEvent.Actor.SYSTEM
-                if actor is None
-                else (
-                    OrderItemEvent.Actor.OPERATOR
-                    if reason == OrderItem.CancelReason.OPERATOR
-                    else OrderItemEvent.Actor.CUSTOMER
-                )
-            ),
+            actor=event_actor,
             actor_user=actor,
             note=note if reason == OrderItem.CancelReason.OPERATOR else "",
         )
         released.append(event.pk)
     # One cancellation, one message for the whole order, keyed by its first history row.
     events.emit(notice, released[0], order.pk)
+    if notice == "item_cancelled":
+        from apps.orders import operator_events
+
+        operator_events.record_unpaid_cancelled(
+            order, first_event_id=released[0], reason=reason, actor=event_actor, at=at
+        )
     order.cancelled_at = at
     order.save(update_fields=["cancelled_at"])
     return True

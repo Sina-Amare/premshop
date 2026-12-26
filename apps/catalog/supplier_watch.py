@@ -60,6 +60,8 @@ from apps.catalog.models import (
     SupplierSnapshot,
 )
 from apps.core import formatting, telegram
+from apps.core import telegram_emoji as emoji
+from apps.core.operator_alert import FSI, LRI, PDI, isolate_ltr, isolate_name
 from apps.core.panel_links import panel_url
 
 logger = logging.getLogger(__name__)
@@ -1061,16 +1063,50 @@ def _record_alert(
     return alert if created else None
 
 
+_ALERT_KIND_ICON: dict[str, str] = {
+    SupplierAlert.Kind.ALL_SUPPLY_OOS: emoji.SUPPLY_STOP,
+    SupplierAlert.Kind.BELOW_COST: emoji.ALERT,
+    SupplierAlert.Kind.PRICE_HIKE: emoji.PRICE_UP,
+    SupplierAlert.Kind.PRICE_DROP: emoji.PRICE_DOWN,
+    SupplierAlert.Kind.PRIMARY_RECOVERED: emoji.SUPPLY_OK,
+    SupplierAlert.Kind.SUPPLIER_RECOVERED: emoji.SUPPLY_OK,
+    SupplierAlert.Kind.PRIMARY_UNUSABLE_BACKUP_READY: emoji.RENEW,
+    SupplierAlert.Kind.NO_CONFIRMED_BACKUP: emoji.LIMITED,
+    SupplierAlert.Kind.SUPPLIER_UNVERIFIED: emoji.LIMITED,
+    SupplierAlert.Kind.SUPPLIER_STALE: emoji.CLOCK,
+    SupplierAlert.Kind.VERIFICATION_INVALIDATED: emoji.LIMITED,
+}
+
+
+def _isolate_latin_value(line: str) -> str:
+    """Isolate mixed Latin/Persian names after a Persian colon using first-strong isolation."""
+    if any(ch in line for ch in (LRI, FSI, PDI)) or ": " not in line:
+        return line
+    label, value = line.split(": ", 1)
+    if any("A" <= ch <= "Z" or "a" <= ch <= "z" for ch in value):
+        if " · " in value:
+            head, tail = value.split(" · ", 1)
+            return f"{label}: {isolate_name(head)} · {isolate_name(tail)}"
+        return f"{label}: {isolate_name(value)}"
+    return line
+
+
 def _format_alert_body(
     *,
     headline: str,
     lines: Sequence[str],
     panel_url: str,
+    kind: str = "",
 ) -> str:
-    escaped_lines = [f"<b>{html.escape(headline)}</b>"]
-    escaped_lines.extend(html.escape(line) for line in lines if line)
-    escaped_lines.append(f'<a href="{html.escape(panel_url, quote=True)}">بررسی در پنل</a>')
-    return "\n".join(escaped_lines)
+    icon = _ALERT_KIND_ICON.get(kind, "")
+    isolated_headline = _isolate_latin_value(headline)
+    prefix = f"{html.escape(icon)} " if icon else ""
+    body_lines = [html.escape(_isolate_latin_value(line)) for line in lines if line]
+    parts = [f"<b>{prefix}{html.escape(isolated_headline)}</b>"]
+    if body_lines:
+        parts.append("<blockquote>" + "\n".join(body_lines) + "</blockquote>")
+    parts.append(f'<a href="{html.escape(panel_url, quote=True)}">بررسی در پنل</a>')
+    return "\n".join(parts)
 
 
 def _plan_is_monitored(plan: Plan) -> bool:
@@ -1490,9 +1526,10 @@ def _tell_of_supply(
         refresh_job=refresh_job,
         title=f"{title}: {plan_label}",
         body_html=_format_alert_body(
-            headline=f"{title}: {plan_label}",
+            headline=f"{title}: {isolate_name(plan.product.name)} · {isolate_name(plan.title)}",
             lines=lines,
             panel_url=panel_url("admin:catalog_product_supplier_watch_plan", plan.pk),
+            kind=kind,
         ),
         # Everything is as the operator arranged it again: kept in the history, asks for nothing.
         acknowledged_at=now if handled else None,
@@ -1527,7 +1564,7 @@ def _tell_of_price(
     title = f"{word} قیمت تأمین‌کننده ({pct_text}٪): {plan_label}"
     lines = [
         f"تأمین‌کننده: {ev.supplier.label}",
-        f"قیمت تأمین‌کننده: {old_disp} ← {new_disp}",
+        f"قیمت تأمین‌کننده: {isolate_ltr(old_disp)} ← {isolate_ltr(new_disp)}",
     ]
     if supply.cost is not None:
         price = pricing.effective_price(plan, at=now)
@@ -1549,9 +1586,10 @@ def _tell_of_price(
         refresh_job=refresh_job,
         title=title,
         body_html=_format_alert_body(
-            headline=title,
+            headline=f"{word} قیمت تأمین‌کننده ({pct_text}٪): {isolate_name(plan.product.name)} · {isolate_name(plan.title)}",
             lines=lines,
             panel_url=panel_url("admin:catalog_product_supplier_watch_plan", plan.pk),
+            kind=SupplierAlert.Kind.PRICE_HIKE if went_up else SupplierAlert.Kind.PRICE_DROP,
         ),
         now=now,
     )
@@ -1683,6 +1721,7 @@ def evaluate_supplier_after_refresh(
                     f"فهرست با {formatting.to_persian_digits(supplier.item_count)} پیشنهاد به‌روزرسانی شد."
                 ],
                 panel_url=panel_url("admin:catalog_product_supplier_watch"),
+                kind=SupplierAlert.Kind.SUPPLIER_RECOVERED,
             )
             created += (
                 _record_alert(
@@ -1727,6 +1766,7 @@ def evaluate_supplier_after_refresh(
                     ("اگر بیشتر از شش ساعت طول بکشد، پلن به تأمین‌کننده‌ی جایگزینش می‌رود."),
                 ],
                 panel_url=panel_url("admin:catalog_product_supplier_watch"),
+                kind=SupplierAlert.Kind.SUPPLIER_UNVERIFIED,
             )
             created += (
                 _record_alert(
@@ -1778,7 +1818,10 @@ def _tell_of_other_products(
             refresh_job=refresh_job,
             title=title,
             body_html=_format_alert_body(
-                headline=title,
+                headline=(
+                    f"پیشنهاد متصل به این پلن عوض شده است: "
+                    f"{isolate_name(plan.product.name)} · {isolate_name(plan.title)}"
+                ),
                 lines=[
                     f"تأمین‌کننده: {supplier.label}",
                     f"نام پیشنهاد: {link.supplier_item.name}",
@@ -1787,6 +1830,7 @@ def _tell_of_other_products(
                     "وگرنه پیشنهاد دیگری انتخاب کنید.",
                 ],
                 panel_url=panel_url("admin:catalog_product_supplier_watch_plan", plan.pk),
+                kind=SupplierAlert.Kind.VERIFICATION_INVALIDATED,
             ),
             now=now,
         )
@@ -2418,6 +2462,7 @@ def _tell_of_old_lists(*, now: datetime) -> int:
                     "قیمت و موجودی امروز را از خود تأمین‌کننده بپرسید.",
                 ],
                 panel_url=panel_url("admin:catalog_product_supplier_watch"),
+                kind=SupplierAlert.Kind.SUPPLIER_STALE,
             ),
             now=now,
         )

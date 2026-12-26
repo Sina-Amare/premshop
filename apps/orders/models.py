@@ -654,3 +654,100 @@ class UnpaidExpirySweep(models.Model):
 
     def __str__(self) -> str:
         return "بررسی مهلت پرداخت"
+
+
+class OperatorEvent(models.Model):
+    """Transactional outbox for the private operator Telegram events channel.
+
+    Every row commits inside the same transaction as the order or payment change it describes
+    (or as a daily report entry) and stores only non-sensitive snapshot facts, never credentials,
+    typed free text, or personal contact data (ADR-0008, ADR-0010).
+    """
+
+    class Kind(models.TextChoices):
+        ORDER_PLACED = "order_placed", "order_placed"
+        PAYMENT_CONFIRMED = "payment_confirmed", "payment_confirmed"
+        PAYMENT_UNDONE = "payment_undone", "payment_undone"
+        INPUT_RECEIVED = "customer_input_received", "customer_input_received"
+        DELIVERY_COMPLETED = "delivery_completed", "delivery_completed"
+        CUSTOMER_CLAIM = "customer_claim", "customer_claim"
+        ITEM_CANCELLED = "item_cancelled", "item_cancelled"
+        UNPAID_CANCELLED = "unpaid_cancelled", "unpaid_cancelled"
+        ITEM_REFUNDED = "item_refunded", "item_refunded"
+        REFUND_RETURNED = "refund_returned", "refund_returned"
+        DAILY_REPORT = "daily_report", "daily_report"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "pending"
+        SENDING = "sending", "sending"
+        SENT = "sent", "sent"
+        SKIPPED = "skipped", "skipped"
+        FAILED = "failed", "failed"
+
+    dedupe_key = models.CharField(max_length=120, unique=True, editable=False)
+    kind = models.CharField(max_length=32, choices=Kind.choices, editable=False)
+    order = models.ForeignKey(
+        Order,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="operator_events",
+        editable=False,
+    )
+    order_item = models.ForeignKey(
+        OrderItem,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="operator_events",
+        editable=False,
+    )
+    occurrence_id = models.BigIntegerField(null=True, blank=True, editable=False)
+    event_at = models.DateTimeField(default=timezone.now, editable=False)
+    report_day = models.DateField(null=True, blank=True, editable=False)
+    payload = models.JSONField(default=dict, blank=True, editable=False)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(default=timezone.now, null=True, blank=True)
+    attempt_token = models.CharField(max_length=32, blank=True, default="")
+    lease_until = models.DateTimeField(null=True, blank=True)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=120, blank=True, default="")
+    # Sends that may have arrived although no answer came.
+    unsure_sends = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        indexes = [
+            models.Index(fields=["status", "next_attempt_at"], name="op_event_status_due_idx"),
+            models.Index(fields=["status", "lease_until"], name="op_event_status_lease_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(
+                    kind__in=[
+                        "order_placed",
+                        "payment_confirmed",
+                        "payment_undone",
+                        "customer_input_received",
+                        "delivery_completed",
+                        "customer_claim",
+                        "item_cancelled",
+                        "unpaid_cancelled",
+                        "item_refunded",
+                        "refund_returned",
+                        "daily_report",
+                    ]
+                ),
+                name="operator_event_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=["pending", "sending", "sent", "skipped", "failed"]),
+                name="operator_event_status_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind}:{self.dedupe_key}"
