@@ -9360,8 +9360,8 @@ msgstr "When a supplier's price or stock changes"
 msgid "برای پیدا کردن قیمت بهتر، پیشنهادهای همه‌ی تأمین‌کننده‌ها را کنار هم ببینید."
 msgstr "To find a better price, see the offers of all suppliers side by side."
 
-msgid "قیمت فروش سایت را فقط خودتان عوض می‌کنید. اگر پلنی ضرر می‌دهد، بازش کنید و قیمت فروش را بالا ببرید، یا همان‌جا فروش با ضرر را تأیید کنید."
-msgstr "The sale price on the site does not change by itself. If a plan loses money, open it and raise its sale price, or confirm selling at a loss there."
+msgid "قیمت فروش پلنی که حداقل سود دارد، اگر لازم باشد خودش بالا می‌رود و به شما خبر می‌دهیم. پایین آوردنش با شماست. قیمت بقیه‌ی پلن‌ها را فقط خودتان عوض می‌کنید. اگر یکی از آن‌ها ضرر می‌دهد، قیمتش را بالا ببرید یا فروش با ضرر را تأیید کنید."
+msgstr "The sale price of a plan with a minimum profit goes up by itself when it has to, and we tell you. Bringing it down is up to you. The other plans' prices change only when you change them. If one of those loses money, raise its price or confirm selling at a loss."
 
 msgid "محصول را ذخیره کنید و زیر هر پلن «انتخاب تأمین‌کننده» را بزنید. قیمت تأمین و موجودی پلن از پیشنهادی می‌آید که وصل می‌کنید. اگر مدت یا نوع تحویل آن پیشنهاد با پلن فرق داشته باشد، باید یک بار تأییدش کنید."
 msgstr "Save the product and press “Choose supplier” under each plan. The offer you link also sets the plan's supply price and stock. If its length or delivery type differs from the plan, it asks for your confirmation once."
@@ -9369,8 +9369,8 @@ msgstr "Save the product and press “Choose supplier” under each plan. The of
 msgid "سودی که با یک پیشنهاد تأییدنشده حساب شده است. آن پیشنهاد کمی با پلن فرق دارد و اول باید تأییدش کنید."
 msgstr "The profit of an offer that differs from the plan and still waits for your confirmation. Until you confirm it, the plan is not sold from it."
 
-msgid "اگر هیچ تأمین‌کننده‌ای موجودی نداشته باشد یا فروش پلن ضرر بدهد، فروشش خودکار متوقف می‌شود و پلن به «نیازمند بررسی» می‌رود. بعد از رفع مشکل، فروش خودکار شروع می‌شود."
-msgstr "If no supplier has stock, or the supply price rises above the sale price, the sale of the plan stops by itself. These plans are under “Needs review”, and their sale starts again by itself once the problem is solved."
+msgid "اگر هیچ تأمین‌کننده‌ای موجودی نداشته باشد یا فروش پلن ضرر بدهد، فروشش خودکار متوقف می‌شود و پلن به «نیازمند بررسی» می‌رود. بعد از رفع مشکل، فروش خودکار شروع می‌شود. پلنی که حداقل سود دارد به‌خاطر قیمت متوقف نمی‌شود."
+msgstr "If no supplier has stock, or the supply price rises above the sale price, the sale of the plan stops by itself. These plans are under “Needs review”, and their sale starts again by itself once the problem is solved. A price never stops a plan that has a minimum profit."
 
 msgid "قیمت تأمین پلن را خود پنل از قیمت تأمین‌کننده و نرخ تتر حساب می‌کند. شما فقط نرخ تتر را هر روز ثبت کنید."
 msgstr "The supply price of every linked plan updates by itself, from the supplier's price today and the USDT rate. Only the USDT rate is yours to save every day."
@@ -9711,8 +9711,8 @@ msgstr "Some offers are priced in these currencies and have no price in toman un
 msgid "قیمت تأمین از قیمتی که مشتری می‌پردازد بیشتر است."
 msgstr "The cost is higher than what the customer pays."
 
-msgid "قیمت تأمین، قیمت فروش یا تخفیف این پلن در همین فاصله عوض شده است. مبلغ‌ها را دوباره ببینید و ثبت کنید."
-msgstr "The cost, the sale price or the discount of this plan changed after you opened the form. Look at the amounts once more and save again."
+msgid "قیمت تأمین، قیمت فروش، حداقل سود یا تخفیف این پلن در همین فاصله عوض شده است. مبلغ‌ها را دوباره ببینید و ثبت کنید."
+msgstr "The cost, the sale price, the minimum profit or the discount of this plan changed after you opened the form. Look at the amounts once more and save again."
 
 msgid "قیمت تأمین‌کننده‌ی اصلی از قیمت فروش بیشتر است."
 msgstr "The main supplier's price is higher than the sale price."
@@ -10038,3 +10038,44 @@ msgstr "What"
 
 msgid "دیدن اطلاعات سفارش %(number)s"
 msgstr "Details of order %(number)s opened"
+
+msgid "این پلن را از اولین تأمین‌کننده‌ی این فهرست می‌خرید که موجودی داشته باشد. قیمت تأمین و موجودی پلن هم از او می‌آید."
+msgstr "The plan is sold from the first supplier in this list that has stock. The supply price and stock update by themselves."
+
+msgid "اگر سود از این کمتر شود، قیمت فروش خودش بالا می‌رود. اگر نمی‌خواهید، خالی بگذارید."
+msgstr "If the profit would be less than this, the sale price goes up by itself. Leave it empty if you don't want that."
+
+#, python-format
+msgid "قیمت سایت پلن «%(plan)s» %(price)s شد تا %(profit)s سود بماند."
+msgstr "The site's price for the plan “%(plan)s” is now %(price)s, to leave a profit of %(profit)s."
+
+#, python-format
+msgid "با این نرخ، قیمت سایت %(count)s پلن بالا رفت تا حداقل سودشان بماند."
+msgstr "This rate raised the site's price for %(count)s plans, to keep their minimum profit."
+
+#, python-format
+msgid "قیمت سایت %(price)s است."
+msgstr "The site's price is %(price)s."
+
+msgid "این قیمت موقتی است و با برگشتن پلن به تأمین‌کننده‌ی قبلی پایین می‌آید."
+msgstr "This price is temporary and comes down when the plan goes back to the supplier before."
+
+#, python-format
+msgid "با این تخفیف، حداقل سود نمی‌ماند. قیمت سایت الان %(price)s است."
+msgstr "This discount leaves less than the minimum profit. The site's price is now %(price)s."
+
+msgid "حداقل سود"
+msgstr "Minimum profit"
+
+msgid "حداقل سود (تومان)"
+msgstr "Minimum profit (toman)"
+
+msgid "حداقل سود نمی‌تواند منفی باشد."
+msgstr "The minimum profit cannot be negative."
+
+msgctxt "word"
+msgid "حداقل سود"
+msgstr "Minimum profit"
+
+msgid "کمترین سودی که از هر فروش می‌خواهید. اگر قیمت تأمین بالا برود و سود از این کمتر شود، قیمت فروش خودش بالا می‌رود و به شما خبر می‌دهیم. با ارزان شدن تأمین، قیمت خودش پایین نمی‌آید و خودتان می‌توانید کمش کنید."
+msgstr "The least you want to earn on each sale. If the cost goes up and leaves less, the sale price goes up by itself and we tell you. It does not come down by itself when the cost does; you can lower it yourself."

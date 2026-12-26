@@ -998,9 +998,13 @@ def _stopped_for_loss() -> set[int]:
     )
 
 
+def _least_profit_prices() -> dict[int, Decimal]:
+    return {plan.pk: plan.effective_price for plan in Plan.objects.exclude(min_profit=None)}
+
+
 def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decimal]) -> None:
     """Every linked plan's cost follows these, so the page says what they did to the shop."""
-    stopped_before = _stopped_for_loss()
+    stopped_before, prices_before = _stopped_for_loss(), _least_profit_prices()
     before, others_before = supplier_feed.get_shared_usdt_rate(), supplier_feed.currency_rates()
     supplier_feed.save_shared_usdt_rate(rate, other_rates=others)
     _say_the_new_rate(request, before, rate, others_changed=others != others_before)
@@ -1016,6 +1020,10 @@ def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decima
                 gettext("مشاهده‌ی پلن‌های متوقف"),
             ),
         )
+    prices = _least_profit_prices().items()
+    if raised := sum(price > prices_before.get(plan, price) for plan, price in prices):
+        text = gettext("با این نرخ، قیمت سایت %(count)s پلن بالا رفت تا حداقل سودشان بماند.")
+        messages.info(request, text % {"count": formatting.to_panel_digits(raised)})
     # One whose supplier has none left stays closed after the loss.
     ended = Plan.objects.filter(pk__in=stopped_before - stopped_now)
     if started := ended.exclude(supplier_stock=0).count():

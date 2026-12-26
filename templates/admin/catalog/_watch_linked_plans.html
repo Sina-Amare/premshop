@@ -32,7 +32,7 @@
           <td>
             <span class="supply-table__label">{% translate "قیمت فعلی" %}</span>
             <span class="supply-table__figure">{{ row.pre_code_display }}</span>
-            {% if row.margin.promo_active %}<span class="offer__minor">{% translate "بدون تخفیف" %}: {{ row.sale_price_display }}</span>{% endif %}
+            {% if row.margin.promo_active and row.margin.pre_code_price < row.margin.sale_price %}<span class="offer__minor">{% translate "بدون تخفیف" %}: {{ row.sale_price_display }}</span>{% endif %}
           </td>
           <td>
             <span class="supply-table__label">{% translate "قیمت تأمین هر عدد" %}</span>

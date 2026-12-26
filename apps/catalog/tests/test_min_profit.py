@@ -1,0 +1,694 @@
+"""A plan's least profit: the site's price goes up with the supplier's, by as much as it must."""
+
+# ruff: noqa: F811
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import timedelta
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from django.contrib.auth.models import Permission
+from django.core import signing
+from django.core.exceptions import ValidationError
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.catalog import pricing, supplier_feed, supplier_watch
+from apps.catalog.models import (
+    Plan,
+    PlanSupplierLink,
+    PlanWatchState,
+    Product,
+    SupplierAlert,
+    SupplierItem,
+)
+from apps.catalog.tests.test_admin import catalogue, operator  # noqa: F401
+from apps.catalog.tests.test_plan_follows_supplier import (  # noqa: F401
+    Suppliers,
+    _check,
+    _deliver,
+    _link,
+    _now,
+    _pay,
+    _state,
+    clock,
+    order,
+    suppliers,
+)
+from apps.catalog.tests.test_plan_form_supply import both_forms, box, form_of, warnings_of
+from apps.catalog.tests.test_supplier_watch import _make_plan
+from apps.core.admin_site import PASSWORD_BACKEND
+from apps.orders.models import DiscountCode, OrderItem
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def plan(suppliers: Suppliers) -> Plan:
+    """Sold for three million, with half a million to be left of it. One dollar is 100,000."""
+    supplier_feed.save_shared_usdt_rate(100_000)
+    made = _make_plan(cost_price=2_000_000, sale_price=3_000_000)
+    Plan.objects.filter(pk=made.pk).update(min_profit=500_000)
+    made.refresh_from_db()
+    return made
+
+
+def _site(plan: Plan) -> int:
+    return int(Plan.objects.get(pk=plan.pk).effective_price)
+
+
+def test_the_price_goes_up_with_the_supplier_and_stays(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem]
+) -> None:
+    _link(plan, suppliers.says("main", 20, 9))
+    seen = []
+    for dollars in (20, 25, 28, 23, 30):
+        suppliers.says("main", dollars, 9)
+        seen.append(_site(plan))
+        if dollars == 28:
+            sold = order(plan)
+            assert (sold.price_snapshot, sold.cost_snapshot) == (3_300_000, 2_800_000)
+    assert seen == [3_000_000, 3_000_000, 3_300_000, 3_300_000, 3_500_000]
+
+
+def test_three_suppliers_in_the_operators_order(suppliers: Suppliers, plan: Plan) -> None:
+    Plan.objects.filter(pk=plan.pk).update(sale_price=3_400_000, min_profit=1_000_000)
+    _link(
+        plan,
+        suppliers.says("first", 20, 9),
+        suppliers.says("second", 22, 9),
+        suppliers.says("third", 26, 9),
+    )
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_400_000)
+    suppliers.says("first", 25, 9)
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_500_000), "the order goes before the price"
+    suppliers.says("first", 25, 0)
+    assert (_now(plan)[2], _site(plan)) == ("second", 3_500_000)
+    suppliers.says("second", 22, 0)
+    assert (_now(plan)[2], _site(plan)) == ("third", 3_600_000)
+    suppliers.says("third", 26, 0)
+    assert (_now(plan)[1], _state(plan)) == (0, supplier_watch.OUT_OF_STOCK)
+
+
+@pytest.mark.parametrize("dollars", [31, 90, 900])
+def test_no_price_stops_the_sale(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], dollars: int
+) -> None:
+    _link(plan, suppliers.says("main", 20, 9))
+    suppliers.says("main", dollars, 9)
+    cost = dollars * 100_000
+    assert _now(plan) == (cost, 9, "main")
+    assert (_site(plan), _state(plan)) == (cost + 500_000, supplier_watch.FROM_THE_FIRST)
+    assert order(plan).price_snapshot == cost + 500_000
+
+
+def test_a_price_without_stock_behind_it_raises_nothing(suppliers: Suppliers, plan: Plan) -> None:
+    _link(plan, suppliers.says("main", 20, 9))
+    suppliers.says("main", 9_999, 0)
+    plan.refresh_from_db()
+    assert (plan.sale_price, plan.cost_price, plan.supplier_stock) == (3_000_000, 2_000_000, 0)
+    plan.max_quantity, plan.min_profit = 2, Decimal(600_000)
+    plan.save()
+    assert _site(plan) == 3_000_000
+    suppliers.says("main", 27, 9)
+    assert (_now(plan), _site(plan)) == ((2_700_000, 9, "main"), 3_300_000)
+
+
+def test_a_raised_price_is_a_whole_thousand_that_the_column_holds(
+    suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("main", 28.1234, 9))
+    assert (_now(plan), _site(plan)) == ((2_812_340, 9, "main"), 3_313_000)
+    plan.refresh_from_db()
+    most = pricing.with_least_profit(plan, plan.sale_price, supplier_watch.MAX_TOMAN)
+    Plan.objects.filter(pk=plan.pk).update(sale_price=most)
+    assert _site(plan) == 999_999_999_000
+
+
+def test_without_a_least_profit_nothing_changes(suppliers: Suppliers, plan: Plan) -> None:
+    Plan.objects.filter(pk=plan.pk).update(min_profit=None)
+    _link(plan, suppliers.says("main", 28, 9))
+    assert (_site(plan), _state(plan)) == (3_000_000, supplier_watch.FROM_THE_FIRST)
+    suppliers.says("main", 31, 9)
+    assert (_site(plan), _state(plan)) == (3_000_000, supplier_watch.STOPPED_FOR_LOSS)
+
+
+def test_a_discount_keeps_the_least_profit_too(suppliers: Suppliers, plan: Plan) -> None:
+    Plan.objects.filter(pk=plan.pk).update(promo_price=2_600_000)
+    _link(plan, suppliers.says("main", 20, 9))
+    shown = []
+    for dollars in (20, 23, 28):
+        suppliers.says("main", dollars, 9)
+        now = Plan.objects.get(pk=plan.pk)
+        shown.append((int(now.effective_price), int(now.sale_price), now.discount_percent))
+    assert shown == [
+        (2_600_000, 3_000_000, 13),
+        (2_800_000, 3_000_000, 6),
+        (3_300_000, 3_300_000, 0),
+    ]
+    assert not Plan.objects.get(pk=plan.pk).promotion_is_active
+
+
+def test_the_operator_hears_of_every_raise_once(suppliers: Suppliers, plan: Plan) -> None:
+    _link(plan, suppliers.says("main", 25, 9), suppliers.says("spare", 29, 9))
+    told = SupplierAlert.objects.filter(plan=plan)
+    assert not told.exists()
+
+    suppliers.says("main", 25.1, 9)  # 0.4%: too small a move to be told for itself
+    alert = told.get()
+    assert (alert.kind, alert.silent) == (SupplierAlert.Kind.PRICE_HIKE, True)
+    assert "قیمت سایت بالا رفت" in alert.title
+    assert "قیمت سایت از ۳,۰۰۰,۰۰۰ تومان به ۳,۰۱۰,۰۰۰ تومان رسید." in alert.body_html
+    assert "سود هر فروش: ۵۰۰,۰۰۰ تومان" in alert.body_html
+
+    suppliers.says("main", 28, 9)
+    assert told.count() == 2 and not told.latest("pk").silent, "a big one rings"
+    suppliers.says("main", 28, 0)
+    assert told.count() == 3, "the change of supplier tells of its raise itself"
+    assert "به ۳,۴۰۰,۰۰۰ تومان رسید." in told.latest("pk").body_html
+
+
+def _alerts(plan: Plan) -> list[str]:
+    return [one.body_html for one in SupplierAlert.objects.filter(plan=plan).order_by("pk")]
+
+
+def _stored(plan: Plan) -> int:
+    return int(Plan.objects.get(pk=plan.pk).sale_price)
+
+
+@pytest.mark.parametrize("ending", ["never paid", "sent"])
+def test_an_order_that_takes_the_last_unit_raises_the_price_for_the_time_being(
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    operator: User,
+    clock: Any,
+    ending: str,
+) -> None:
+    _link(plan, suppliers.says("first", 20, 1), suppliers.says("second", 60, 9))
+    clock.shift(60)
+    item = order(plan)
+    _check()
+    assert (_now(plan)[2], _site(plan), _stored(plan)) == ("second", 6_500_000, 3_000_000)
+    assert "قیمت سایت از ۳,۰۰۰,۰۰۰ تومان به ۶,۵۰۰,۰۰۰ تومان رسید." in _alerts(plan)[-1]
+    assert "این قیمت موقتی است" in _alerts(plan)[-1]
+    if ending == "never paid":
+        clock.shift(timedelta(hours=2, minutes=1))
+    else:
+        _pay(item, operator)
+        _deliver(item, operator)
+        clock.shift(300)
+        suppliers.says("first", 20, 1)
+    _check()
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_000_000)
+    assert "قیمت سایت از ۶,۵۰۰,۰۰۰ تومان به ۳,۰۰۰,۰۰۰ تومان رسید." in _alerts(plan)[-1]
+
+
+def test_a_price_for_the_time_being_that_comes_to_stay_is_told(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem]
+) -> None:
+    _link(plan, suppliers.says("first", 20, 1), suppliers.says("second", 60, 9))
+    order(plan)
+    _check()
+    told = len(_alerts(plan))
+    suppliers.says("first", 20, 0)
+    assert (_site(plan), _stored(plan)) == (6_500_000, 6_500_000)
+    assert len(_alerts(plan)) == told + 1 and "موقتی" not in _alerts(plan)[-1]
+    _check()
+    assert len(_alerts(plan)) == told + 1, "and once"
+
+
+@pytest.mark.parametrize("second", [5, None])
+def test_a_first_supplier_whose_price_is_a_mistake_raises_nothing_for_good(
+    suppliers: Suppliers, plan: Plan, second: int | None
+) -> None:
+    _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 60, second))
+    suppliers.says("first", 0, 5)
+    # The one that does not say how many it has comes after the one that has five.
+    assert _now(plan)[2] == ("second" if second else "first")
+    assert _stored(plan) == 3_000_000
+    suppliers.says("first", 20, 5)
+    assert (_now(plan), _site(plan)) == ((2_000_000, 5, "first"), 3_000_000)
+
+
+@pytest.fixture
+def stopgap(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], clock: Any
+) -> Callable[[], None]:
+    """The first supplier's only unit is in an unpaid order, and the second one stands in at
+    6,500,000. What it gives ends the order's hold."""
+    _link(plan, suppliers.says("first", 20, 1), suppliers.says("second", 60, 9))
+    clock.shift(60)
+    order(plan)
+    _check()
+    assert (_now(plan)[2], _site(plan), _stored(plan)) == ("second", 6_500_000, 3_000_000)
+
+    def let_go() -> None:
+        clock.shift(timedelta(hours=2, minutes=1))
+        _check()
+
+    return let_go
+
+
+@pytest.mark.parametrize("slip", [{"name": "ChatGPT Plus 3 months"}, {"min_quantity": 5}])
+def test_an_offer_that_does_not_fit_for_one_list_raises_nothing_for_good(
+    suppliers: Suppliers, plan: Plan, slip: dict[str, Any]
+) -> None:
+    _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 60, 9))
+    offer = suppliers.lists["first"][0]
+    was = dict(offer)
+    offer.update(slip)
+    suppliers.read("first")
+    assert (_now(plan)[2], _site(plan), _stored(plan)) == ("second", 6_500_000, 3_000_000)
+    assert "این قیمت موقتی است" in _alerts(plan)[-1]
+    offer.clear()
+    offer.update(was)
+    suppliers.read("first")
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_000_000)
+
+
+def test_a_price_for_the_time_being_ends_without_a_rate_too(
+    plan: Plan, stopgap: Callable[[], None], order: Callable[..., OrderItem]
+) -> None:
+    supplier_feed.save_shared_usdt_rate(None)
+    assert _site(plan) == 6_500_000, "the second one still stands in"
+    stopgap()
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_000_000)
+    assert "موقتی" not in _alerts(plan)[-1]
+    assert order(plan).price_snapshot == 3_000_000
+
+
+def test_a_price_for_the_time_being_ends_when_the_one_standing_in_runs_out(
+    suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 60, 5))
+    suppliers.says("first", 0, 5)
+    assert _site(plan) == 6_500_000
+    suppliers.says("second", 60, 0)
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_000_000)
+
+
+def test_a_price_for_the_time_being_ends_with_the_last_supplier(
+    plan: Plan, stopgap: Callable[[], None]
+) -> None:
+    first, second = PlanSupplierLink.objects.filter(plan=plan).order_by("priority")
+    for link in (second, first):
+        supplier_watch.remove_plan_link(link.pk)
+    assert _site(plan) == 3_000_000
+
+
+def test_a_price_for_the_time_being_that_rises_says_from_where(
+    suppliers: Suppliers, plan: Plan, stopgap: Callable[[], None]
+) -> None:
+    suppliers.says("second", 70, 9)
+    assert "قیمت سایت از ۶,۵۰۰,۰۰۰ تومان به ۷,۵۰۰,۰۰۰ تومان رسید." in _alerts(plan)[-1]
+
+
+def test_a_supplier_that_may_have_none_raises_no_closed_plan(
+    suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("first", 20, 0), suppliers.says("second", 60, 0))
+    suppliers.says("second", 60, None)
+    assert (_now(plan)[:2], _site(plan)) == ((2_000_000, 0), 3_000_000)
+    suppliers.says("first", 20, 5)
+    assert (_now(plan), _site(plan)) == ((2_000_000, 5, "first"), 3_000_000)
+
+
+def test_a_later_message_says_the_price_an_unsent_one_did(suppliers: Suppliers, plan: Plan) -> None:
+    _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 60, 5))
+    suppliers.says("first", 20, 0)
+    suppliers.says("first", 20, 5)
+    assert "قیمت سایت: ۶,۵۰۰,۰۰۰ تومان" in _alerts(plan)[-1]
+    suppliers.says("first", 20, 0)
+    suppliers.says("second", 60, 0)
+    assert "هیچ تأمین‌کننده‌ای موجودی ندارد" in _alerts(plan)[-1]
+    assert "قیمت سایت: ۶,۵۰۰,۰۰۰ تومان" in _alerts(plan)[-1]
+
+
+def test_a_draft_is_not_published_at_a_price_nobody_was_told_of(
+    suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("main", 20, 9))
+    Product.objects.filter(pk=plan.product_id).update(status=Product.Status.DRAFT)
+    suppliers.says("main", 24, 9)
+    assert not _alerts(plan), "its supplier's moves are no news yet"
+    suppliers.says("main", 40, 9)
+    assert _site(plan) == 4_500_000 and len(_alerts(plan)) == 1
+
+
+def test_a_cost_typed_by_hand_raises_the_price_as_well(plan: Plan) -> None:
+    plan.cost_price = Decimal(2_800_000)
+    plan.save(update_fields=["cost_price"])
+    assert _site(plan) == 3_300_000
+
+
+def test_the_customer_sees_and_pays_one_price(
+    suppliers: Suppliers, plan: Plan, client: Client
+) -> None:
+    _link(plan, suppliers.says("main", 28, 9))
+    page = client.get(plan.product.get_absolute_url()).content.decode()
+    assert "۳,۳۰۰,۰۰۰" in page and "۳,۰۰۰,۰۰۰" not in page
+    assert "price__was" not in page
+    assert "E+6" not in page, "a script reads it as a number"
+    client.post(reverse("cart-add"), {"plan": plan.pk, "quantity": 1})
+    cart = client.get(reverse("cart")).content.decode()
+    assert "۳,۳۰۰,۰۰۰" in cart and "۳,۰۰۰,۰۰۰" not in cart
+    assert "cart-line__unit--promoted" not in cart
+    for html in (page, cart):
+        assert "۲,۸۰۰,۰۰۰" not in html and "۵۰۰,۰۰۰ تومان" not in html, "cost and profit are ours"
+
+
+def test_a_price_for_the_time_being_is_no_discount(plan: Plan, client: Client) -> None:
+    Plan.objects.filter(pk=plan.pk).update(cost_price=2_800_000)
+    now = Plan.objects.get(pk=plan.pk)
+    assert (now.effective_price, now.sale_price) == (3_300_000, 3_000_000)
+    assert (now.promotion_is_active, now.discount_percent) == (False, 0)
+    client.post(reverse("cart-add"), {"plan": plan.pk, "quantity": 1})
+    polled = client.get(reverse("cart-availability"), {"plan": plan.pk}).json()["options"]
+    key = polled[str(plan.pk)]["price_key"]
+    assert f'data-cart-price="{key}"' in client.get(reverse("cart")).content.decode()
+    for page in (plan.product.get_absolute_url(), reverse("cart")):
+        html = client.get(page).content.decode()
+        assert "۳,۳۰۰,۰۰۰" in html and "۳,۰۰۰,۰۰۰" not in html.replace("|۳,۰۰۰,۰۰۰|", "")
+
+
+def test_a_code_that_eats_a_raised_price_is_still_named(suppliers: Suppliers, plan: Plan) -> None:
+    DiscountCode.objects.create(
+        code="YALDA20", value=20, kind=DiscountCode.Kind.PERCENT, is_active=True
+    )
+    _link(plan, suppliers.says("main", 20, 9))
+    suppliers.says("main", 28, 9)
+    margin = supplier_watch.evaluate_plan_margin(
+        Plan.objects.get(pk=plan.pk), cost=2_800_000, at=timezone.now()
+    )
+    assert margin.margin_toman == 500_000
+    assert [int(code.net_price) for code in margin.single_unit_codes] == [2_640_000]
+    assert "YALDA20" in SupplierAlert.objects.latest("pk").body_html
+
+
+# --- The panel ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("page", [0, 1])
+def test_the_operator_sets_it_on_both_forms_of_a_plan(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan, page: int
+) -> None:
+    _link(plan, suppliers.says("main", 28, 9))
+    url, form = both_forms(plan)[page]
+    data = form_of(client, url, form)
+    assert data[box(data, plan, "min_profit")] == ["500000"]
+    data[box(data, plan, "min_profit")] = ["۷۰۰۰۰۰"]
+    answer = client.post(url, data, follow=True)
+    assert warnings_of(answer) == []
+    assert "۳,۵۰۰,۰۰۰ تومان شد تا ۷۰۰,۰۰۰ تومان سود بماند" in answer.content.decode()
+    assert _site(plan) == 3_500_000
+    history = client.get(reverse("admin:catalog_plan_history", args=[plan.pk])).content.decode()
+    assert "حداقل سود از ۵۰۰,۰۰۰ تومان به ۷۰۰,۰۰۰ تومان" in history
+
+    data = form_of(client, url, form)
+    data[box(data, plan, "min_profit")] = [""]
+    client.post(url, data, follow=True)
+    plan.refresh_from_db()
+    assert plan.min_profit is None and _site(plan) == 3_500_000
+
+
+def _messages(answer: Any) -> str:
+    return " ".join(str(one) for one in answer.context["messages"])
+
+
+@pytest.mark.parametrize("page", [0, 1])
+def test_a_form_says_what_became_of_the_price_typed(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan, page: int
+) -> None:
+    _link(plan, suppliers.says("main", 28, 9))
+    url, form = both_forms(plan)[page]
+    data = form_of(client, url, form)
+    data[box(data, plan, "sale_price")] = ["3200000"]
+    data[box(data, plan, "min_profit")] = ["900000"]
+    kind, pk = ("plan", plan.pk) if page else ("product", plan.product_id)
+    preview = client.post(reverse(f"admin:catalog_{kind}_preview", args=[pk]), data)
+    assert "۳,۷۰۰,۰۰۰" in preview.content.decode()
+    client.post(url, data, follow=True)
+    history = client.get(reverse("admin:catalog_plan_history", args=[plan.pk])).content.decode()
+    assert "قیمت فروش از ۳,۳۰۰,۰۰۰ تومان به ۳,۷۰۰,۰۰۰ تومان" in history
+    assert "۳,۲۰۰,۰۰۰" not in history, "a price the plan never had"
+
+    data = form_of(client, url, form)
+    data[box(data, plan, "promo_price")] = ["3000000"]
+    assert "۳,۷۰۰,۰۰۰ تومان شد تا ۹۰۰,۰۰۰ تومان" in _messages(client.post(url, data, follow=True))
+    data = form_of(client, url, form)
+    data[box(data, plan, "duration_days")] = ["31"]
+    assert "سود بماند" not in _messages(client.post(url, data, follow=True))
+
+
+@pytest.mark.parametrize("page", [0, 1, 2])
+@pytest.mark.parametrize("change", ["least", "discount", "stock"])
+def test_a_save_writes_no_price_down_that_is_for_the_time_being(
+    client: Client,
+    operator: User,
+    suppliers: Suppliers,
+    plan: Plan,
+    stopgap: Callable[[], None],
+    page: int,
+    change: str,
+) -> None:
+    if change == "discount":
+        Plan.objects.filter(pk=plan.pk).update(promo_price=2_600_000)
+    if page == 2:
+        sent = {"least": {"new_min_profit": "100000"}, "discount": {"promo_action": "clear"}}
+        answer = _send(client, plan, **sent.get(change, {}))
+    else:
+        url, form = both_forms(plan)[page]
+        data = form_of(client, url, form)
+        name, value = {
+            "least": ("min_profit", "100000"),
+            "discount": ("promo_price", ""),
+            "stock": ("stock_quantity", "50"),
+        }[change]
+        data[box(data, plan, name)] = [value]
+        answer = client.post(url, data, follow=True)
+    asked = 6_100_000 if change == "least" else 6_500_000
+    assert (_site(plan), _stored(plan)) == (asked, 3_000_000)
+    is_told = page == 2 or change != "stock"
+    assert ("این قیمت موقتی است" in _messages(answer)) == is_told
+    assert ("سود بماند" in _messages(answer)) == (page != 2 and is_told)
+    stopgap()
+    assert _site(plan) == 3_000_000
+
+
+def test_a_new_plan_says_it_too(client: Client, operator: User, plan: Plan) -> None:
+    url, form = both_forms(plan)[0]
+    data = form_of(client, url, form)
+    count = data["plans-TOTAL_FORMS"][0]
+    data["plans-TOTAL_FORMS"] = [str(int(count) + 1)]
+    for name in [name for name in data if name.startswith("plans-__prefix__")]:
+        data[name.replace("__prefix__", count)] = data[name]
+    typed = {
+        "title": "سه‌ماهه",
+        "duration_days": "90",
+        "cost_price": "2500000",
+        "sale_price": "3000000",
+        "min_profit": "1000000",
+        "max_quantity": "1",
+        "is_available": "on",
+        "input_type": "none",
+        "telegram_required": "False",
+        "sort_order": "5",
+    }
+    data.update({f"plans-{count}-{name}": [value] for name, value in typed.items()})
+    answer = client.post(url, data, follow=True)
+    assert Plan.objects.get(title="سه‌ماهه").sale_price == 3_500_000
+    assert "۳,۵۰۰,۰۰۰ تومان شد تا ۱,۰۰۰,۰۰۰ تومان" in _messages(answer)
+
+
+def test_an_edit_that_moves_a_plan_to_a_dearer_supplier_tells_the_operator(
+    client: Client, suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("first", 20, 9), suppliers.says("second", 30, 9))
+    SupplierItem.objects.filter(supplier__key="first").update(access_type="ready_account")
+    clerk = User.objects.create_user(phone="+989120000077", is_staff=True)
+    clerk.user_permissions.set(
+        Permission.objects.filter(codename__in=["view_product", "change_product"])
+    )
+    client.force_login(clerk, backend=PASSWORD_BACKEND)
+    url, form = both_forms(plan)[0]
+    data = form_of(client, url, form)
+    data["delivery_type"] = [Product.DeliveryType.ON_CUSTOMER_ACCOUNT]
+    client.post(url, data, follow=True)
+    assert (_now(plan)[2], _site(plan)) == ("second", 3_500_000)
+    assert "قیمت سایت از ۳,۰۰۰,۰۰۰ تومان به ۳,۵۰۰,۰۰۰ تومان رسید." in _alerts(plan)[-1]
+
+
+@pytest.mark.parametrize("rights", [["view_plan"], ["view_plan", "add_plan"]])
+def test_who_may_only_add_plans_does_not_read_it_either(
+    client: Client, plan: Plan, rights: list[str]
+) -> None:
+    clerk = User.objects.create_user(phone="+989120000077", is_staff=True)
+    may = ["view_product", "change_product", *rights]
+    clerk.user_permissions.set(Permission.objects.filter(codename__in=may))
+    client.force_login(clerk, backend=PASSWORD_BACKEND)
+    page = client.get(reverse("admin:catalog_product_change", args=[plan.product_id]))
+    assert "قیمت فروش" in page.content.decode() and "حداقل سود" not in page.content.decode()
+
+
+def test_a_colleague_who_may_not_change_a_plan_does_not_read_it(client: Client, plan: Plan) -> None:
+    clerk = User.objects.create_user(phone="+989120000077", is_staff=True)
+    clerk.user_permissions.add(Permission.objects.get(codename="view_plan"))
+    client.force_login(clerk, backend=PASSWORD_BACKEND)
+    page = client.get(reverse("admin:catalog_plan_change", args=[plan.pk])).content.decode()
+    assert "قیمت فروش" in page and "حداقل سود" not in page
+    listed = reverse("admin:catalog_plan_changelist")
+    assert client.get(listed, {"min_profit__gte": "1"}).status_code in (302, 400)
+
+
+def _supply_page(plan: Plan) -> str:
+    return reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk])
+
+
+def _send(client: Client, plan: Plan, **sent: str) -> Any:
+    page = client.get(_supply_page(plan))
+    form = page.context["price_form"]
+    boxes = {
+        "price_token": page.context["price_token"],
+        "new_sale_price": form["sale"],
+        "new_min_profit": form["min_profit"],
+        "promo_action": "keep",
+    }
+    return client.post(page.context["approve_url"], {**boxes, **sent}, follow=True)
+
+
+def test_the_supply_page_shows_and_sets_it(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("main", 28, 9))
+    page = client.get(_supply_page(plan))
+    assert page.context["pre_code_display"] == "۳,۳۰۰,۰۰۰ تومان"
+    assert page.context["margin_display"] == "۵۰۰,۰۰۰ تومان"
+
+    saved = _send(client, plan, new_min_profit="900000")
+    assert saved.status_code == 200 and _site(plan) == 3_700_000
+    assert "قیمت سایت ۳,۷۰۰,۰۰۰ تومان است" in saved.content.decode()
+    _send(client, plan, new_sale_price="2000000")
+    assert _site(plan) == 3_700_000, "a price that leaves less is raised at once"
+    _send(client, plan, new_min_profit="", new_sale_price="3000000")
+    plan.refresh_from_db()
+    assert plan.min_profit is None and _site(plan) == 3_000_000
+
+
+def test_the_supply_page_says_the_price_also_where_nothing_is_sold(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    saved = _send(client, plan, new_sale_price="2100000")
+    assert "قیمت سایت ۲,۵۰۰,۰۰۰ تومان است" in _messages(saved)
+    _link(plan, suppliers.says("main", 40, 0))
+    saved = _send(client, plan, new_sale_price="2200000")
+    assert "قیمت سایت ۲,۵۰۰,۰۰۰ تومان است" in _messages(saved)
+    # What it names while it has none is no cost, and no loss.
+    assert saved.context["pre_code_display"] == "۲,۵۰۰,۰۰۰ تومان"
+    assert "۴,۰۰۰,۰۰۰" not in _messages(saved) + str(saved.context["margin_display"])
+    assert not saved.context["margin"].margin_toman < 0
+
+
+def test_a_closed_plan_is_shown_with_no_loss_when_a_supplier_stops_counting(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("first", 20, 0), suppliers.says("second", 60, 0))
+    suppliers.says("second", 60, None)
+    page = client.get(_supply_page(plan))
+    assert page.context["margin_display"] == "۱,۰۰۰,۰۰۰ تومان"
+    assert not page.context["margin"].margin_toman < 0
+
+
+def test_a_page_from_before_the_box_is_refused_politely(
+    client: Client, operator: User, plan: Plan
+) -> None:
+    page = client.get(_supply_page(plan))
+    salt = supplier_watch.PRICE_TOKEN_SALT
+    seen = signing.loads(page.context["price_token"], salt=salt)
+    del seen["min_profit"]
+    sent = {"price_token": signing.dumps(seen, salt=salt), "new_sale_price": "3500000"}
+    answer = client.post(page.context["approve_url"], {**sent, "promo_action": "keep"})
+    assert answer.status_code == 400 and answer.context["approval_error"]
+
+
+def test_a_page_left_open_does_not_undo_a_raise(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("main", 20, 9))
+    page = client.get(_supply_page(plan))
+    sent = {
+        "price_token": page.context["price_token"],
+        "new_sale_price": page.context["price_form"]["sale"],
+        "new_min_profit": "400000",
+        "promo_action": "keep",
+    }
+    suppliers.says("main", 30, 9)
+    suppliers.says("main", 20, 9)
+    refused = client.post(page.context["approve_url"], sent)
+    assert refused.status_code == 400 and "حداقل سود" in refused.context["approval_error"]
+    form = refused.context["price_form"]
+    assert (form["sale"], form["min_profit"]) == ("3500000", "400000"), "the one typed stays"
+
+    Plan.objects.filter(pk=plan.pk).update(min_profit=900_000)
+    sent |= {"price_token": refused.context["price_token"], "new_sale_price": "3600000"}
+    sent["new_min_profit"] = "500000"
+    form = client.post(page.context["approve_url"], sent).context["price_form"]
+    assert (form["sale"], form["min_profit"]) == ("3600000", "900000")
+
+
+def test_a_discount_held_up_says_what_customers_pay(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    Plan.objects.filter(pk=plan.pk).update(promo_price=2_600_000)
+    _link(plan, suppliers.says("main", 23, 9))
+    assert "قیمت سایت الان ۲,۸۰۰,۰۰۰ تومان است" in client.get(_supply_page(plan)).content.decode()
+    url = reverse("admin:catalog_product_supplier_rate")
+    answer = client.post(url, {"usdt_rate": "105000"}, follow=True)
+    assert _site(plan) == 2_915_000 and "قیمت سایت ۱ پلن بالا رفت" in _messages(answer)
+
+
+def test_a_new_rate_says_how_many_prices_it_raised(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("main", 25, 9))
+    url = reverse("admin:catalog_product_supplier_rate")
+    answer = client.post(url, {"usdt_rate": "120000"}, follow=True)
+    assert _site(plan) == 3_500_000
+    assert "قیمت سایت ۱ پلن بالا رفت" in answer.content.decode()
+    assert not SupplierAlert.objects.filter(plan=plan).exists(), "said on the page instead"
+
+
+def test_a_least_profit_ends_an_agreed_loss(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    Plan.objects.filter(pk=plan.pk).update(min_profit=None, sale_price=2_500_000)
+    _link(plan, suppliers.says("main", 28, 9))
+    _send(client, plan, confirm_loss="2500000")
+    assert PlanWatchState.objects.get(plan=plan).accepted_cost == 2_800_000
+    _send(client, plan, new_min_profit="100000")
+    assert PlanWatchState.objects.get(plan=plan).accepted_cost is None
+    assert (_site(plan), _state(plan)) == (2_900_000, supplier_watch.FROM_THE_FIRST)
+
+
+def test_an_offer_shows_the_profit_the_site_would_make_with_it(plan: Plan) -> None:
+    from apps.catalog.supplier_offers_admin import plan_margin
+
+    at_rest = {"loss": 0, "own_price": 3_000_000}
+    assert plan_margin(plan, 2_000_000) == {"margin": 1_000_000, **at_rest}
+    assert plan_margin(plan, 2_800_000) == {"margin": 500_000, **at_rest}
+    # A discount that today's cost holds up: a lower rate, typed on the page, lets it down again.
+    plan.sale_price, plan.promo_price = Decimal(5_000_000), Decimal(2_600_000)
+    plan.cost_price = Decimal(2_300_000)
+    assert plan_margin(plan, 2_300_000)["own_price"] == 2_600_000 < plan.effective_price
+
+
+def test_the_database_refuses_a_negative_one(plan: Plan) -> None:
+    plan.min_profit = Decimal(-1)
+    with pytest.raises(ValidationError) as refused:
+        plan.full_clean()
+    assert "min_profit" in refused.value.message_dict

@@ -22,7 +22,7 @@
     <dl class="plan-facts__list">
       <div>
         <dt>{% translate "قیمت فعلی" %}</dt>
-        <dd>{{ pre_code_display }}{% if margin.promo_active %}<small>{% translate "بدون تخفیف" %}: {{ sale_price_display }}</small>{% endif %}</dd>
+        <dd>{{ pre_code_display }}{% if margin.promo_active and margin.pre_code_price < margin.sale_price %}<small>{% translate "بدون تخفیف" %}: {{ sale_price_display }}</small>{% endif %}</dd>
       </div>
       <div>
         <dt>{% translate "قیمت تأمین هر عدد" %}</dt>
@@ -66,7 +66,7 @@
         <h2 id="watch-chain-heading">{% translate "تأمین‌کننده‌های این پلن" %}</h2>
         <a href="{{ offers_url }}" class="supplier-btn supplier-btn--secondary">{% translate "افزودن تأمین‌کننده‌ی جایگزین" %}</a>
       </header>
-      <p class="panel-section__lead">{% translate "این پلن را از اولین تأمین‌کننده‌ی این فهرست می‌خرید که موجودی داشته باشد و ضرر ندهد. قیمت تأمین و موجودی پلن هم از او می‌آید." %}</p>
+      <p class="panel-section__lead">{% if plan.min_profit is None %}{% translate "این پلن را از اولین تأمین‌کننده‌ی این فهرست می‌خرید که موجودی داشته باشد و ضرر ندهد. قیمت تأمین و موجودی پلن هم از او می‌آید." %}{% else %}{% translate "این پلن را از اولین تأمین‌کننده‌ی این فهرست می‌خرید که موجودی داشته باشد. قیمت تأمین و موجودی پلن هم از او می‌آید." %}{% endif %}</p>
       <div class="plan-suppliers">{% for card in link_cards %}{% include "admin/catalog/_plan_supplier.html" %}{% endfor %}</div>
     </section>
   {% endif %}

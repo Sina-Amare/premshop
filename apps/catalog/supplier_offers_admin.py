@@ -26,7 +26,7 @@ from django.utils.timesince import timesince
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
-from apps.catalog import plan_matching, supplier_admin, supplier_feed, supplier_watch
+from apps.catalog import plan_matching, pricing, supplier_admin, supplier_feed, supplier_watch
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
@@ -772,11 +772,14 @@ def build_offer_list(
 
 def plan_margin(plan: Plan, cost_toman: int | None) -> dict[str, int]:
     """What the plan's present price leaves over this cost, or nothing without a cost. A price of
-    zero is a mistake in a list."""
+    zero is a mistake in a list. ``own_price`` is the price before a cost has raised it, which the
+    page starts from while a rate is typed."""
     if not cost_toman:
         return {}
-    margin = int(plan.effective_price) - int(cost_toman)
-    return {"margin": margin, "loss": max(0, -margin)}
+    price = pricing.effective_price(plan, cost=cost_toman)
+    margin = int(price) - int(cost_toman)
+    own = int(pricing.effective_price(plan, cost=0))
+    return {"margin": margin, "loss": max(0, -margin), "own_price": own}
 
 
 def row_margin(plan: Plan, cost_toman: int | None, links: list[dict[str, Any]]) -> dict[str, Any]:

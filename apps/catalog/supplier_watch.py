@@ -33,6 +33,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from itertools import takewhile
 from typing import Any, NamedTuple, cast
 
 from django.conf import settings
@@ -263,6 +264,15 @@ class PlanSupplySummary:
     @property
     def is_stopped(self) -> bool:
         return self.supply_state in {OUT_OF_STOCK, STOPPED_FOR_LOSS}
+
+    @property
+    def is_stopgap(self) -> bool:
+        """Whether one before the supplier in use has not said that it ran out: its last units are
+        ordered but not paid or sent, it has not answered, its price cannot be counted, or what
+        it offers no longer fits the plan."""
+        before = takewhile(lambda ev: ev is not self.current_eval, self.link_evals)
+        gone = OUT_CODES - {"all_reserved"}
+        return any(not gone.intersection(ev.reasons) for ev in before)
 
     def state_of(self, ev: LinkUsability) -> LinkState:
         """`link_state`, and beside it what only the plan knows: that an offer which is fine in
@@ -742,9 +752,11 @@ def evaluate_plan_supply(
     """Choose the supplier a plan is sold from now, in the operator's order.
 
     The first that fits, has it and costs no more than the customer pays; a cost the operator
-    agreed to (`PlanWatchState.accepted_cost`) is no loss. One that has not answered for six hours
+    agreed to (`PlanWatchState.accepted_cost`) is no loss, and for a plan with a least profit none
+    is: its sale price goes up instead (`_follow`). One that has not answered for six hours
     comes after the others, then one that does not say how many it has, for which the sale goes on
-    as it was. One whose price cannot be counted is the last resort.
+    as it was. One whose price cannot be counted is the last resort, but with a least profit it
+    still goes before one that may have none.
 
     ``state`` is the plan's: that agreement, the supplier used so far, and a sale stopped before.
 
@@ -758,6 +770,8 @@ def evaluate_plan_supply(
     price = pricing.effective_price(plan, at=ref)
     accepted = state.accepted_cost if state is not None else None
     ceiling = price if accepted is None else max(price, accepted)
+    if plan.min_profit is not None:
+        ceiling = Decimal(MAX_TOMAN)
     used = state.current_link_id if state is not None else None
     costs = {ev.link.pk: offer_cost(ev.item, usdt_rate_toman) for ev in evals}
 
@@ -769,7 +783,10 @@ def evaluate_plan_supply(
 
     def rank(ev: LinkUsability) -> tuple[bool, bool, bool]:
         unproven = ev.reading.is_silent if ev.usable else ev.link.pk != used
-        return costs[ev.link.pk] is None, not ev.usable, unproven
+        unpriced = costs[ev.link.pk] is None
+        if plan.min_profit is not None:
+            return not ev.usable, unpriced, unproven
+        return unpriced, not ev.usable, unproven
 
     waiting = reserved or 0
     if reserved is None and in_order:
@@ -971,6 +988,7 @@ def evaluate_plan_margin(
         promo_scheduled
         and cost is not None
         and plan.promo_price is not None
+        and plan.min_profit is None
         and int(plan.promo_price) < cost
     )
     single_unit_codes, cart_dependent = evaluate_discount_risks(
@@ -1194,7 +1212,7 @@ def _follow(
     plan: Plan, state: PlanWatchState, supply: PlanSupplySummary, *, gone: int, now: datetime
 ) -> tuple[bool, bool]:
     """Write the outcome on the two rows in memory. Says which of the two it changed."""
-    plan_was = (plan.cost_price, plan.supplier_stock)
+    plan_was = (plan.cost_price, plan.sale_price, plan.supplier_stock)
     state_was = (
         state.supply_state,
         state.current_link_id,
@@ -1202,8 +1220,6 @@ def _follow(
         state.supplier_total,
     )
     ordered = gone + cast(Any, supply.link_evals[0].link).units_waiting
-    if supply.cost is not None:
-        plan.cost_price = Decimal(supply.cost)
     if supply.is_decided:
         plan.supplier_stock = supply.stock
         if supply.supply_state != STOPPED_FOR_LOSS:
@@ -1235,14 +1251,54 @@ def _follow(
     elif plan.supplier_stock:
         # From before this total was kept.
         state.supplier_total = plan.supplier_stock + ordered
+    # Nothing is bought at the price of one that has none, and it may name any. A least profit
+    # would raise the sale price by it.
+    ev = supply.current_eval
+    if supply.cost is not None and (plan.min_profit is None or plan.supplier_stock != 0):
+        plan.cost_price = Decimal(supply.cost)
+        if not supply.is_stopgap:
+            plan.sale_price = pricing.with_least_profit(plan, plan.sale_price, plan.cost_price)
+    elif ev is not None and ev.link.pk != state.current_link_id:
+        _end_stopgap_price(plan)
     state.supply_state = supply.supply_state
     state.current_link = supply.current_eval.link if supply.current_eval is not None else None
     state.margin_state = _margin_state(pricing.effective_price(plan, at=now), supply.cost)
     return (
-        plan_was != (plan.cost_price, plan.supplier_stock),
+        plan_was != (plan.cost_price, plan.sale_price, plan.supplier_stock),
         state_was
         != (state.supply_state, state.current_link_id, state.margin_state, state.supplier_total),
     )
+
+
+def _end_stopgap_price(plan: Plan) -> None:
+    """The dearer price of a supplier that stood in ends with it, also where nobody says what a
+    unit costs now. The cost that raised it becomes the most that the sale price allows."""
+    if plan.min_profit is not None:
+        plan.cost_price = min(plan.cost_price, max(Decimal(0), plan.sale_price - plan.min_profit))
+
+
+def supply_now(plan: Plan) -> PlanSupplySummary | None:
+    """How one plan is supplied, with its prices as they are in memory. None without a supplier."""
+    links = list(plan_links([plan.pk])) if plan.pk else []
+    if not links:
+        return None
+    return evaluate_plan_supply(
+        plan,
+        links,
+        usdt_rate_toman=usdt_rate_of(get_watch_settings()),
+        state=PlanWatchState.objects.filter(plan=plan).first(),
+    )
+
+
+def lasting_cost(plan: Plan) -> Decimal | None:
+    """The cost that a price being saved is measured by for good: the operator's own, or that of
+    the supplier the plan is sold from. None where that one only stands in, or none has it."""
+    supply = supply_now(plan)
+    if supply is None:
+        return plan.cost_price
+    if supply.cost is None or supply.is_stopped or supply.is_stopgap:
+        return None
+    return Decimal(supply.cost)
 
 
 def _price_base(ev: LinkUsability) -> Decimal | None:
@@ -1274,6 +1330,7 @@ class _News(NamedTuple):
     supply_was: str
     link_was: PlanSupplierLink | None
     cost_was: Decimal
+    price_was: Decimal
     was_stopped: bool
 
 
@@ -1286,12 +1343,13 @@ def _settle_locked(
     now: datetime,
     refresh_job: SupplierRefreshJob | None = None,
     emit_alerts: bool = True,
+    tell_raises: bool = False,
 ) -> int:
     """Give each plan the cost and the stock of the supplier it is sold from now, under the locks
     on its product, itself and its state. Returns how many alerts that made.
 
     Nobody has to be told of what they did themselves, so the panel's own actions pass no alerts
-    and say on the page what came of them.
+    and say on the page what came of them. ``tell_raises`` still tells of a price that went up.
     """
     rate = usdt_rate_of(settings_row)
     changed_plans: list[Plan] = []
@@ -1300,11 +1358,13 @@ def _settle_locked(
     news: list[_News] = []
     answered: list[Plan] = []
     settled: list[PlanSupplySummary] = []
+    raised: dict[int, Decimal] = {}
     gone = _units_gone([plan.pk for plan in plans])
     for plan in plans:
         state = states[plan.pk]
         supply_was, used = state.supply_state, state.current_link_id
-        cost_was, stock_was = plan.cost_price, plan.supplier_stock
+        cost_was, sale_was, stock_was = plan.cost_price, plan.sale_price, plan.supplier_stock
+        price_was = pricing.effective_price(plan, at=now)
         was_counted = state.margin_state != PlanWatchState.MarginState.UNKNOWN
         supply = evaluate_plan_supply(
             plan,
@@ -1319,6 +1379,12 @@ def _settle_locked(
         )
         if plan_changed:
             changed_plans.append(plan)
+        # Also when a price that was up for the time being has come to stay.
+        if emit_alerts or tell_raises:
+            if pricing.effective_price(plan, at=now) > price_was:
+                raised[plan.pk] = price_was
+            elif plan.sale_price > sale_was:
+                raised[plan.pk] = sale_was
         ev = supply.current_eval
         if ev is not None and (
             ev.link.pk != used or (supply.cost is not None and _price_base(ev) is None)
@@ -1338,7 +1404,9 @@ def _settle_locked(
         if is_news:
             state.supply_episode_seq += 1
             before = next((link for link in links[plan.pk] if link.pk == used), None)
-            news.append(_News(supply, supply_was, before, cost_was, was_stopped=stock_was == 0))
+            news.append(
+                _News(supply, supply_was, before, cost_was, price_was, was_stopped=stock_was == 0)
+            )
         if (
             is_news
             or supply_was != supply.supply_state
@@ -1348,7 +1416,7 @@ def _settle_locked(
         if is_news or state_changed:
             state.updated_at = now
             changed_states.append(state)
-    Plan.objects.bulk_update(changed_plans, ["cost_price", "supplier_stock"])
+    Plan.objects.bulk_update(changed_plans, ["cost_price", "sale_price", "supplier_stock"])
     PlanWatchState.objects.bulk_update(
         changed_states,
         [
@@ -1363,23 +1431,28 @@ def _settle_locked(
     _put_supply_alerts_away(answered, now=now)
 
     created = 0
-    if emit_alerts:
-        for one in news:
-            if _plan_is_monitored(one.supply.plan):
-                created += _tell_of_supply(
-                    one, states[one.supply.plan.pk], refresh_job=refresh_job, now=now
-                )
-        for supply in settled:
-            ev, percent = supply.current_eval, _price_move(supply, settings_row)
-            if ev is None or percent is None or not _plan_is_monitored(supply.plan):
-                continue
-            # A sale that stopped over the price has just said so.
-            if supply.supply_state == STOPPED_FOR_LOSS or _tell_of_price(
-                supply, percent, refresh_job=refresh_job, now=now
-            ):
-                _reset_price_baseline(ev.link, now=now)
-                changed_links.append(ev.link)
-                created += supply.supply_state != STOPPED_FOR_LOSS
+    for one in news if emit_alerts else ():
+        if _plan_is_monitored(one.supply.plan) and _tell_of_supply(
+            one, states[one.supply.plan.pk], refresh_job=refresh_job, now=now
+        ):
+            created += 1
+            raised.pop(one.supply.plan.pk, None)
+    for supply in settled:
+        ev, percent = supply.current_eval, None
+        if emit_alerts and _plan_is_monitored(supply.plan):
+            percent = _price_move(supply, settings_row)
+        # What the shop asks its customers by itself is told however small the move, and of a
+        # draft too, which is published at that price.
+        raised_from = raised.get(supply.plan.pk)
+        if ev is None or (percent is None and raised_from is None):
+            continue
+        # A sale that stopped over the price has just said so.
+        if supply.supply_state == STOPPED_FOR_LOSS or _tell_of_price(
+            supply, percent, price_was=raised_from, refresh_job=refresh_job, now=now
+        ):
+            _reset_price_baseline(ev.link, now=now)
+            changed_links.append(ev.link)
+            created += supply.supply_state != STOPPED_FOR_LOSS
     PlanSupplierLink.objects.bulk_update(
         changed_links, ["price_baseline_amount", "price_baseline_currency", "price_baseline_at"]
     )
@@ -1443,11 +1516,12 @@ def _tell_of_supply(
         if plan.cost_price != cost_was:
             cost_line = f"قیمت تأمین از {_toman(cost_was)} به {_toman(plan.cost_price)} رسید."
     profit_line = f"سود هر فروش: {_toman(price - plan.cost_price)}" if supply.cost else ""
+    price_line = _site_price_line(supply, news.price_was, now=now)
     code_line = "" if supply.is_stopped else _code_loss_line(plan, supply.cost, now=now)
     severity, silent, handled = SupplierAlert.Severity.URGENT, False, False
     if supply.supply_state == FROM_THE_FIRST:
         kind, title = SupplierAlert.Kind.PRIMARY_RECOVERED, "بازگشت به تأمین‌کننده‌ی اصلی"
-        lines = [f"تأمین‌کننده: {ev.supplier.label}", cost_line, profit_line, code_line]
+        lines = [f"تأمین‌کننده: {ev.supplier.label}", cost_line, price_line, profit_line, code_line]
         severity, silent, handled = SupplierAlert.Severity.INFO, True, True
     elif supply.supply_state == FROM_A_BACKUP:
         kind, title = (
@@ -1460,6 +1534,7 @@ def _tell_of_supply(
             f"تأمین‌کننده‌ی قبلی: {was.supplier_item.supplier.label}" if was is not None else "",
             f"علت: {supply.blocking_summary}",
             cost_line,
+            price_line,
             profit_line,
             code_line,
         ]
@@ -1472,6 +1547,7 @@ def _tell_of_supply(
         lines = [
             f"تأمین‌کننده: {ev.supplier.label}",
             f"علت: {supply.blocking_summary}",
+            price_line,
             ("با موجود شدن یکی از تأمین‌کننده‌ها، فروش دوباره شروع می‌شود."),
         ]
         if stood_still:
@@ -1505,6 +1581,7 @@ def _tell_of_supply(
             f"تأمین‌کننده: {ev.supplier.label}",
             f"علت: {supply.blocking_summary}",
             f"فعلاً {until_then}.",
+            price_line,
         ]
         if supply.current_eval is not None and left != 0:
             # The sale goes on, and the next list usually settles it.
@@ -1538,30 +1615,48 @@ def _tell_of_supply(
     return alert is not None
 
 
+def _site_price_line(supply: PlanSupplySummary, price_was: Decimal, *, now: datetime) -> str:
+    """What the shop asks for a plan whose price moves by itself. Said in every message on its
+    supply: one that a later message overtakes is never sent."""
+    plan = supply.plan
+    if plan.min_profit is None:
+        return ""
+    price = pricing.effective_price(plan, at=now)
+    line = f"قیمت سایت: {_toman(price)}"
+    if price != price_was:
+        line = f"قیمت سایت از {_toman(price_was)} به {_toman(price)} رسید."
+    if supply.is_stopgap and price > plan.sale_price:
+        line += " این قیمت موقتی است و با برگشتن پلن به تأمین‌کننده‌ی قبلی پایین می‌آید."
+    return line
+
+
 def _tell_of_price(
     supply: PlanSupplySummary,
-    percent: Decimal,
+    percent: Decimal | None,
     *,
+    price_was: Decimal | None = None,
     refresh_job: SupplierRefreshJob | None,
     now: datetime,
 ) -> bool:
     """Say that the supplier in use has moved its price past the operator's limit since the last
-    time it was said. The cost of the plan already follows; the sale price is the operator's."""
+    time it was said, or that the least profit has raised the site's price from ``price_was``."""
     ev = supply.current_eval
     if ev is None:
         return False
     plan, link, item = supply.plan, ev.link, ev.item
-    went_up = percent > 0
+    went_up = price_was is not None or (percent or 0) > 0
     old_disp = supplier_feed.format_currency_amount(
         str(link.price_baseline_amount), link.price_baseline_currency
     )
     new_disp = supplier_feed.format_currency_amount(str(item.price_amount), item.price_currency)
     pct_text = formatting.to_persian_digits(
-        f"{abs(percent).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}"
+        f"{abs(percent or Decimal(0)).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}"
     )
     plan_label = f"{plan.product.name} · {plan.title}"
-    word = "افزایش" if went_up else "کاهش"
-    title = f"{word} قیمت تأمین‌کننده ({pct_text}٪): {plan_label}"
+    headline = f"{'افزایش' if went_up else 'کاهش'} قیمت تأمین‌کننده ({pct_text}٪)"
+    if price_was is not None:
+        headline = "قیمت سایت بالا رفت"
+    title = f"{headline}: {plan_label}"
     lines = [
         f"تأمین‌کننده: {ev.supplier.label}",
         f"قیمت تأمین‌کننده: {isolate_ltr(old_disp)} ← {isolate_ltr(new_disp)}",
@@ -1569,24 +1664,27 @@ def _tell_of_price(
     if supply.cost is not None:
         price = pricing.effective_price(plan, at=now)
         lines.append(f"قیمت تأمین پلن: {_toman(plan.cost_price)}")
+        if price_was is not None:
+            lines.append(_site_price_line(supply, price_was, now=now))
         if price >= plan.cost_price:
             lines.append(f"سود هر فروش: {_toman(price - plan.cost_price)}")
             lines.append(_code_loss_line(plan, supply.cost, now=now))
     epoch = int((link.price_baseline_at or now).timestamp())
+    is_far = went_up and percent is not None
     alert = _record_alert(
         dedupe_key=(
             f"link:{link.pk}:price:{epoch}:{'hike' if went_up else 'drop'}:{item.price_amount}"
         ),
         kind=SupplierAlert.Kind.PRICE_HIKE if went_up else SupplierAlert.Kind.PRICE_DROP,
-        severity=SupplierAlert.Severity.URGENT if went_up else SupplierAlert.Severity.INFO,
-        silent=not went_up,
+        severity=SupplierAlert.Severity.URGENT if is_far else SupplierAlert.Severity.INFO,
+        silent=not is_far,
         supplier=ev.supplier,
         plan=plan,
         link=link,
         refresh_job=refresh_job,
         title=title,
         body_html=_format_alert_body(
-            headline=f"{word} قیمت تأمین‌کننده ({pct_text}٪): {isolate_name(plan.product.name)} · {isolate_name(plan.title)}",
+            headline=f"{headline}: {isolate_name(plan.product.name)} · {isolate_name(plan.title)}",
             lines=lines,
             panel_url=panel_url("admin:catalog_product_supplier_watch_plan", plan.pk),
             kind=SupplierAlert.Kind.PRICE_HIKE if went_up else SupplierAlert.Kind.PRICE_DROP,
@@ -1656,6 +1754,7 @@ def _lock_and_settle_plans(
     now: datetime,
     refresh_job: SupplierRefreshJob | None = None,
     emit_alerts: bool = True,
+    tell_raises: bool = False,
 ) -> int:
     """Settle the plans that need it, under locks 4 -> 5 -> 6 -> 7 in ascending pk order."""
     due = _plans_to_settle(plan_ids, settings_row=_settings_row(), now=now)
@@ -1681,6 +1780,7 @@ def _lock_and_settle_plans(
         now=now,
         refresh_job=refresh_job,
         emit_alerts=emit_alerts,
+        tell_raises=tell_raises,
     )
 
 
@@ -1859,6 +1959,7 @@ def settle_after_edit(product_id: int, *, repriced: Iterable[int] = ()) -> None:
     """Settle the linked plans of a product again, once an edit of it or of a plan is saved.
 
     A loss was agreed to at one price: ``repriced`` are the plans whose price is another now.
+    Who edits a delivery or a duration need not be who runs the shop, so a raise is told.
     """
     PlanWatchState.objects.filter(plan_id__in=list(repriced)).update(accepted_cost=None)
     links = PlanSupplierLink.objects.filter(plan__product_id=product_id)
@@ -1867,6 +1968,7 @@ def settle_after_edit(product_id: int, *, repriced: Iterable[int] = ()) -> None:
             set(links.values_list("plan_id", flat=True)),
             now=timezone.now(),
             emit_alerts=False,
+            tell_raises=True,
         )
 
 
@@ -2108,8 +2210,9 @@ def remove_plan_link(link_id: int) -> None:
         _normalize_priorities_locked(links)
         _settle_plan(plan, state, links, now=now)
         return
-    # With none left the stock is the operator's own again.
-    Plan.objects.filter(pk=plan.pk).update(supplier_stock=None)
+    # With none left the stock is the operator's own again, and nobody stands in for another.
+    _end_stopgap_price(plan)
+    Plan.objects.filter(pk=plan.pk).update(supplier_stock=None, cost_price=plan.cost_price)
     # The row stays, so that its count of episodes never repeats and an alert of a later outage
     # is never taken for one that was already sent.
     state.supply_state, state.margin_state = UNDECIDED, PlanWatchState.MarginState.UNKNOWN
@@ -2142,6 +2245,7 @@ def _price_fields(plan: Plan, *, at: datetime) -> dict[str, Any]:
         "product_id": plan.product_id,
         "cost_price": str(plan.cost_price),
         "sale_price": str(plan.sale_price),
+        "min_profit": _dec_or_none(plan.min_profit),
         "promo_price": _dec_or_none(plan.promo_price),
         "promo_starts_at": _iso_or_none(plan.promo_starts_at),
         "promo_ends_at": _iso_or_none(plan.promo_ends_at),
@@ -2153,6 +2257,24 @@ def _price_fields(plan: Plan, *, at: datetime) -> dict[str, Any]:
 def build_price_token(plan: Plan, *, at: datetime | None = None) -> str:
     """Sign the prices the operator is looking at, so that a form left open changes no newer ones."""
     return signing.dumps(_price_fields(plan, at=at or timezone.now()), salt=PRICE_TOKEN_SALT)
+
+
+def with_newer_prices(submitted: dict[str, str], token: str, plan: Plan) -> dict[str, str]:
+    """The boxes of a page left open that nobody touched, with the plan's present prices in them:
+    sent once more, the old ones would undo what has happened since."""
+    seen = signing.loads(token, salt=PRICE_TOKEN_SALT)
+    fresh = dict(submitted)
+    for box, name in (
+        ("new_sale_price", "sale_price"),
+        ("new_min_profit", "min_profit"),
+        ("new_promo_price", "promo_price"),
+    ):
+        # A page from before a box was added names none.
+        shown = "" if seen.get(name) is None else str(int(Decimal(seen[name])))
+        if submitted[box].strip() == shown:
+            now_is = getattr(plan, name)
+            fresh[box] = "" if now_is is None else str(int(now_is))
+    return fresh
 
 
 def parse_toman_amount(raw: str, *, allow_blank: bool = False) -> Decimal | None:
@@ -2179,6 +2301,7 @@ def parse_toman_amount(raw: str, *, allow_blank: bool = False) -> Decimal | None
 APPROVED_OFFER = "پیشنهاد مرجع:"
 APPROVED_QUOTE = "نقل‌قول تأمین‌کننده:"
 APPROVED_COST = "قیمت تأمین"
+MIN_PROFIT = "حداقل سود"
 APPROVED_LOSS = "تأیید فروش با ضرر"
 
 
@@ -2193,7 +2316,7 @@ def public_change_message(raw: str, *, with_cost: bool) -> str:
         return raw
     hidden: tuple[str, ...] = (APPROVED_OFFER, APPROVED_QUOTE)
     if not with_cost:
-        hidden += (APPROVED_COST, APPROVED_LOSS)
+        hidden += (APPROVED_COST, MIN_PROFIT, APPROVED_LOSS)
     for entry in message:
         changed = entry.get("changed") if isinstance(entry, dict) else None
         if isinstance(changed, dict) and isinstance(changed.get("fields"), list):
@@ -2207,6 +2330,7 @@ def _log_price_change(
     user: Any,
     plan: Plan,
     old_sale: Decimal,
+    old_least: Decimal | None,
     old_promo: Decimal | None,
     accepted_loss: bool,
 ) -> None:
@@ -2217,12 +2341,13 @@ def _log_price_change(
             f"قیمت فروش از {formatting.panel_toman(old_sale)} به {formatting.panel_toman(plan.sale_price)}",
             f"{APPROVED_COST} در همان لحظه: {formatting.panel_toman(plan.cost_price)}",
         ]
-        if old_promo != plan.promo_price:
-            was, now_is = (
-                "خالی" if price is None else formatting.panel_toman(price)
-                for price in (old_promo, plan.promo_price)
-            )
-            fields.append(f"قیمت تخفیفی از {was} به {now_is}")
+        for label, was, now_is in (
+            (MIN_PROFIT, old_least, plan.min_profit),
+            ("قیمت تخفیفی", old_promo, plan.promo_price),
+        ):
+            if was != now_is:
+                said = ["خالی" if p is None else formatting.panel_toman(p) for p in (was, now_is)]
+                fields.append(f"{label} از {said[0]} به {said[1]}")
         if accepted_loss:
             fields.append(APPROVED_LOSS)
         LogEntry.objects.log_actions(
@@ -2260,6 +2385,7 @@ def save_sale_price(
     token: str,
     user: Any,
     new_sale_price: Decimal,
+    min_profit: Decimal | None,
     promo_action: str = "keep",
     new_promo_price: Decimal | None = None,
     confirm_loss: Decimal | None = None,
@@ -2298,14 +2424,14 @@ def save_sale_price(
         raise StaleApprovalError(
             "plan_changed",
             gettext(
-                "قیمت تأمین، قیمت فروش یا تخفیف این پلن در همین فاصله عوض شده است. "
+                "قیمت تأمین، قیمت فروش، حداقل سود یا تخفیف این پلن در همین فاصله عوض شده است. "
                 "مبلغ‌ها را دوباره ببینید و ثبت کنید."
             ),
         )
     if new_sale_price <= 0:
         raise ApprovalValidationError("invalid_sale", gettext("قیمت فروش باید بیشتر از صفر باشد."))
-    old_sale, old_promo = plan.sale_price, plan.promo_price
-    plan.sale_price = new_sale_price
+    old_sale, old_least, old_promo = plan.sale_price, plan.min_profit, plan.promo_price
+    plan.sale_price, plan.min_profit = new_sale_price, min_profit
     if promo_action == "clear":
         plan.promo_price = plan.promo_starts_at = plan.promo_ends_at = None
     elif promo_action == "update":
@@ -2335,7 +2461,7 @@ def save_sale_price(
         else None
     )
     lowest = min(price, price if coming is None else coming)
-    at_a_loss = lowest < plan.cost_price
+    at_a_loss = lowest < plan.cost_price and min_profit is None
     if at_a_loss and (confirm_loss is None or lowest < confirm_loss):
         cost = {"cost": formatting.panel_toman(plan.cost_price)}
         if price >= plan.cost_price:
@@ -2363,6 +2489,7 @@ def save_sale_price(
     plan.save(
         update_fields=[
             "sale_price",
+            "min_profit",
             "promo_price",
             "promo_starts_at",
             "promo_ends_at",
@@ -2379,7 +2506,12 @@ def save_sale_price(
     if links:
         _settle_plan(plan, state, links, now=now)
     _log_price_change(
-        user=user, plan=plan, old_sale=old_sale, old_promo=old_promo, accepted_loss=at_a_loss
+        user=user,
+        plan=plan,
+        old_sale=old_sale,
+        old_least=old_least,
+        old_promo=old_promo,
+        accepted_loss=at_a_loss,
     )
     return plan
 

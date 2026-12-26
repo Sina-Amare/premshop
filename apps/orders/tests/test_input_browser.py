@@ -50,6 +50,8 @@ def test_operator_input_cycle_and_customer_handoff(
 
     def open_more():
         # Asking the customer stops the clock, so it waits closed under the product.
+        # The page before this one has the same menu without that button: wait for the new page.
+        page.locator(".order-more button", has_text=request).wait_for(state="attached")
         page.locator(".order-more > summary").focus()
         page.keyboard.press("Enter")
         expect(page.get_by_role("button", name=request, exact=True)).to_be_visible()

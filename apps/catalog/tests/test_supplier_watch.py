@@ -347,6 +347,7 @@ def test_only_the_owner_reads_the_supplier_in_a_history(client: Client, owner_us
         token=supplier_watch.build_price_token(plan),
         user=owner_user,
         new_sale_price=Decimal(3_900_000),
+        min_profit=None,
     )
     pages = [
         reverse("admin:catalog_plan_history", args=[plan.pk]),
@@ -394,7 +395,7 @@ def test_the_price_form_sets_the_sale_price_and_leaves_the_cost_to_the_supplier(
     token = supplier_watch.build_price_token(plan)
 
     def save(**asked: Any) -> Plan:
-        given = {"token": token, "new_sale_price": Decimal(3_900_000), **asked}
+        given = {"token": token, "new_sale_price": Decimal(3_900_000), "min_profit": None, **asked}
         return supplier_watch.save_sale_price(plan_id=plan.pk, user=owner_user, **given)
 
     def refused(**asked: Any) -> str:
@@ -472,6 +473,7 @@ def test_a_loss_that_was_agreed_to_holds_until_the_cost_or_the_price_moves_on(
         token=supplier_watch.build_price_token(plan),
         user=owner_user,
         new_sale_price=Decimal(3_000_000),
+        min_profit=None,
         confirm_loss=Decimal(3_000_000),
     )
     assert "تأیید فروش با ضرر" in LogEntry.objects.latest("pk").change_message
@@ -485,6 +487,7 @@ def test_a_loss_that_was_agreed_to_holds_until_the_cost_or_the_price_moves_on(
         token=supplier_watch.build_price_token(plan),
         user=owner_user,
         new_sale_price=Decimal(3_170_000),
+        min_profit=None,
     )
     assert PlanWatchState.objects.get(plan=plan).accepted_cost is None
     assert not sells("11.0")
@@ -528,7 +531,11 @@ def test_a_new_rate_waits_for_a_price_that_is_being_saved(
     writer = threading.Thread(target=save_rate)
     writer.start()
     supplier_watch.save_sale_price(
-        plan_id=plan.pk, token=token, user=owner_user, new_sale_price=Decimal(3_900_000)
+        plan_id=plan.pk,
+        token=token,
+        user=owner_user,
+        new_sale_price=Decimal(3_900_000),
+        min_profit=None,
     )
     writer.join(timeout=5)
 
@@ -924,6 +931,7 @@ def test_prices_rates_refreshes_and_orders_at_once_never_deadlock(
                         token=supplier_watch.build_price_token(seen),
                         user=owner_user,
                         new_sale_price=Decimal(4_200_000 + step * 10_000),
+                        min_profit=None,
                     )
                 except BaseException as exc:  # noqa: BLE001
                     record_exc(exc)
@@ -1173,6 +1181,7 @@ def test_a_price_form_is_judged_by_the_clock_after_it_has_its_turn(
         "token": token,
         "user": owner_user,
         "new_sale_price": Decimal(3_900_000),
+        "min_profit": None,
     }
     with pytest.raises(supplier_watch.StaleApprovalError) as caught:
         supplier_watch.save_sale_price(**asked)
