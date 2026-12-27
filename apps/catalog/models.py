@@ -2806,3 +2806,14 @@ class SupplierAlert(models.Model):
 
     def __str__(self) -> str:
         return f"{self.kind}:{self.status}:{self.pk}"
+
+
+class CatalogueKey(models.Model):
+    """The key another machine fills the catalogue with (ADR-0041): one at a time, with an end."""
+
+    # Not the key itself, which is shown once and kept nowhere.
+    fingerprint = models.CharField(max_length=64)
+    ends_at = models.DateTimeField()
+
+    def __str__(self) -> str:
+        return f"until {self.ends_at:%Y-%m-%d %H:%M}"

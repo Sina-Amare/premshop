@@ -46,10 +46,11 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0038](0038-copies-alarms-and-archive.md) | What leaves the server: copies, alarms, and the image it starts from | Accepted | 2026-12-25 |
 | [0039](0039-the-server-and-its-relay.md) | The server, its relay, and what reaches either | Accepted | 2026-12-25 |
 | [0040](0040-a-least-profit-raises-the-price.md) | A least profit raises the sale price, and no price stops the sale | Accepted | 2026-12-26 |
+| [0041](0041-the-catalogue-from-outside.md) | The catalogue filled from outside, with a key that ends | Accepted | 2026-12-27 |
 
 ## Writing a record
 
-1. Take the next number, `0040`, and name the file `NNNN-short-title.md`.
+1. Take the next number, `0042`, and name the file `NNNN-short-title.md`.
 2. Follow the shape of the existing records: status, context, decision, alternatives considered, consequences, and when to revisit.
 3. Add a row to the table above.
 4. To change an accepted decision, append `**Amendment — YYYY-MM-DD.**` with what changed and why, and update its row here. To replace one, write a new record and mark the old one superseded.
