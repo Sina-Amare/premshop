@@ -194,7 +194,6 @@ def test_a_confirmed_link_offers_its_settings_and_opens_the_panel_beneath(bot, u
     (linked_text, linked_buttons), (panel_text, panel_buttons) = shown(bot)
     framed(linked_text, linked_buttons)
     assert "تلگرام به حساب کاربری PremShop شما وصل شد" in linked_text
-    assert "این حساب تلگرام به حساب کاربری PremShop شما وصل است" in links.ALREADY
     assert linked_buttons == [
         [
             {
@@ -203,9 +202,13 @@ def test_a_confirmed_link_offers_its_settings_and_opens_the_panel_beneath(bot, u
             }
         ]
     ]
-    # The panel is a message of its own below, so the next press edits the panel, not this.
-    assert [method for method, _ in bot][-1] == "sendRichMessage"
-    assert bot[-1][1]["message_effect_id"] == telegram_api.CONFETTI_EFFECT_ID
+    assert bot[1] == (
+        "answerCallbackQuery",
+        {"callback_query_id": "callback-1", "text": "تلگرام وصل شد."},
+    )
+    assert bot[-2][0] == "sendRichMessage"
+    assert bot[-2][1]["message_effect_id"] == telegram_api.CONFETTI_EFFECT_ID
+    assert bot[-1] == ("deleteMessage", {"chat_id": 555, "message_id": 11})
     assert panel_buttons[0][0]["callback_data"] == "p:l:unpaid"
     assert cache.get("telegram-panel:555") == 99
 
@@ -216,11 +219,11 @@ def test_confirm_links_once_and_emails_the_holder(bot, user):
     user.refresh_from_db()
     assert (user.telegram_id, user.telegram_username) == (555, "buyer_tg")
     assert user.telegram_linked_at is not None
-    # The screen changes first, then the press is answered, then the panel opens.
     assert [method for method, _ in bot] == [
         "editMessageText",
         "answerCallbackQuery",
         "sendRichMessage",
+        "deleteMessage",
     ]
     # A slow mail server must not keep the bot from its other customers: the worker mails.
     assert mail.outbox == []
@@ -279,9 +282,9 @@ def test_a_second_press_after_linking_says_it_is_already_linked(bot, user):
     links.handle_update(press(f"link:{token}"))
     bot.clear()
     links.handle_update(press(f"link:{token}"))
-    edited = dict(bot)["editMessageText"]
-    assert "وصل است" in body(edited)
-    framed(body(edited))
+    assert bot == [
+        ("answerCallbackQuery", {"callback_query_id": "callback-1", "text": "تلگرام وصل است."})
+    ]
 
 
 def test_a_cache_timeout_on_the_confirm_marker_still_shows_linked_and_opens_the_panel(
@@ -468,6 +471,34 @@ def test_the_waiting_page_can_ask_whether_the_link_went_through(bot, client, use
     links.confirm_link(client.session[TELEGRAM_LINK_KEY], {"id": 555, "username": "buyer_tg"})
     assert client.get(state).json() == {"state": "linked"}
     assert "data-telegram-wait" not in client.get(reverse("account")).content.decode()
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_a_failed_confirm_ends_only_its_own_wait(bot, client, user, monkeypatch, replace):
+    client.force_login(user)
+    start = reverse("account-telegram")
+    state = reverse("account-telegram-state")
+    client.post(start, {"action": "link"})
+    token = client.session[TELEGRAM_LINK_KEY]
+
+    def fail_before_save():
+        assert client.get(state).json() == {"state": "waiting"}
+        if replace:
+            client.post(start, {"action": "link"})
+        raise OperationalError("the account could not be saved")
+
+    monkeypatch.setattr(links, "transaction", SimpleNamespace(atomic=fail_before_save))
+    with pytest.raises(OperationalError):
+        links.confirm_link(token, {"id": 555})
+
+    assert links.link_owner(token) is None
+    if replace:
+        newer = client.session[TELEGRAM_LINK_KEY]
+        assert newer != token
+        assert links.link_owner(newer) == user
+        assert client.get(state).json() == {"state": "waiting"}
+    else:
+        assert client.get(state).json() == {"state": "unlinked"}
 
 
 def test_a_link_left_to_expire_ends_the_wait(bot, client, user):

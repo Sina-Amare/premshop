@@ -161,7 +161,12 @@ def test_a_late_answer_still_links_and_says_so(bot):
     token = links.start_link(user)
     bot.failing.add("answerCallbackQuery")
     links.handle_update(press(f"link:{token}"))
-    assert methods(bot) == ["editMessageText", "answerCallbackQuery", "sendRichMessage"]
+    assert methods(bot) == [
+        "editMessageText",
+        "answerCallbackQuery",
+        "sendRichMessage",
+        "deleteMessage",
+    ]
     assert User.objects.get(pk=user.pk).telegram_id == 555
 
 
@@ -172,8 +177,41 @@ def test_a_refused_redraw_after_a_link_still_opens_the_panel(bot):
     bot.failing.add("editMessageText")
     with pytest.raises(telegram_api.TelegramError):
         links.handle_update(press(f"link:{token}"))
-    assert methods(bot) == ["editMessageText", "answerCallbackQuery", "sendRichMessage"]
+    assert methods(bot) == [
+        "editMessageText",
+        "answerCallbackQuery",
+        "sendRichMessage",
+        "deleteMessage",
+    ]
     assert User.objects.get(pk=user.pk).telegram_id == 555
+
+
+def test_a_failed_panel_send_leaves_the_link_note(bot):
+    user = User.objects.create_user("refused-panel@example.test")
+    token = links.start_link(user)
+    bot.failing.add("sendRichMessage")
+    with pytest.raises(telegram_api.TelegramError):
+        links.handle_update(press(f"link:{token}"))
+
+    assert "وصل شد" in body(bot.calls[0][1])
+    assert bot.calls[1][1]["text"] == "تلگرام وصل شد."
+    assert "deleteMessage" not in methods(bot)
+    assert User.objects.get(pk=user.pk).telegram_id == 555
+
+
+def test_a_second_press_on_a_deleted_link_note_does_not_log_a_failure(bot, monkeypatch, caplog):
+    user = User.objects.create_user("repeated-confirm@example.test")
+    update = press(f"link:{links.start_link(user)}")
+    links.handle_update(update)
+    bot.calls.clear()
+    bot.failing.add("editMessageText")
+    monkeypatch.setattr(telegram_api, "get_updates", lambda offset, timeout: [update])
+    links.poll(seconds=0)
+
+    assert "telegram reply" not in caplog.text
+    assert [
+        payload["text"] for method, payload in bot.calls if method == "answerCallbackQuery"
+    ] == ["تلگرام وصل است."]
 
 
 def test_panel_presses_in_a_group_do_nothing(bot, linked):

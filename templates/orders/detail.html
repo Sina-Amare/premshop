@@ -42,7 +42,7 @@
 {% elif state == 'expired' %}
 <h2 id="order-next-title">پرداختی برای این سفارش ثبت نشد</h2>
 <p>{% if card.cancelled_at %}سفارش با پایان مهلت ۲۴ ساعته‌ی پرداخت لغو شد.{% else %}مهلت ۲۴ ساعته‌ی پرداخت تمام شده است.{% endif %}</p>
-<p>اگر مبلغی واریز کرده‌اید، شماره‌ی سفارش را <a href="{{ support.telegram_url }}" rel="noopener noreferrer">در تلگرام</a> برای پشتیبانی بفرستید.</p>
+<p>اگر مبلغی واریز کرده‌اید، شماره‌ی سفارش را <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">در تلگرام</a> برای پشتیبانی بفرستید.</p>
 <a class="btn btn--primary" href="{{ again_url }}">ثبت سفارش جدید</a>
 {% elif not card.products %}
 <h2 id="order-next-title">این سفارش محصولی ندارد</h2>
@@ -50,13 +50,13 @@
 {% elif card.paid %}
 <h2 id="order-next-title">این خرید بازگشت وجهی ندارد</h2>
 {% include "orders/_paid_cancel_reason.html" %}
-<p>اگر درباره‌ی لغو یا مبلغ سفارش سؤالی دارید، در <a href="{{ support.telegram_url }}" rel="noopener noreferrer">تلگرام</a> به پشتیبانی پیام بدهید.</p>
+<p>اگر درباره‌ی لغو یا مبلغ سفارش سؤالی دارید، در <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">تلگرام</a> به پشتیبانی پیام بدهید.</p>
 {% elif card.reason == 'operator' %}
 <h2 id="order-next-title">پشتیبانی این سفارش را{% if card.cancelled_at %} در {{ card.cancelled_at|jalali }}{% endif %} لغو کرد</h2>
 <p>هنگام لغو، پرداختی برای سفارش ثبت نشده بود.</p>
 {% else %}
 <h2 id="order-next-title">این سفارش را{% if card.cancelled_at %} در {{ card.cancelled_at|jalali }}{% endif %} لغو کردید</h2>
-<p>پرداختی برای آن ثبت نشده بود. اگر مبلغی واریز کرده‌اید، شماره‌ی سفارش را <a href="{{ support.telegram_url }}" rel="noopener noreferrer">در تلگرام</a> برای پشتیبانی بفرستید.</p>
+<p>پرداختی برای آن ثبت نشده بود. اگر مبلغی واریز کرده‌اید، شماره‌ی سفارش را <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">در تلگرام</a> برای پشتیبانی بفرستید.</p>
 <a class="btn btn--secondary" href="{{ again_url }}">دیدن محصولات</a>
 {% endif %}
 {% endwith %}
@@ -101,7 +101,7 @@
 <details class="order-record" id="order-help"><summary>پشتیبانی این سفارش</summary>
 {% comment %}A delivered order folds its card's contact away, so the record repeats the identifier under ids of its own.{% endcomment %}{% if not contact or card.state == "delivered" and not card.rejected_at %}{% if support_identifier %}<p>شماره‌ی سفارش و شناسه‌ی پشتیبانی را در تلگرام بفرستید.</p>{% endif %}
 {% if contact %}{% include "orders/_support_identifier.html" with id_suffix="-help" instructed=True %}{% else %}{% include "orders/_support_identifier.html" %}{% endif %}{% endif %}
-<p class="order-support-contacts"><a class="support-tile" href="{{ support.telegram_url }}" rel="noopener noreferrer">{% include 'storefront/icon.html' with name='telegram' %}<span class="support-tile__k" aria-hidden="true">تلگرام</span><bdi dir="ltr">{{ support.telegram }}</bdi></a><a class="support-tile" href="mailto:{{ support.email }}">{% include 'storefront/icon.html' with name='mail' %}<span class="support-tile__k" aria-hidden="true">ایمیل</span><bdi dir="ltr">{{ support.email }}</bdi></a></p>
+<p class="order-support-contacts"><a class="support-tile" href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">{% include 'storefront/icon.html' with name='telegram' %}<span class="support-tile__k" aria-hidden="true">تلگرام</span><bdi dir="ltr">{{ support.telegram }}</bdi></a><a class="support-tile" href="mailto:{{ support.email }}">{% include 'storefront/icon.html' with name='mail' %}<span class="support-tile__k" aria-hidden="true">ایمیل</span><bdi dir="ltr">{{ support.email }}</bdi></a></p>
 <p class="order-support-hours">{% include 'storefront/icon.html' with name='clock' %}پاسخ‌گویی: {{ support.hours }}</p>
 {% if support_identifier %}<details class="order-support-replace"><summary>شناسه را به کسی داده‌اید؟</summary>
 <p>با ساخت شناسه‌ی جدید، شناسه‌ی قبلی باطل می‌شود.</p>

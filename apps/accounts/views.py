@@ -373,8 +373,8 @@ def _telegram_section(request: HttpRequest, user: User) -> dict[str, object] | N
         request.session.pop(TELEGRAM_LINK_KEY, None)
         return {"linked": True, "username": user.telegram_username}
     token = request.session.get(TELEGRAM_LINK_KEY)
-    if token and telegram.link_owner(token) != user:
-        # Spent, expired or replaced: the page offers a fresh link instead.
+    if token and not telegram.link_is_waiting(user, token):
+        # Failed, expired or replaced: the page offers a fresh link instead.
         request.session.pop(TELEGRAM_LINK_KEY, None)
         token = None
     return {
