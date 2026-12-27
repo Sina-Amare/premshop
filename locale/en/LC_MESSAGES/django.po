@@ -10067,9 +10067,6 @@ msgstr "This discount leaves less than the minimum profit. The site's price is n
 msgid "حداقل سود"
 msgstr "Minimum profit"
 
-msgid "قیمت تأمین این پلن الان خوانده نمی‌شود، پس معلوم نیست فروش بدون حداقل سود ضرر دارد یا نه. وقتی خوانده شد دوباره امتحان کنید، یا قیمت تأمین را هم در صفحه‌ی پلن وارد کنید."
-msgstr "This plan's cost can't be read right now, so nobody can say whether selling without a minimum profit loses money. Try again once it can be read, or type the cost as well on the plan's page."
-
 msgid "قیمت تأمین پیش از جایگزین"
 msgstr "Cost before the stand-in"
 

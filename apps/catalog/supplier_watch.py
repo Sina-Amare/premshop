@@ -30,6 +30,7 @@ import logging
 import math
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -790,12 +791,16 @@ def evaluate_plan_supply(
         ceiling = Decimal(MAX_TOMAN)
     used = state.current_link_id if state is not None else None
     costs = {ev.link.pk: offer_cost(ev.item, usdt_rate_toman) for ev in evals}
+    own_cost = None if plan.supplier_stock == 0 else plan.cost_before_stopgap
 
     def cost_of(ev: LinkUsability) -> int:
         # What cannot be counted (a mistake in a list, a rate taken away) is taken for the last
-        # cost: it stops no sale, and starts none that its price has stopped.
+        # cost: it stops no sale, and starts none that a price has stopped. While the plan is
+        # sold, the cost of one that only stands in is that one's alone.
         cost = costs[ev.link.pk]
-        return int(plan.cost_price) if cost is None else cost
+        if cost is None:
+            return int(plan.cost_price if own_cost is None or ev.link.pk == used else own_cost)
+        return cost
 
     def rank(ev: LinkUsability) -> tuple[bool, bool, bool]:
         unproven = ev.reading.is_silent if ev.usable else ev.link.pk != used
@@ -993,7 +998,8 @@ def evaluate_plan_margin(
     """What a plan earns at ``cost``: at today's price, at a discount that is still to come and
     with each code a customer can enter."""
     ref = at or timezone.now()
-    pre_code = pricing.effective_price(plan, at=ref)
+    # At this cost: after an order took the last unit the plan's own is up to a minute behind.
+    pre_code = pricing.effective_price(plan, at=ref, cost=cost)
     promo_active = plan.promo_price is not None and plan.promo_window_open_at(ref)
     promo_scheduled = (
         plan.promo_price is not None
@@ -1268,19 +1274,28 @@ def _follow(
         # From before this total was kept.
         state.supplier_total = plan.supplier_stock + ordered
     before = plan.cost_price if plan.cost_before_stopgap is None else plan.cost_before_stopgap
+    is_lost = supply.supply_state == STOPPED_FOR_LOSS
+    ran_out = supply.has_none and not is_lost
+    had_run_out = plan_was[3] == 0 and state.supply_state != STOPPED_FOR_LOSS
     ev, cost = supply.current_eval, supply.cost_in_use
     if cost is not None:
         plan.cost_price, plan.cost_before_stopgap = Decimal(cost), before
-        if not supply.is_stopgap:
+        # Nothing is bought at the price of one that ran out either.
+        if not supply.is_stopgap and not ran_out:
             plan.cost_before_stopgap = None
             plan.sale_price = pricing.with_least_profit(plan, plan.sale_price, plan.cost_price)
-    elif supply.has_none or ev is None or ev.link.pk != state.current_link_id:
-        # Nobody stands in any more. Without a least profit the last cost stays, as it always did.
+    elif ran_out:
         if plan.min_profit is not None:
             plan.end_stopgap_cost()
+    elif had_run_out:
+        # There is one again, at a price nobody can read: the last one that was asked counts.
         plan.cost_before_stopgap = None
+    elif not is_lost and (ev is None or ev.link.pk != state.current_link_id):
+        plan.end_stopgap_cost()  # Nobody stands in any more.
     state.supply_state = supply.supply_state
-    state.current_link = supply.current_eval.link if supply.current_eval is not None else None
+    # The cost that stopped a sale stands until another can be counted, and so does whose it is.
+    if cost is not None or not is_lost:
+        state.current_link = ev.link if ev is not None else None
     state.margin_state = _margin_state(pricing.effective_price(plan, at=now), supply.cost)
     return (
         plan_was
@@ -1288,6 +1303,23 @@ def _follow(
         state_was
         != (state.supply_state, state.current_link_id, state.margin_state, state.supplier_total),
     )
+
+
+def cost_without_least_profit(plan: Plan, *, sale: Decimal, promo: Decimal | None) -> Decimal:
+    """What a unit will cost once the least profit is taken away and these prices are saved. With
+    one the plan was sold at any cost, and without one its supplier is chosen anew."""
+    links = list(plan_links([plan.pk]))
+    if not links or plan.supplier_stock == 0:
+        return plan.cost_price  # Nothing is bought while nobody has it, so there is no loss.
+    state = PlanWatchState.objects.filter(plan=plan).first() or PlanWatchState(plan=plan)
+    then = copy(plan)
+    then.sale_price, then.promo_price, then.min_profit = sale, promo, None
+    state.accepted_cost, now = None, timezone.now()
+    rate = usdt_rate_of(get_watch_settings())
+    supply = evaluate_plan_supply(then, links, usdt_rate_toman=rate, state=state, now=now)
+    _follow(then, state, supply, gone=0, now=now)
+    ran_out = supply.has_none and supply.supply_state != STOPPED_FOR_LOSS
+    return plan.cost_price if ran_out else then.cost_price
 
 
 def supply_now(plan: Plan) -> PlanSupplySummary | None:
@@ -1312,21 +1344,6 @@ def lasting_cost(plan: Plan) -> Decimal | None:
         return plan.cost_price
     cost = None if supply.is_stopgap else supply.cost_in_use
     return None if cost is None else Decimal(cost)
-
-
-def check_least_profit_can_go(plan: Plan) -> None:
-    """Refuse to empty the least profit while a supplier stands in at a price nobody can count.
-    It would be sold from at the cost of the one it stands in for, and no loss would stop that."""
-    supply = None if plan.cost_before_stopgap is None else supply_now(plan)
-    if supply is not None and supply.costs.get(plan.watch_state.current_link_id or 0, 0) is None:
-        raise ApprovalValidationError(
-            "unread_cost",
-            gettext(
-                "قیمت تأمین این پلن الان خوانده نمی‌شود، پس معلوم نیست فروش بدون حداقل سود ضرر "
-                "دارد یا نه. وقتی خوانده شد دوباره امتحان کنید، یا قیمت تأمین را هم در صفحه‌ی "
-                "پلن وارد کنید."
-            ),
-        )
 
 
 def _price_base(ev: LinkUsability) -> Decimal | None:
@@ -2242,9 +2259,8 @@ def remove_plan_link(link_id: int) -> None:
         _settle_plan(plan, state, links, now=now)
         return
     # With none left the stock and the cost are the operator's own again.
-    if plan.min_profit is not None:
-        plan.end_stopgap_cost()
-        plan.sale_price = pricing.with_least_profit(plan, plan.sale_price, plan.cost_price)
+    plan.end_stopgap_cost()
+    plan.sale_price = pricing.with_least_profit(plan, plan.sale_price, plan.cost_price)
     Plan.objects.filter(pk=plan.pk).update(
         supplier_stock=None,
         cost_price=plan.cost_price,
@@ -2469,9 +2485,6 @@ def save_sale_price(
     if new_sale_price <= 0:
         raise ApprovalValidationError("invalid_sale", gettext("قیمت فروش باید بیشتر از صفر باشد."))
     old_sale, old_least, old_promo = plan.sale_price, plan.min_profit, plan.promo_price
-    if min_profit is None and old_least is not None:
-        check_least_profit_can_go(plan)
-        plan.end_stopgap_cost()
     plan.sale_price, plan.min_profit = new_sale_price, min_profit
     if promo_action == "clear":
         plan.promo_price = plan.promo_starts_at = plan.promo_ends_at = None
@@ -2502,10 +2515,13 @@ def save_sale_price(
         else None
     )
     lowest = min(price, price if coming is None else coming)
-    at_a_loss = lowest < plan.cost_price and min_profit is None
+    cost_price = plan.cost_price
+    if min_profit is None and old_least is not None:
+        cost_price = cost_without_least_profit(plan, sale=plan.sale_price, promo=plan.promo_price)
+    at_a_loss = lowest < cost_price and min_profit is None
     if at_a_loss and (confirm_loss is None or lowest < confirm_loss):
-        cost = {"cost": formatting.panel_toman(plan.cost_price)}
-        if price >= plan.cost_price:
+        cost = {"cost": formatting.panel_toman(cost_price)}
+        if price >= cost_price:
             message = gettext(
                 "تخفیف این پلن هنوز شروع نشده، ولی قیمت تخفیفی از قیمت تأمین "
                 "(%(cost)s) کمتر است. آن را بیشتر کنید، یا اگر عمداً با ضرر "
@@ -2529,8 +2545,6 @@ def save_sale_price(
     plan.validate_constraints()
     plan.save(
         update_fields=[
-            "cost_price",
-            "cost_before_stopgap",
             "sale_price",
             "min_profit",
             "promo_price",
@@ -2539,7 +2553,7 @@ def save_sale_price(
             "price_confirmed_at",
         ]
     )
-    state.accepted_cost = plan.cost_price if at_a_loss else None
+    state.accepted_cost = cost_price if at_a_loss else None
     state.save(update_fields=["accepted_cost", "updated_at"])
     SupplierAlert.objects.filter(
         plan=plan,

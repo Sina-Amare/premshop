@@ -778,7 +778,7 @@ def test_an_offer_whose_price_cannot_be_counted_is_the_last_resort(
     assert _now(plan) == (2_610_000, 4, "spare")
     assert "تأمین‌کننده‌ی اصلی به تومان حساب نمی‌شود" in SupplierAlert.objects.get().body_html
     suppliers.says("spare", 9, 0)
-    assert _now(plan) == (2_610_000, 5, "main"), "a sale is not stopped for it"
+    assert _now(plan) == (2_030_000, 5, "main"), "a sale is not stopped for it"
     told = SupplierAlert.objects.latest("pk")
     assert "سود هر فروش معلوم نیست" in told.body_html
     assert not told.silent and told.acknowledged_at is None

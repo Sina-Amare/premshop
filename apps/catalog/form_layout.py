@@ -167,7 +167,13 @@ def offer_in_use(plan: Plan) -> tuple[SupplierItem | None, int | None]:
     """The offer a plan is supplied from, and its cost where it can be counted in toman."""
     from apps.catalog import supplier_watch_admin
 
-    link = getattr(getattr(plan, "watch_state", None), "current_link", None)
+    state = getattr(plan, "watch_state", None)
+    if state is not None and state.supply_state == supplier_watch.STOPPED_FOR_LOSS:
+        # The cost that stopped a sale can be that of one that has run out since.
+        supply = supplier_watch.supply_now(plan)
+        ev = supply.current_eval if supply is not None else None
+        return (ev.item, supply.cost) if supply is not None and ev is not None else (None, None)
+    link = getattr(state, "current_link", None)
     if link is None:
         return None, None
     rate = supplier_watch.usdt_rate_of(supplier_watch_admin.watch_settings_from_obj(plan))
