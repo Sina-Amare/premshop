@@ -55,10 +55,6 @@ LINKED = (
     f"<h2>{emoji.CONFIRM} تلگرام به حساب کاربری PremShop شما وصل شد</h2>"
     "<aside><p>از این پس خبرهای سفارش، از تأیید پرداخت تا تحویل، به این حساب تلگرام هم می‌رسد.</p></aside>"
 )
-ALREADY = (
-    f"<h2>{emoji.CONFIRM} این حساب تلگرام به حساب کاربری PremShop شما وصل است</h2>"
-    "<aside><p>خبرهای سفارش‌هایتان به همین حساب تلگرام می‌رسد.</p></aside>"
-)
 SLOW = "چند لحظه صبر کنید و دوباره امتحان کنید."
 COMMAND = "پنل سفارش‌ها"
 ORDERS_COMMAND = "سفارش‌های در جریان"
@@ -171,6 +167,10 @@ def _confirmed_key(token: str) -> str:
     return f"telegram-link-done:{_digest(token)}"
 
 
+def _failed_key(token: str) -> str:
+    return f"telegram-link-failed:{_digest(token)}"
+
+
 def _confirmed_for(token: str, telegram_id: int) -> bool:
     try:
         done = cache.get(_confirmed_key(token))
@@ -220,6 +220,11 @@ def link_owner(token: str) -> User | None:
     return User.objects.filter(pk=user_id, is_active=True).first()
 
 
+def link_is_waiting(user: User, token: str) -> bool:
+    """The account page keeps polling while the claimed link is being saved."""
+    return cache.get(_current_key(user.pk)) == _digest(token) and not cache.get(_failed_key(token))
+
+
 def account_label(user: User) -> str:
     """How the bot names an account: its number half hidden, isolated left to right so
     the bullets cannot flip its halves; an account with no number, by its email; one with
@@ -243,32 +248,42 @@ def confirm_link(token: str, sender: dict[str, Any]) -> User | None:
     # The delete that succeeds is the single use, as in otp.verify.
     if user is None or not cache.delete(_record_key(token)):
         return None
-    cache.delete(_current_key(user.pk))
-    telegram_id = int(sender["id"])
-    username = str(sender.get("username") or "")
-    # Never the display name: it is free text, and a scammer can name theirs as the shop.
-    handle = f"@{username}" if username else str(telegram_id)
-    with transaction.atomic():
-        changed = True
-        for holder in (
-            User.objects.select_for_update(no_key=True)
-            .filter(Q(pk=user.pk) | Q(telegram_id=telegram_id))
-            .order_by("pk")
-        ):
-            if holder.pk == user.pk:
-                changed = holder.telegram_id != telegram_id
-                continue
-            # One Telegram, one account: it moves, and its old account is told.
-            User.objects.filter(pk=holder.pk).update(
-                telegram_id=None, telegram_username="", telegram_linked_at=None
+    try:
+        telegram_id = int(sender["id"])
+        username = str(sender.get("username") or "")
+        # Never the display name: it is free text, and a scammer can name theirs as the shop.
+        handle = f"@{username}" if username else str(telegram_id)
+        with transaction.atomic():
+            changed = True
+            for holder in (
+                User.objects.select_for_update(no_key=True)
+                .filter(Q(pk=user.pk) | Q(telegram_id=telegram_id))
+                .order_by("pk")
+            ):
+                if holder.pk == user.pk:
+                    changed = holder.telegram_id != telegram_id
+                    continue
+                # One Telegram, one account: it moves, and its old account is told.
+                User.objects.filter(pk=holder.pk).update(
+                    telegram_id=None, telegram_username="", telegram_linked_at=None
+                )
+                transaction.on_commit(partial(_notify, holder, "moved", handle))
+            User.objects.filter(pk=user.pk).update(
+                telegram_id=telegram_id,
+                telegram_username=username,
+                telegram_linked_at=timezone.now(),
             )
-            transaction.on_commit(partial(_notify, holder, "moved", handle))
-        User.objects.filter(pk=user.pk).update(
-            telegram_id=telegram_id, telegram_username=username, telegram_linked_at=timezone.now()
-        )
-        # A relink that changes nothing sends nothing: each email draws on the mail budget.
-        if changed:
-            transaction.on_commit(partial(_notify, user, "linked", handle))
+            # A relink that changes nothing sends nothing: each email draws on the mail budget.
+            if changed:
+                transaction.on_commit(partial(_notify, user, "linked", handle))
+    except Exception:
+        # A newer link can replace the account's pointer while this one is being saved.
+        # End only this token's wait, without touching the pointer.
+        try:
+            cache.set(_failed_key(token), True, timeout=LINK_SECONDS)
+        except Exception as error:  # noqa: BLE001
+            logger.warning("telegram link failure marker not cached: %s", type(error).__name__)
+        raise
     # Remember which link this token completed so a double-tap says «already linked»,
     # while an expired token for another account still says the link expired. Best-effort:
     # a cache hiccup must never hide a link that already committed.
@@ -451,6 +466,7 @@ def _show(
     screen: Screen,
     *,
     hero: bool = False,
+    answer: str = "",
 ) -> None:
     """Draw the pressed message's next screen, then answer the press.
 
@@ -462,7 +478,7 @@ def _show(
     try:
         _edit_rich(chat_id, message_id, text, buttons, hero=hero)
     finally:
-        _answer(callback["id"])
+        _answer(callback["id"], answer)
 
 
 def _pressed(callback: dict[str, Any]) -> None:
@@ -493,16 +509,18 @@ def _pressed(callback: dict[str, Any]) -> None:
     elif (user := confirm_link(token, sender)) is not None:
         screen = (LINKED, [[_link_settings(f"{emoji.LINK} مدیریت اتصال")]])
     elif _confirmed_for(token, int(sender["id"])):
-        screen = (ALREADY, [])
+        _answer(callback["id"], "تلگرام وصل است.")
+        return
     else:
         screen = _expired()
+    message_id = int(message["message_id"])
     try:
-        _show(callback, chat_id, int(message["message_id"]), screen)
+        _show(callback, chat_id, message_id, screen, answer="تلگرام وصل شد." if user else "")
     finally:
-        # The panel opens beneath as a message of its own, so the link's note stays above
-        # it; a refused edit does not undo the link, so the panel still opens.
+        # A refused edit does not undo the link. Retire the note only when the panel is sent.
         if user is not None:
             _open_panel(chat_id, user, celebrate=True)
+            _retire(chat_id, message_id)
 
 
 def _answer(callback_id: str, text: str = "") -> None:

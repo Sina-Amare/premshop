@@ -217,11 +217,10 @@ def test_all_numbers_get_the_same_acknowledgement_and_a_queued_job(client, queue
 def test_code_page_has_the_conditional_reply_bot_link_and_immediate_sms_form(client, queued):
     ask(client)
     body = client.get(reverse("login-code-verify")).content.decode()
-    assert 'href="https://t.me/premshop_test_bot"' in body
-    assert (
-        REPLY.replace("ربات پرم‌شاپ", '<a href="https://t.me/premshop_test_bot">ربات پرم‌شاپ</a>')
-        in body
+    bot_link = (
+        '<a href="https://t.me/premshop_test_bot" target="_blank" rel="noopener">ربات پرم‌شاپ</a>'
     )
+    assert REPLY.replace("ربات پرم‌شاپ", bot_link) in body
     assert 'id="sms-form"' in body and "دریافت کد با پیامک" in body
     assert "hidden" not in re.search(r'<p[^>]*id="delivery-telegram"[^>]*>', body).group()
 

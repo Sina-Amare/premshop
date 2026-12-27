@@ -1,4 +1,5 @@
 import re
+from types import SimpleNamespace
 
 import pytest
 from django.urls import reverse
@@ -42,6 +43,15 @@ def test_linking_shows_the_bot_link_and_the_typed_fallback(
         assert command.evaluate("el => el.getClientRects().length") == 1
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.screenshot(path=str(tmp_path / f"telegram-{width}.png"), full_page=True)
+        expect(opener).to_have_attribute("target", "_blank")
+        context.route("https://t.me/**", lambda route: route.fulfill(body="Telegram"))
+        with context.expect_page() as opened:
+            opener.click()
+        popup = opened.value
+        expect(popup).to_have_url(opener.get_attribute("href"))
+        assert popup.evaluate("window.opener === null")
+        popup.close()
+        expect(page).to_have_url(account)
         # The swap replaced the sign-out form too; leaving still asks first (the owner's decision).
         page.get_by_role("button", name="خروج از حساب", exact=True).click()
         expect(page.get_by_role("dialog", name="از حساب کاربری خارج می‌شوید؟")).to_be_visible()
@@ -93,7 +103,10 @@ def test_a_refused_email_is_focused_where_it_is_said(browser, live_server, clien
         context.close()
 
 
-def test_the_page_shows_the_link_once_the_bot_confirms_it(browser, live_server, client, settings):
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_page_waits_for_the_bot_to_finish_linking(
+    browser, live_server, client, settings, monkeypatch, tmp_path, width
+):
     from playwright.sync_api import expect
 
     settings.TELEGRAM_BOT_TOKEN = (
@@ -101,7 +114,7 @@ def test_the_page_shows_the_link_once_the_bot_confirms_it(browser, live_server, 
     )
     settings.TELEGRAM_BOT_USERNAME = "premshop_test_bot"
     client.force_login(User.objects.create_user("telegram-wait@example.test"))
-    context = browser.new_context(viewport={"width": 390, "height": 1000})
+    context = browser.new_context(viewport={"width": width, "height": 1000})
     context.add_cookies(browser_cookies(client, live_server.url))
     page = context.new_page()
     try:
@@ -109,10 +122,27 @@ def test_the_page_shows_the_link_once_the_bot_confirms_it(browser, live_server, 
         page.get_by_role("button", name="اتصال تلگرام").click()
         opener = page.get_by_role("link", name="باز کردن تلگرام")
         token = opener.get_attribute("href").rsplit("=", 1)[1]
+        page.evaluate("window.stayed = true")
+        state = live_server.url + reverse("account-telegram-state")
+        transaction = links.transaction
+
+        def poll_before_save():
+            with page.expect_response(state) as pending:
+                pass
+            assert pending.value.json() == {"state": "waiting"}
+            return transaction.atomic()
+
+        monkeypatch.setattr(
+            links,
+            "transaction",
+            SimpleNamespace(atomic=poll_before_save, on_commit=transaction.on_commit),
+        )
         links.confirm_link(token, {"id": 555, "username": "buyer_tg"})
-        # Nobody reloads: the waiting page notices the confirm on its own.
         expect(page.get_by_text("@buyer_tg")).to_be_visible(timeout=10_000)
         expect(opener).to_have_count(0)
+        assert page.evaluate("window.stayed") is True
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        page.screenshot(path=str(tmp_path / f"telegram-linked-{width}.png"), full_page=True)
     finally:
         context.close()
 

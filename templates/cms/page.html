@@ -18,7 +18,7 @@
     <section class="legal-page__support" aria-labelledby="contact-support">
       <h2 id="contact-support">راه‌های ارتباط با پشتیبانی</h2>
       <p>{{ support.hours }} به وقت تهران</p>
-      <p><a href="{{ support.telegram_url }}" rel="noopener">تلگرام: <bdi dir="ltr">{{ support.telegram }}</bdi></a></p>
+      <p><a href="{{ support.telegram_url }}" target="_blank" rel="noopener">تلگرام: <bdi dir="ltr">{{ support.telegram }}</bdi></a></p>
       {% if support.email %}<p><a href="mailto:{{ support.email }}">ایمیل: <bdi dir="ltr">{{ support.email }}</bdi></a></p>{% endif %}
     </section>
     {% endif %}

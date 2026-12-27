@@ -85,8 +85,23 @@ def test_every_email_gets_the_same_details():
     assert captured["support"]["email"] == settings.SUPPORT_EMAIL
 
 
-def test_the_support_address_is_the_gmail_one():
-    assert support.details()["email"] == "premshop.support@gmail.com"
+def test_the_support_address_uses_the_shop_domain():
+    assert support.details()["email"] == "support@premshop.ir"
+
+
+def test_storefront_telegram_links_open_a_new_tab():
+    telegram_href = re.compile(
+        r"""\bhref=["'](?:https://(?:t\.me|telegram\.me)/|{{\s*(?:support\.(?:telegram_url|channel_url)|telegram_bot_url|telegram\.deep_link)\b)"""
+    )
+    links = [
+        (path.relative_to(TEMPLATES), tag)
+        for path in TEMPLATES.rglob("*.html")
+        if path.relative_to(TEMPLATES).parts[0] not in {"admin", "email", "unfold"}
+        for tag in re.findall(r"<a\b[^>]*>", path.read_text(encoding="utf-8"))
+        if telegram_href.search(tag)
+    ]
+    assert links
+    assert not [path for path, tag in links if 'target="_blank"' not in tag]
 
 
 @pytest.mark.parametrize("url", ["/", "/faq/", "/no-such-page/"])

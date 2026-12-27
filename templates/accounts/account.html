@@ -57,7 +57,7 @@
     {# A line of its own: split across two lines, the command is easy to copy half of. #}
     <p class="small flush"><bdi class="latin"><code>/start {{ telegram.token }}</code></bdi></p>
   </div>
-  <a class="btn btn--primary" href="{{ telegram.deep_link }}" rel="noopener">باز کردن تلگرام</a>
+  <a class="btn btn--primary" href="{{ telegram.deep_link }}" target="_blank" rel="noopener">باز کردن تلگرام</a>
 </div>
 {% else %}
 <div class="acct__next">
@@ -76,7 +76,7 @@
 <section class="acct-panel" aria-labelledby="support-title">
 <h2 class="acct__h2" id="support-title">{% include 'storefront/icon.html' with name='chat' %}پشتیبانی</h2>
 <div class="card acct__card">
-  <div class="fact"><span class="fact__k">تلگرام</span><span class="fact__lead"></span><span class="fact__v"><a href="{{ support.telegram_url }}" rel="noopener"><bdi class="latin">{{ support.telegram }}</bdi></a></span></div>
+  <div class="fact"><span class="fact__k">تلگرام</span><span class="fact__lead"></span><span class="fact__v"><a href="{{ support.telegram_url }}" target="_blank" rel="noopener"><bdi class="latin">{{ support.telegram }}</bdi></a></span></div>
   <div class="fact"><span class="fact__k">ایمیل</span><span class="fact__lead"></span><span class="fact__v"><a href="mailto:{{ support.email }}"><bdi dir="ltr">{{ support.email }}</bdi></a></span></div>
   <div class="fact"><span class="fact__k">پاسخ‌گویی</span><span class="fact__lead"></span><span class="fact__v">{{ support.hours }}</span></div>
 </div>
