@@ -791,16 +791,18 @@ def evaluate_plan_supply(
         ceiling = Decimal(MAX_TOMAN)
     used = state.current_link_id if state is not None else None
     costs = {ev.link.pk: offer_cost(ev.item, usdt_rate_toman) for ev in evals}
-    own_cost = None if plan.supplier_stock == 0 else plan.cost_before_stopgap
+    own_cost = plan.cost_before_stopgap
 
     def cost_of(ev: LinkUsability) -> int:
         # What cannot be counted (a mistake in a list, a rate taken away) is taken for the last
-        # cost: it stops no sale, and starts none that a price has stopped. While the plan is
-        # sold, the cost of one that only stands in is that one's alone.
+        # cost: it stops no sale, and starts none that a price has stopped. The cost of one that
+        # only stands in is that one's alone, and a closed plan opens on neither of the two.
         cost = costs[ev.link.pk]
-        if cost is None:
-            return int(plan.cost_price if own_cost is None or ev.link.pk == used else own_cost)
-        return cost
+        if cost is not None:
+            return cost
+        if own_cost is None or ev.link.pk == used:
+            return int(plan.cost_price)
+        return int(max(plan.cost_price, own_cost) if plan.supplier_stock == 0 else own_cost)
 
     def rank(ev: LinkUsability) -> tuple[bool, bool, bool]:
         unproven = ev.reading.is_silent if ev.usable else ev.link.pk != used
@@ -1276,7 +1278,6 @@ def _follow(
     before = plan.cost_price if plan.cost_before_stopgap is None else plan.cost_before_stopgap
     is_lost = supply.supply_state == STOPPED_FOR_LOSS
     ran_out = supply.has_none and not is_lost
-    had_run_out = plan_was[3] == 0 and state.supply_state != STOPPED_FOR_LOSS
     ev, cost = supply.current_eval, supply.cost_in_use
     if cost is not None:
         plan.cost_price, plan.cost_before_stopgap = Decimal(cost), before
@@ -1284,16 +1285,16 @@ def _follow(
         if not supply.is_stopgap and not ran_out:
             plan.cost_before_stopgap = None
             plan.sale_price = pricing.with_least_profit(plan, plan.sale_price, plan.cost_price)
-    elif ran_out:
-        if plan.min_profit is not None:
-            plan.end_stopgap_cost()
-    elif had_run_out:
-        # There is one again, at a price nobody can read: the last one that was asked counts.
-        plan.cost_before_stopgap = None
-    elif not is_lost and (ev is None or ev.link.pk != state.current_link_id):
+    elif is_lost:
+        pass  # The cost that stopped a sale stands until another can be counted.
+    elif ev is None or ev.link.pk != state.current_link_id:
         plan.end_stopgap_cost()  # Nobody stands in any more.
+    elif ran_out and plan.min_profit is not None:
+        plan.end_stopgap_cost()
+    elif not ran_out and not supply.is_stopgap:
+        plan.cost_before_stopgap = None  # Its own last price is the plan's cost.
     state.supply_state = supply.supply_state
-    # The cost that stopped a sale stands until another can be counted, and so does whose it is.
+    # While that cost stands, so does whose it is.
     if cost is not None or not is_lost:
         state.current_link = ev.link if ev is not None else None
     state.margin_state = _margin_state(pricing.effective_price(plan, at=now), supply.cost)

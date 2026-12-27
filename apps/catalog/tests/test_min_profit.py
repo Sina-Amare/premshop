@@ -572,6 +572,39 @@ def test_a_price_nobody_can_read_opens_no_sale_that_a_loss_has_stopped(
     assert _now(plan) == (2_000_000, 5, "first")
 
 
+@pytest.mark.parametrize("unread", ["price", "rate"])
+def test_a_sale_that_a_loss_stopped_stays_stopped_after_everybody_ran_out(
+    suppliers: Suppliers, plan: Plan, unread: str
+) -> None:
+    """The second one asked 4,000,000 when it could last be read. It alone is back."""
+    Plan.objects.filter(pk=plan.pk).update(min_profit=None)
+    _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 40, 5))
+    suppliers.says("first", 20, 0)
+    assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS
+    suppliers.says("second", 40, 0)
+    if unread == "rate":
+        supplier_feed.save_shared_usdt_rate(None)
+    suppliers.says("second", 0 if unread == "price" else 40, 5)
+    for _minute in range(2):
+        assert (_now(plan)[1], _state(plan)) == (0, supplier_watch.STOPPED_FOR_LOSS)
+        _check()
+
+
+@pytest.mark.parametrize("least", [None, 500_000])
+def test_the_last_unit_of_a_stand_in_leaves_no_cost_behind(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], clock: Any, least: int | None
+) -> None:
+    """The first one asked 2,500,000 when it could last be read, and the one between 2,000,000."""
+    Plan.objects.filter(pk=plan.pk).update(min_profit=least)
+    _link(plan, suppliers.says("first", 25, 5), suppliers.says("second", 20, 1))
+    suppliers.says("first", 0, 5)
+    assert _now(plan)[::2] == (2_000_000, "second")
+    clock.shift(60)
+    order(plan)
+    _check()
+    assert _now(plan) == (2_500_000, 5, "first")
+
+
 def test_an_order_brings_no_older_cost_back(
     client: Client,
     operator: User,
