@@ -966,6 +966,8 @@ class Product(ChecksNameTheirField, models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    # When the catalogue's key saved it (ADR-0041), until its page is saved in the panel.
+    outside_saved_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     objects: ClassVar[ProductQuerySet] = ProductQuerySet.as_manager()  # type: ignore[assignment]
 
@@ -1048,6 +1050,13 @@ class Product(ChecksNameTheirField, models.Model):
             errors.setdefault("facts_checked_on", []).append(
                 _("تاریخ بررسی نمی‌تواند بعد از امروز باشد.")
             )
+        if self.outside_saved_at and self.status != self.Status.DRAFT:
+            errors[NON_FIELD_ERRORS] = [
+                _(
+                    "از وقتی این صفحه را باز کرده‌اید، این محصول از بیرون پنل عوض شده است. "
+                    "با وضعیت «پیش‌نویس» ذخیره کنید، صفحه را دوباره باز کنید و بعد منتشر کنید."
+                )
+            ]
         # The product form's half of the publishing rule: this row's own fields.
         # The rows under it are checked by the admin's inline formsets, because
         # Django validates this form before those. A product already live is

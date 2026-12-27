@@ -22,9 +22,8 @@ from django.utils import timezone
 from PIL import Image
 
 from apps.catalog import transfer
-from apps.catalog.admin import NEWER_NOW
+from apps.catalog.admin import SEE_IT_FIRST
 from apps.catalog.models import (
-    NO_AVAILABLE_PLAN,
     CatalogueKey,
     Category,
     Plan,
@@ -41,7 +40,12 @@ from apps.catalog.tests.test_admin import (  # noqa: F401
     operator,
     plan_prefix,
 )
-from apps.catalog.tests.test_plan_follows_supplier import RATE, _link, suppliers  # noqa: F401
+from apps.catalog.tests.test_plan_follows_supplier import (  # noqa: F401
+    RATE,
+    _link,
+    order,
+    suppliers,
+)
 
 pytestmark = pytest.mark.django_db
 FILM = b"\0\0\0\x18ftypmp42" + b"\0" * 64
@@ -157,10 +161,10 @@ def test_a_new_product_arrives_whole_and_as_a_draft(holder: Client, catalogue: A
     assert told.status_code == 200, told.content.decode()
     product = Product.objects.get(slug="claude-pro")
     assert (product.status, told.json()["product"]["status"]) == ("draft", "draft")
-    assert str(NO_AVAILABLE_PLAN) in told.json()["before_publishing"]
+    assert any("نکات استفاده" in one for one in told.json()["before_publishing"])
     assert default_storage.exists(product.image.name) and "media:" + product.image.name == image
     plan, section_row = product.plans.get(), product.sections.get()
-    assert (plan.sale_price, plan.min_profit, plan.is_available) == (2_600_000, 400_000, False)
+    assert (plan.sale_price, plan.min_profit, plan.is_available) == (2_600_000, 400_000, True)
     assert "media:" + section_row.video.name == film
     assert told.json()["product"] == of(holder, "claude-pro")
     # Sent again as it was read, it changes nothing.
@@ -173,7 +177,7 @@ def test_a_change_made_in_the_panel_since_is_kept(holder: Client, catalogue: Any
     content = of(holder, "draft")
     Product.objects.filter(slug="draft").update(short_description="نوشته‌ی پنل")
     refused = send(holder, content | {"short_description": "نوشته‌ی بیرون"})
-    assert refused.status_code == 409 and "since" in refused.json()["refused"]
+    assert refused.status_code == 409 and "read it again" in refused.json()["refused"]
     assert Product.objects.get(slug="draft").short_description == "نوشته‌ی پنل"
     now = of(holder, "draft")
     assert send(holder, now | {"short_description": "نوشته‌ی بیرون"}).status_code == 200
@@ -204,17 +208,18 @@ def test_what_customers_see_does_not_change(
     assert of(holder, slug) == before
 
 
-def test_every_save_from_outside_waits_for_the_operator(holder: Client, catalogue: Any) -> None:
-    """Whatever it changed, the operator has not seen it: the plans are theirs to switch on."""
-    draft = catalogue["draft"]
-    unseen = Plan.objects.filter(product=draft, is_available=True)
-    assert unseen.exists()
-    content = of(holder, "draft")
-    assert send(holder, content).status_code == 200
-    assert unseen.exists()  # Nothing changed.
-    assert send(holder, content | {"warranty": "full_period"}).status_code == 200
-    assert not unseen.exists()
-    assert str(NO_AVAILABLE_PLAN) in Product.objects.get(slug="draft").publish_problems()
+def test_a_draft_somebody_ordered_does_not_change(
+    holder: Client, catalogue: Any, order: Any
+) -> None:
+    """Whoever delivers that order reads the supplier's page and the cost from its plan."""
+    live = catalogue["live"]
+    order(live.plans.first())
+    Product.objects.filter(pk=live.pk).update(status=Product.Status.DRAFT)
+    before = of(holder, "live")
+    plans = [plan | {"supplier_url": "https://example.com/other"} for plan in before["plans"]]
+    refused = send(holder, before | {"plans": plans})
+    assert refused.status_code == 409 and "in the panel" in refused.json()["refused"]
+    assert of(holder, "live") == before
 
 
 def test_an_answer_that_was_lost_can_be_asked_again(holder: Client, catalogue: Any) -> None:
@@ -245,10 +250,26 @@ def test_every_kind_of_section_can_be_read_changed_and_sent(holder: Client, cata
     told = send(holder, content)
     assert told.status_code == 200, told.content.decode()
     assert [one["kind"] for one in of(holder, "claude-pro")["sections"]] == kinds[::-1]
-    # The same rows: a form open in the panel knows them by their ids.
+    # The same rows, which a form open in the panel knows by their ids.
     assert dict(ProductSection.objects.values_list("kind", "pk")) == ids
     assert send(holder, of(holder, "claude-pro") | {"sections": []}).status_code == 200
     assert not ProductSection.objects.exists()
+
+
+def test_a_row_takes_nothing_from_the_one_it_replaces(holder: Client, catalogue: Any) -> None:
+    rows = {
+        "sections": [{"kind": "benefits", "title": "تیتر", "body": "متن", "image_alt": "عکس"}],
+        "specs": [{"title": "ریجن", "value": "جهانی", "is_key": True}],
+    }
+    assert send(holder, new_product(**rows)).status_code == 200
+    other = {
+        "sections": [{"kind": "after_payment", "body": "متن"}],
+        "specs": [{"title": "دستگاه", "value": "۲"}],
+    }
+    assert send(holder, of(holder, "claude-pro") | other).status_code == 200
+    now = of(holder, "claude-pro")
+    assert (now["sections"][0]["title"], now["sections"][0]["image_alt"]) == ("", "")
+    assert now["specs"] == [{"title": "دستگاه", "value": "۲", "is_key": False}]
 
 
 def test_files_put_there_by_the_panel_stay_named(holder: Client, catalogue: Any) -> None:
@@ -295,6 +316,14 @@ def test_a_supplied_plan_keeps_its_suppliers_cost(
         ({"delivery_note": None}, "product delivery_note: "),
         ({"facts_checked_on": "1405/10/06"}, "product facts_checked_on: "),
         ({"name": "Claude\0Pro"}, "zero"),
+        # The panel could not show such a day, nor open the page to correct it.
+        ({"facts_checked_on": "0621-01-01"}, "product facts_checked_on: a year"),
+        *(
+            ({"plans": [new_product()["plans"][0] | {name: day}]}, f"plan {name}: a year")
+            for name in ("promo_starts_at", "promo_ends_at")
+            for day in ("0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00", "0300-01-01")
+        ),
+        ({"plans": [{"title": "a"}, {"title": "a "}]}, "two plans have one title"),
         ({"additional_categories": ["ai"]}, "main category"),
         ({"plans": [new_product()["plans"][0] | {"sale_price": "2,600,000"}]}, "plan sale_price: "),
         ({"plans": [new_product()["plans"][0] | {"duration_days": 9_000}]}, "3660 days"),
@@ -336,9 +365,39 @@ def test_a_price_that_is_a_huge_number_is_refused_at_once(holder: Client, catalo
     assert time.monotonic() - start < 2
 
 
+@pytest.mark.parametrize("name", ["plans", "sections", "specs", "questions"])
+def test_a_list_has_an_end(holder: Client, catalogue: Any, name: str) -> None:
+    """Two million letters where a list belongs would be two million rows to make."""
+    start = time.monotonic()
+    for much in ("x" * 2_000_000, [{}] * 101):
+        refused = send(holder, new_product(**{name: much}))
+        assert refused.status_code == 409 and "100 at most" in refused.json()["refused"]
+    assert time.monotonic() - start < 3
+
+
+def test_the_main_category_alone_is_checked_too(holder: Client, catalogue: Any) -> None:
+    Category.objects.create(name="تازه", slug="new")
+    assert send(holder, new_product(additional_categories=["new"])).status_code == 200
+    base = of(holder, "claude-pro")["base"]
+    refused = send(holder, {"slug": "claude-pro", "base": base, "category": "new"})
+    assert refused.status_code == 409 and "main category" in refused.json()["refused"]
+
+
+def test_a_slug_the_panel_took_can_have_files(holder: Client, catalogue: Any) -> None:
+    Product.objects.filter(slug="draft").update(slug="Draft_1")
+    image = send_file(holder, "product", picture(), slug="Draft_1")
+    assert image.status_code == 200
+    told = send(holder, of(holder, "Draft_1") | {"image": image.json()["file"]})
+    assert told.status_code == 200, told.content.decode()
+
+
 def test_a_picture_is_no_film_and_a_name_has_an_end(holder: Client, catalogue: Any) -> None:
     film = send_file(holder, "video", FILM).json()["file"]
     assert send(holder, new_product(image=film)).status_code == 409
+    section = {"kind": "benefits", "title": "فیلم", "body": "متن", "video": film}
+    assert send(holder, new_product(sections=[section])).status_code == 200
+    # Nor when it is the product's own.
+    assert send(holder, of(holder, "claude-pro") | {"image": film}).status_code == 409
     long = send_file(holder, "product", picture(), slug="a" * 90)
     assert long.status_code == 409 and "too long" in long.json()["refused"]
 
@@ -366,7 +425,6 @@ def test_only_pictures_and_films_are_kept(holder: Client) -> None:
         *(("video", FILM + b"\0" * transfer.MAX_FILM_BYTES), ("anything", picture())),
     ):
         assert send_file(holder, kind, data).status_code in {400, 409}, kind
-    assert send_file(holder, "product", picture(), slug="A_B").status_code == 409
     assert default_storage.listdir("") == ([], [])
 
 
@@ -390,7 +448,7 @@ def test_categories_are_added_and_changed_until_customers_see_them(
     # What somebody wrote in the panel meanwhile stays.
     Category.objects.filter(slug="music").update(name="موسیقی و صدا")
     refused = send_categories(holder, old | {"tone": "blue"})
-    assert refused.status_code == 409 and "since" in refused.json()["refused"]
+    assert refused.status_code == 409 and "read it again" in refused.json()["refused"]
     assert Category.objects.get(slug="music").intro == "برای شنیدن"
     # A product on sale stands in this one.
     seen = send_categories(holder, there("ai") | {"name": "نام دیگر"})
@@ -409,86 +467,83 @@ def test_nothing_else_is_done_there(holder: Client, catalogue: Any) -> None:
     assert SupplierItem.objects.count() == 0 and Product.objects.count() == 3
 
 
-@pytest.mark.parametrize(
-    ("change", "box"),
-    [
-        ({"warranty": "full_period"}, "warranty"),
-        ({"plans": [{"title": "۱ ماهه", "sale_price": 1_000}]}, "plans-0-sale_price"),
-        ({"questions": [{"question": "چرا؟", "answer": "تازه"}]}, "questions-0-answer"),
-    ],
-)
-def test_the_operator_publishes_only_what_the_page_shows(
+CHANGES: list[dict[str, Any]] = [
+    {"warranty": "full_period"},
+    {"plans": [{"title": "۱ ماهه", "sale_price": 1_000}]},
+    {"questions": [{"question": "چرا؟", "answer": "چون."}]},
+]
+
+
+@pytest.mark.parametrize("change", CHANGES)
+@pytest.mark.parametrize("status", ["active", "unavailable"])
+def test_the_operator_publishes_only_what_the_page_showed(
     holder: Client,
     client: Client,
     operator: Any,
     catalogue: Any,
     change: dict[str, Any],
-    box: str,
+    status: str,
 ) -> None:
-    """The machine goes on while the operator reviews. A price, a promise or a text that came
-    after the page was opened does not go on sale with it."""
+    """The machine goes on while the operator reviews. A price, a promise or a row that came
+    after the page was opened goes to the site from neither the page nor the list."""
     draft = catalogue["draft"]
-    asked = {"questions": [{"question": "چرا؟", "answer": "چون."}]}
-    assert send(holder, of(holder, "draft") | asked).status_code == 200
-    url = change_url(draft)
+    url, publish = change_url(draft), {"action": "publish", "_selected_action": [draft.pk]}
+    changelist = reverse("admin:catalog_product_changelist")
+
+    def now() -> str:
+        draft.refresh_from_db()
+        return str(draft.status)
+
     page = form_of(client, url)
-    page |= {"status": "active", f"{plan_prefix(page, draft.plans.get())}-is_available": "on"}
     assert send(holder, of(holder, "draft") | change).status_code == 200
-
-    refused = client.post(url, page)
-
-    assert refused.status_code == 200 and str(NEWER_NOW) in refused.content.decode()
-    draft.refresh_from_db()
-    assert draft.status == "draft" and not draft.plans.get().is_available
-    # It came back with the new value, so saving it is an answer.
+    refused = client.post(url, page | {"status": status})
+    assert refused.status_code == 200 and now() == "draft"
+    # The page that came back is as old as before: it shows no row added since.
     again = FormFields.read(refused.content.decode(), "product_form")
-    assert again[box] != page[box]
-    assert client.post(url, again).status_code == 302
-    draft.refresh_from_db()
-    assert draft.is_public and draft.plans.get().is_available
+    assert client.post(url, again).status_code == 200 and now() == "draft"
+    # As the message says: saved as a draft, which publishes nothing from the list either.
+    client.post(url, again | {"status": "draft"})
+    told = client.post(changelist, publish, follow=True).content.decode()
+    assert now() == "draft" and str(SEE_IT_FIRST) in told
+    # Opened again, it is what the operator saw.
+    assert client.post(url, form_of(client, url) | {"status": status}).status_code == 302
+    assert now() == status
 
 
-def test_the_list_publishes_nothing_the_operator_has_not_switched_on(
+def test_a_reviewed_draft_is_published_from_the_list(
     holder: Client, client: Client, operator: Any, catalogue: Any
 ) -> None:
     draft = catalogue["draft"]
-    assert send(holder, of(holder, "draft") | {"warranty": "full_period"}).status_code == 200
+    assert send(holder, of(holder, "draft") | CHANGES[0]).status_code == 200
+    assert client.post(change_url(draft), form_of(client, change_url(draft))).status_code == 302
     asked = {"action": "publish", "_selected_action": [draft.pk]}
     client.post(reverse("admin:catalog_product_changelist"), asked)
     draft.refresh_from_db()
-    assert draft.status == "draft"
-
-
-def test_a_plan_is_not_switched_on_at_a_price_its_page_did_not_show(
-    holder: Client, client: Client, operator: Any, catalogue: Any
-) -> None:
-    plan = catalogue["draft"].plans.get()
-    assert send(holder, of(holder, "draft") | {"warranty": "full_period"}).status_code == 200
-    url = reverse("admin:catalog_plan_change", args=[plan.pk])
-    page = form_of(client, url, "plan_form") | {"is_available": "on"}
-    plans = [of(holder, "draft")["plans"][0] | {"sale_price": 1_000}]
-    assert send(holder, of(holder, "draft") | {"plans": plans}).status_code == 200
-    again = client.post(url, page)
-    assert again.status_code == 200
-    plan.refresh_from_db()
-    assert not plan.is_available
-    # The page that comes back shows the new price, so saving it is an answer.
-    page = FormFields.read(again.content.decode(), "plan_form")
-    assert page["sale_price"] == ["1000"] and page["is_available"] == ["on"]
-    assert client.post(url, page).status_code == 302
-    plan.refresh_from_db()
-    assert plan.is_available and plan.sale_price == 1_000
+    assert draft.is_public
 
 
 def test_what_the_operator_is_typing_survives_a_save_from_outside(
     holder: Client, client: Client, operator: Any, catalogue: Any
 ) -> None:
+    """Of two sections of one kind and three questions, the others change or go."""
     draft = catalogue["draft"]
-    two = [{"question": "یک؟", "answer": "الف"}, {"question": "دو؟", "answer": "ب"}]
-    assert send(holder, of(holder, "draft") | {"questions": two}).status_code == 200
-    page = form_of(client, change_url(draft)) | {"questions-1-answer": "نوشته‌ی اپراتور"}
-    other = [two[0] | {"answer": "تازه"}, two[1]]
-    assert send(holder, of(holder, "draft") | {"questions": other}).status_code == 200
-    assert client.post(change_url(draft), page).status_code == 302
-    answers = draft.questions.order_by("sort_order").values_list("answer", flat=True)
-    assert list(answers) == ["تازه", "نوشته‌ی اپراتور"]
+    rows = {
+        "sections": [{"kind": "free", "title": one, "body": f"متن {one}"} for one in "ab"],
+        "questions": [{"question": f"{one}؟", "answer": f"پاسخ {one}"} for one in "abc"],
+    }
+    assert send(holder, of(holder, "draft") | rows).status_code == 200
+    typed = {"sections-1-body": "نوشته‌ی اپراتور", "questions-2-answer": "پاسخ اپراتور"}
+    page = form_of(client, change_url(draft)) | typed
+    other = {
+        "sections": rows["sections"][1:],
+        "questions": [rows["questions"][1] | {"answer": "عوض‌شده"}, rows["questions"][2]],
+    }
+    assert send(holder, of(holder, "draft") | other).status_code == 200
+    # The panel says that rows are gone, and the next save keeps the rest.
+    told = client.post(change_url(draft), page)
+    assert told.status_code == 200
+    again = FormFields.read(told.content.decode(), "product_form")
+    assert client.post(change_url(draft), again).status_code == 302
+    assert list(draft.sections.values_list("title", "body")) == [("b", "نوشته‌ی اپراتور")]
+    answers = draft.questions.order_by("sort_order").values_list("question", "answer")
+    assert list(answers) == [("b؟", "عوض‌شده"), ("c؟", "پاسخ اپراتور")]

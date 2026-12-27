@@ -1,10 +1,9 @@
 """The catalogue in and out of the shop from another machine, for whoever holds its key (ADR-0041).
 
 `manage.py catalogue_key` makes the key and ends it. Until then, and after, the address is a 404.
-It reads every product, category and supplier offer. It saves drafts, with their plans, pictures
-and films, and categories that no customer sees yet. It publishes and deletes nothing, and what it
-saves is for sale only after the operator switches the plan on. It knows nothing of customers and
-orders.
+It reads every product, category and supplier offer. It saves drafts nobody has ordered, with their
+plans, pictures and films, and categories no customer sees yet. It publishes and deletes nothing,
+and what it saved is published only from the product's own page in the panel, opened afterwards.
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ import secrets
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
@@ -79,6 +78,7 @@ OFFER = (
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 STORED = re.compile(r"(?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+\.[a-z0-9]+")
 MAX_FILM_BYTES = 12 * 1024**2
+MAX_ROWS = 100
 # What a file is for: the field that says how large it may be, and where it is kept.
 FILES: dict[str, tuple[type[models.Model], str, str]] = {
     "product": (Product, "image", "products/"),
@@ -96,11 +96,11 @@ def _fingerprint(key: str) -> str:
 def make_key(days: int) -> str:
     """A new key; the one before ends with it. Only its fingerprint is kept."""
     key = secrets.token_urlsafe(32)
-    with transaction.atomic():
-        end_key()
-        CatalogueKey.objects.create(
-            fingerprint=_fingerprint(key), ends_at=timezone.now() + timedelta(days=days)
-        )
+    ends_at = timezone.now() + timedelta(days=days)
+    # One row, so two made at one moment do not both live.
+    CatalogueKey.objects.update_or_create(
+        pk=1, defaults={"fingerprint": _fingerprint(key), "ends_at": ends_at}
+    )
     return key
 
 
@@ -203,6 +203,12 @@ def catalogue_content() -> dict[str, Any]:
     }
 
 
+def _list(sent: Any, what: str) -> list[Any]:
+    if not isinstance(sent, list) or len(sent) > MAX_ROWS:
+        raise Refused(f"{what}: a list of {MAX_ROWS} at most")
+    return sent
+
+
 def _fill(
     row: models.Model, values: dict[str, Any], names: tuple[str, ...], also: set[str]
 ) -> None:
@@ -215,15 +221,19 @@ def _fill(
             value = values[name].strip() if isinstance(values[name], str) else values[name]
             try:
                 # Its limits too, before anything writes a huge number out.
-                setattr(row, name, field.clean(value, row))
+                value = field.clean(value, row)
             except ValidationError as error:
                 raise Refused(f"{kind} {name}: {' '.join(error.messages)}") from error
+            # The panel cannot show a day at the ends of the calendar, nor open the page to fix it.
+            if isinstance(value, date) and not 2000 <= value.year <= 2100:
+                raise Refused(f"{kind} {name}: a year from 2000 to 2100")
+            setattr(row, name, value)
 
 
 def save_file(slug: str, kind: str, data: bytes) -> str:
     """Put one picture or film of a product in the shop's media. Says how its page names it."""
-    if not SLUG.fullmatch(slug) or kind not in FILES:
-        raise Refused(f"a file belongs to a product and is one of: {', '.join(FILES)}")
+    if kind not in FILES:
+        raise Refused(f"a file is one of: {', '.join(FILES)}")
     model, name, folder = FILES[kind]
     field: Any = model._meta.get_field(name)
     # Named by its content, so sending it again stores nothing new.
@@ -248,14 +258,15 @@ def save_file(slug: str, kind: str, data: bytes) -> str:
 
 def _known(ref: str, kind: str, own: set[str]) -> str:
     """The name in the shop's media of a file that a page names. `own` are the product's now."""
-    if not ref or ref.removeprefix("media:") in own:
-        return ref.removeprefix("media:")
     path = ref.removeprefix("media:")
+    right_kind = path.lower().endswith(".mp4") == (kind == "video")
+    if not path or (path in own and right_kind):
+        return path
     if (
-        not ref.startswith("media:")
+        not right_kind
+        or not ref.startswith("media:")
         or not STORED.fullmatch(path)
         or not path.startswith(FILES[kind][2].split("{")[0])
-        or path.endswith(".mp4") != (kind == "video")
         or not default_storage.exists(path)
     ):
         raise Refused(f"the shop has no file {ref} for this")
@@ -264,15 +275,15 @@ def _known(ref: str, kind: str, own: set[str]) -> str:
 
 def _save_plans(product: Product, sent: list[dict[str, Any]]) -> list[int]:
     """Says which plans have another price now."""
-    titles = [values["title"] for values in sent]
+    titles = [str(values["title"]).strip() for values in sent]
     if len(set(titles)) != len(titles):
         raise Refused("two plans have one title")
     stored = {plan.title: plan for plan in product.plans.prefetch_related("supplier_links")}
     if lost := stored.keys() - set(titles):
         raise Refused(f"rename or delete it in the panel first: the plan {', '.join(lost)}")
     repriced = []
-    for order, values in enumerate(sent):
-        plan = stored.get(values["title"]) or Plan(product=product)
+    for order, (title, values) in enumerate(zip(titles, sent, strict=True)):
+        plan = stored.get(title) or Plan(product=product)
         before = {name: _plain(getattr(plan, name)) for name in PLAN}
         linked = plan.pk is not None and bool(plan.supplier_links.all())
         kept = {name: v for name, v in values.items() if not (linked and name == "cost_price")}
@@ -295,24 +306,30 @@ def _save_plans(product: Product, sent: list[dict[str, Any]]) -> list[int]:
 
 
 def _save_rows(product: Product, key: str, sent: list[dict[str, Any]], own: set[str]) -> None:
-    """Onto the rows that are there: a form open in the panel knows them by their ids."""
+    """The whole list: what a row leaves out is empty. One that keeps its title or question stays
+    the same row, which a form open in the panel knows by its id."""
     model, names, media = ROWS[key]
 
     def told(row: Any) -> list[Any]:
         return [str(getattr(row, name)) for name in (*names, *media)] + [row.sort_order]
 
-    left = list(getattr(product, key).all())
-    rows = []
-    for values in sent:
-        same = [row for row in left if getattr(row, names[0]) == values.get(names[0])][:1]
-        rows += same or [None]
-        left = [row for row in left if row not in same]
-    rows = [row or (left.pop(0) if left else model(product=product)) for row in rows]
-    for row in left:
-        row.delete()
-    for order, (row, values) in enumerate(zip(rows, sent, strict=True)):
+    left: list[Any] = list(getattr(product, key).all())
+    rows: list[Any] = [None] * len(sent)
+    # Two sections of one kind are told apart by their titles.
+    for by in [names[:2], names[:1]] if key == "sections" else [names[:1]]:
+        for place, values in enumerate(sent):
+            asked = [str(values.get(name, "")).strip() for name in by]
+            same = [row for row in left if [getattr(row, name) for name in by] == asked]
+            if rows[place] is None and same:
+                rows[place] = same[0]
+                left.remove(same[0])
+    for gone in left:
+        gone.delete()
+    empty = {name: cast(Any, model._meta.get_field(name)).get_default() for name in names}
+    for order, (found, values) in enumerate(zip(rows, sent, strict=True)):
+        row: Any = found or model(product=product)
         was = told(row)
-        _fill(row, values, names, set(media))
+        _fill(row, empty | values, names, set(media))
         for name in media:
             kind = "section" if name == "image" else name
             setattr(row, name, _known(values.get(name, ""), kind, own))
@@ -330,7 +347,7 @@ def _category(slug: str) -> Category:
 
 
 def save_product(content: dict[str, Any]) -> Product:
-    """Save one draft as sent. Its plans are off until the operator has seen it."""
+    """Save one draft as sent. The panel publishes it only after its page was opened again."""
     slug = content["slug"]
     allowed = {"slug", "base", "status", "category", "additional_categories", "image", "plans"}
     if unknown := set(content) - allowed - set(PRODUCT) - set(ROWS):
@@ -339,13 +356,14 @@ def save_product(content: dict[str, Any]) -> Product:
         product = Product.objects.select_for_update().filter(slug=slug).first()
         if product is None and not SLUG.fullmatch(slug):
             raise Refused("a slug has small Latin letters, digits and single dashes")
-        if product and product.status != Product.Status.DRAFT:
-            raise Refused("customers see it: change it in the panel, or take it off the site there")
+        ordered = Plan.objects.filter(product=product, orderitem__isnull=False).exists()
+        if product and (product.status != Product.Status.DRAFT or ordered):
+            raise Refused("customers know it: change it in the panel")
         now = product_content(product) if product else {"base": "new"}
         if product and _holds(now, content):
             return product
         if content.get("base") != now["base"]:
-            raise Refused(f"changed or deleted in the shop since: its base is {now['base']}")
+            raise Refused(f"its base is now {now['base']}: read it again")
         product = product or Product(slug=slug)
         rows = list(product.sections.all()) if product.pk else []
         files = [product.image, *(f for row in rows for f in (row.image, row.video, row.poster))]
@@ -354,32 +372,34 @@ def save_product(content: dict[str, Any]) -> Product:
         _fill(product, {n: v for n, v in content.items() if n in PRODUCT}, PRODUCT, set())
         if "image" in content:
             product.image = _known(content["image"], "product", own)
+        product.outside_saved_at = timezone.now()
         product.full_clean()
         product.save()
         if "additional_categories" in content:
-            others = [_category(other) for other in content["additional_categories"]]
-            if product.category in others:
-                raise Refused("the main category is among the additional ones")
-            product.additional_categories.set(others)
-        repriced = _save_plans(product, content["plans"]) if "plans" in content else []
+            others = _list(content["additional_categories"], "additional_categories")
+            product.additional_categories.set([_category(other) for other in others])
+        if product.additional_categories.filter(pk=product.category_id).exists():
+            raise Refused("the main category is among the additional ones")
+        repriced = []
+        if "plans" in content:
+            repriced = _save_plans(product, _list(content["plans"], "plans"))
         for key in ROWS:
             if key in content:
-                _save_rows(product, key, content[key], own)
-        product.plans.update(is_available=False)
+                _save_rows(product, key, _list(content[key], key), own)
         supplier_watch.settle_after_edit(product.pk, repriced=repriced)
     return Product.objects.get(pk=product.pk)
 
 
 def save_categories(sent: list[dict[str, Any]]) -> None:
     with transaction.atomic():
-        for values in sent:
+        for values in _list(sent, "categories"):
             slug = values["slug"]
             category = Category.objects.select_for_update().filter(slug=slug).first()
             now = category_content(category) if category else {"base": "new"}
             if category and _holds(now, values):
                 continue
             if values.get("base") != now["base"]:
-                raise Refused(f"{slug} changed or deleted in the shop since: base {now['base']}")
+                raise Refused(f"{slug}: its base is now {now['base']}: read it again")
             shown = Product.objects.exclude(status=Product.Status.DRAFT)
             if category and shown.in_category(category).exists():
                 raise Refused(f"customers see the category {slug}: change it in the panel")
@@ -426,8 +446,9 @@ def catalogue_view(request: HttpRequest, slug: str | None = None) -> HttpRespons
         return JsonResponse({"refused": " | ".join(told)}, status=409)
     except IntegrityError:
         return JsonResponse({"refused": "saved twice at one moment: read it again"}, status=409)
+    except KeyError as missing:
+        return JsonResponse({"refused": f"missing: {missing.args[0]}"}, status=400)
     except (
-        KeyError,
         TypeError,
         ValueError,
         AttributeError,

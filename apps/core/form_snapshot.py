@@ -143,8 +143,6 @@ class KeepsNewerValues(forms.ModelForm):
         self.sent_place: Any = None
         # What was typed over a newer value: no error of the operator's, only not saved yet.
         self.typed_over: dict[str, Any] = {}
-        # What changed meanwhile in boxes nobody touched: kept, and shown if the page comes back.
-        self.newer: dict[str, Any] = {}
         if self.instance.pk:
             self.initial[self.mark_name] = self._sign(
                 {name: _mark(self._value(name)) for name in self._guarded()}
@@ -215,7 +213,7 @@ class KeepsNewerValues(forms.ModelForm):
     def _keep_newer(
         self, cleaned: dict[str, Any], opened: dict[str, str], now: models.Model
     ) -> None:
-        guarded, sent, newer = self._guarded(), dict(cleaned), self.newer
+        guarded, sent, newer = self._guarded(), dict(cleaned), dict[str, Any]()
         # A mark for a box the refused page does not show would have that box read as cleared, once
         # the state of the row brings it back.
         answered = {name: opened[name] for name in guarded if name in opened}

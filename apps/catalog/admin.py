@@ -189,10 +189,8 @@ ROWS_ADDED = _(
 )
 
 
-# Kept without a word in any other save. What goes on sale is what this page showed.
-NEWER_NOW = _(
-    "از وقتی این صفحه را باز کرده‌اید، بعضی از مقدارها عوض شده‌اند و مقدار تازه حالا "
-    "در همین صفحه است. اگر درست است، دوباره ذخیره کنید."
+SEE_IT_FIRST = _(
+    "این محصول از بیرون پنل عوض شده است. صفحه‌اش را باز و بررسی کنید و از همان‌جا منتشر کنید."
 )
 
 
@@ -240,8 +238,6 @@ class ProductRowsFormSet(NewerRowsFormSet):
                 for form in rows:
                     ask_for_activation(form)
             return
-        if any(getattr(form, "newer", None) for form in rows):
-            raise ValidationError(NEWER_NOW)
         # A row added elsewhere since this page was opened is not on it, and goes live with it.
         on_page = [form.instance.pk for form in self.initial_forms]
         added = list(
@@ -291,6 +287,8 @@ class ProductForm(KeepsNewerValues):
     stored, or they would reach the page unasked.
     """
 
+    OUTSIDE: ClassVar[str] = "saved from outside"
+
     unseen: ClassVar[list[type[PageRow]]] = []
     # With the plans on the page, even only to look at, their formset asks for one on sale.
     plans_on_page: ClassVar[bool] = True
@@ -319,8 +317,23 @@ class ProductForm(KeepsNewerValues):
             ),
         }
 
+    def _sign(self, marks: dict[str, str]) -> str:
+        # A page that comes back keeps the mark of its first opening: it shows no row added since.
+        opened = getattr(self, "opened_outside", str(self.instance.outside_saved_at))
+        return super()._sign(marks | {self.OUTSIDE: opened})
+
+    def _opened_with(self, posted: str) -> dict[str, str] | None:
+        opened = super()._opened_with(posted)
+        self.opened_outside = (opened or {}).pop(self.OUTSIDE, "")
+        return opened
+
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean()
+        if saved := self.instance.outside_saved_at:
+            if not hasattr(self, "opened_outside"):
+                self._opened_with(cleaned.get(self.mark_name) or "")
+            if self.opened_outside == str(saved):
+                self.instance.outside_saved_at = None  # The operator has seen what came.
         main = self.cleaned_data.get("category")
         if main is not None and main in self.cleaned_data.get("additional_categories", ()):
             self.add_error(
@@ -328,8 +341,6 @@ class ProductForm(KeepsNewerValues):
             )
         product = self.instance
         if self.cleaned_data.get("status") == Product.Status.ACTIVE and not product.is_live_in_db():
-            if self.newer:
-                self.add_error(None, NEWER_NOW)
             for model in self.unseen:
                 rows = list(cast(Any, model)._default_manager.filter(product_id=product.pk))
                 found = [message for row in rows for message in row_problems(row)]
@@ -473,8 +484,6 @@ class PlanForm(KeepsNewerValues):
         typed = {"promo_price", "promo_starts_at", "promo_ends_at"} & {*self.changed_data}
         if typed and cleaned.get("promo_price") and end and end <= timezone.now():
             self.add_error("promo_ends_at", ValidationError(_("این تاریخ گذشته است."), "past"))
-        if self.newer and cleaned.get("is_available") and "is_available" in self.changed_data:
-            self.add_error("is_available", NEWER_NOW)
         return cleaned
 
     def _post_clean(self) -> None:
@@ -1529,7 +1538,10 @@ class ProductAdmin(
             "specs", "plans", "sections", "questions"
         )
         for product in drafts:
-            if problems := product.publish_problems():
+            problems = (
+                [str(SEE_IT_FIRST)] if product.outside_saved_at else product.publish_problems()
+            )
+            if problems:
                 headline = gettext("«%(product)s» منتشر نشد.") % {
                     "product": f"\u2068{product}\u2069"
                 }
@@ -1539,7 +1551,9 @@ class ProductAdmin(
         # When every product was refused, the reasons are the whole answer: a
         # green «۰ محصول فعال شد.» under them read as if one had gone through.
         if ready or not drafts:
-            self._set_status(request, queryset.filter(pk__in=ready), Product.Status.ACTIVE)
+            # Asked again, for one saved from outside in this moment.
+            still = queryset.filter(pk__in=ready, outside_saved_at=None)
+            self._set_status(request, still, Product.Status.ACTIVE)
 
     @admin.action(description=_("برداشتن از سایت"), permissions=["change"])
     def unpublish(self, request: HttpRequest, queryset: QuerySet[Product]) -> None:
@@ -1632,7 +1646,7 @@ class ProductAdmin(
         """Change the status and write it into each product's history, so the
         history page says who published or withdrew a product, and when."""
         changing = list(queryset.exclude(status=status))
-        Product.objects.filter(pk__in=[p.pk for p in changing]).update(
+        queryset.filter(pk__in=[p.pk for p in changing]).update(
             status=status, updated_at=timezone.now()
         )
         with translation.override(None):
