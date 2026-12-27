@@ -102,7 +102,6 @@ from apps.catalog.models import (
     unreviewed_input,
 )
 from apps.catalog.placements import status_meaning
-from apps.catalog.transfer import page_version
 from apps.catalog.views import product_page
 from apps.core.admin_delete import HideLinkRows
 from apps.core.admin_lists import ListPageMixin, PanelChangeList
@@ -190,13 +189,10 @@ ROWS_ADDED = _(
 )
 
 
-PAGE_IS_OLD = _(
-    "از وقتی این صفحه را باز کرده‌اید، این محصول عوض شده است. با وضعیت «پیش‌نویس» "
-    "ذخیره کنید، صفحه را دوباره باز کنید و بعد منتشر کنید."
-)
-PLAN_IS_OLD = _(
-    "این پلن در همین فاصله عوض شده و مقدارهای تازه‌اش حالا در همین صفحه است. اگر "
-    "درست است، دوباره ذخیره کنید."
+# Kept without a word in any other save. What goes on sale is what this page showed.
+NEWER_NOW = _(
+    "از وقتی این صفحه را باز کرده‌اید، بعضی از مقدارها عوض شده‌اند و مقدار تازه حالا "
+    "در همین صفحه است. اگر درست است، دوباره ذخیره کنید."
 )
 
 
@@ -244,6 +240,8 @@ class ProductRowsFormSet(NewerRowsFormSet):
                 for form in rows:
                     ask_for_activation(form)
             return
+        if any(getattr(form, "newer", None) for form in rows):
+            raise ValidationError(NEWER_NOW)
         # A row added elsewhere since this page was opened is not on it, and goes live with it.
         on_page = [form.instance.pk for form in self.initial_forms]
         added = list(
@@ -293,8 +291,6 @@ class ProductForm(KeepsNewerValues):
     stored, or they would reach the page unasked.
     """
 
-    WHOLE = "whole page"
-
     unseen: ClassVar[list[type[PageRow]]] = []
     # With the plans on the page, even only to look at, their formset asks for one on sale.
     plans_on_page: ClassVar[bool] = True
@@ -323,16 +319,6 @@ class ProductForm(KeepsNewerValues):
             ),
         }
 
-    def _sign(self, marks: dict[str, str]) -> str:
-        # Its rows too, also those the page does not have yet. Kept when the page comes back.
-        opened = getattr(self, "opened_whole", None) or page_version(self.instance.pk)
-        return super()._sign(marks | {self.WHOLE: opened})
-
-    def _opened_with(self, posted: str) -> dict[str, str] | None:
-        opened = super()._opened_with(posted)
-        self.opened_whole = (opened or {}).get(self.WHOLE)
-        return opened
-
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean()
         main = self.cleaned_data.get("category")
@@ -342,9 +328,8 @@ class ProductForm(KeepsNewerValues):
             )
         product = self.instance
         if self.cleaned_data.get("status") == Product.Status.ACTIVE and not product.is_live_in_db():
-            opened = getattr(self, "opened_whole", None)
-            if opened and opened != page_version(product.pk):
-                self.add_error("status", PAGE_IS_OLD)
+            if self.newer:
+                self.add_error(None, NEWER_NOW)
             for model in self.unseen:
                 rows = list(cast(Any, model)._default_manager.filter(product_id=product.pk))
                 found = [message for row in rows for message in row_problems(row)]
@@ -488,9 +473,8 @@ class PlanForm(KeepsNewerValues):
         typed = {"promo_price", "promo_starts_at", "promo_ends_at"} & {*self.changed_data}
         if typed and cleaned.get("promo_price") and end and end <= timezone.now():
             self.add_error("promo_ends_at", ValidationError(_("این تاریخ گذشته است."), "past"))
-        # Nobody puts a price on sale that this page did not show them.
         if self.newer and cleaned.get("is_available") and "is_available" in self.changed_data:
-            self.add_error("is_available", PLAN_IS_OLD)
+            self.add_error("is_available", NEWER_NOW)
         return cleaned
 
     def _post_clean(self) -> None:

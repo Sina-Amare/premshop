@@ -22,6 +22,7 @@ from django.utils import timezone
 from PIL import Image
 
 from apps.catalog import transfer
+from apps.catalog.admin import NEWER_NOW
 from apps.catalog.models import (
     NO_AVAILABLE_PLAN,
     CatalogueKey,
@@ -408,31 +409,41 @@ def test_nothing_else_is_done_there(holder: Client, catalogue: Any) -> None:
     assert SupplierItem.objects.count() == 0 and Product.objects.count() == 3
 
 
+@pytest.mark.parametrize(
+    ("change", "box"),
+    [
+        ({"warranty": "full_period"}, "warranty"),
+        ({"plans": [{"title": "۱ ماهه", "sale_price": 1_000}]}, "plans-0-sale_price"),
+        ({"questions": [{"question": "چرا؟", "answer": "تازه"}]}, "questions-0-answer"),
+    ],
+)
 def test_the_operator_publishes_only_what_the_page_shows(
-    holder: Client, client: Client, operator: Any, catalogue: Any
+    holder: Client,
+    client: Client,
+    operator: Any,
+    catalogue: Any,
+    change: dict[str, Any],
+    box: str,
 ) -> None:
-    """The machine goes on while the operator reviews. A price, a promise or a row that came
+    """The machine goes on while the operator reviews. A price, a promise or a text that came
     after the page was opened does not go on sale with it."""
     draft = catalogue["draft"]
+    asked = {"questions": [{"question": "چرا؟", "answer": "چون."}]}
+    assert send(holder, of(holder, "draft") | asked).status_code == 200
     url = change_url(draft)
-    for change in (
-        {"warranty": "full_period"},
-        {"plans": [of(holder, "draft")["plans"][0] | {"sale_price": 1_000}]},
-        {"questions": [{"question": "چرا؟", "answer": "چون."}]},
-    ):
-        page = form_of(client, url)
-        assert send(holder, of(holder, "draft") | change).status_code == 200
-        page |= {"status": "active", f"{plan_prefix(page, draft.plans.get())}-is_available": "on"}
-        refused = client.post(url, page)
-        assert refused.status_code == 200, change
-        draft.refresh_from_db()
-        assert draft.status == "draft" and not draft.plans.get().is_available
-    # Opened again, it shows all of it, and is published.
     page = form_of(client, url)
-    prefix = plan_prefix(page, draft.plans.get())
-    assert (page["warranty"], page[f"{prefix}-sale_price"]) == (["full_period"], ["1000"])
-    page |= {"status": "active", f"{prefix}-is_available": "on"}
-    assert client.post(url, page).status_code == 302
+    page |= {"status": "active", f"{plan_prefix(page, draft.plans.get())}-is_available": "on"}
+    assert send(holder, of(holder, "draft") | change).status_code == 200
+
+    refused = client.post(url, page)
+
+    assert refused.status_code == 200 and str(NEWER_NOW) in refused.content.decode()
+    draft.refresh_from_db()
+    assert draft.status == "draft" and not draft.plans.get().is_available
+    # It came back with the new value, so saving it is an answer.
+    again = FormFields.read(refused.content.decode(), "product_form")
+    assert again[box] != page[box]
+    assert client.post(url, again).status_code == 302
     draft.refresh_from_db()
     assert draft.is_public and draft.plans.get().is_available
 

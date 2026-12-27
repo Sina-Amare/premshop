@@ -156,11 +156,6 @@ def _holds(now: Any, sent: Any) -> bool:
     return bool(now == sent)
 
 
-def page_version(product_id: int) -> str:
-    """The mark of what a product says now, for a page of the panel that stood open."""
-    return str(product_content(Product.objects.get(pk=product_id))["base"])
-
-
 def product_content(product: Product) -> dict[str, Any]:
     def files(row: models.Model, names: tuple[str, ...]) -> dict[str, str]:
         return {n: f"media:{f.name}" if (f := getattr(row, n)) else "" for n in names}
