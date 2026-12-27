@@ -22,7 +22,8 @@ real answers, both easy to drift back out of.
 
 «از کجا مطمئن باشم پولم نمی‌پره؟» stays off the page until the bank gateway
 it promises is built. The mid-period question answers what the refund rule
-now holds: a replacement inside the warranty, otherwise the unused days back.
+now holds: a replacement inside the warranty, otherwise the money for the warranty's
+days left, unless the product's own page excludes refunds.
 {% endcomment %}
 <div class="qa">
 <div class="qa__col">
@@ -32,7 +33,7 @@ now holds: a replacement inside the warranty, otherwise the unused days back.
 </div><div class="qa__col">
   {% include 'catalog/_faq_card.html' with question="با آی‌پی ایران می‌تونم از سرویس استفاده کنم؟" answer="بستگی به سرویس داره. قبل از خرید، محدودیت‌های استفاده رو توی صفحه‌ی همون محصول بخونید." %}
   {% include 'catalog/_faq_card.html' with question="چطور اشتراکم رو تمدید کنم؟" answer="اگه بشه محصول رو تمدید کرد، توی صفحه‌ی محصول نوشتیم. همون اکانت رو با قیمت روز تمدید می‌کنیم." %}
-  {% include 'catalog/_faq_card.html' with question="اگر اشتراکم وسط دوره قطع بشه، چی می‌شه؟" answer="اگه گارانتی محصول هنوز تموم نشده باشه، اکانت رو عوض می‌کنیم. اگه نتونیم عوضش کنیم، مبلغ روزهای استفاده‌نشده رو برمی‌گردونیم." %}
+  {% include 'catalog/_faq_card.html' with question="اگر اشتراکم وسط دوره قطع بشه، چی می‌شه؟" answer="اگه گارانتی محصول هنوز تموم نشده باشه، اکانت رو عوض می‌کنیم. اگه نتونیم عوضش کنیم و محصول بازگشت وجه داشته باشه، مبلغ روزهای باقی‌مونده از گارانتی رو برمی‌گردونیم." %}
 </div>
 </div>
 </div>

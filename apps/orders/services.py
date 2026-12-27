@@ -598,8 +598,9 @@ def _refund_claim(item: OrderItem) -> tuple[OrderItemEvent, bool]:
 def refund_amount(item: OrderItem, reason: str, today: date | None = None) -> Decimal:
     """What cancelling this paid item for this reason owes; the page and the service share it.
 
-    A first-delivery failure that was never fixed owes the paid amount. Ordinary warranty
-    refunds use the original subscription dates and the claim that led to the remedy.
+    A first-delivery failure that was never fixed owes the paid amount. An ordinary warranty
+    refund owes the share of the warranty's days left on the day of the claim that led to it,
+    that day included.
     """
     if item.paid_at is None or item.status not in PAID_CANCELLATIONS.get(reason, ()):
         raise ValidationError(gettext_lazy("این محصول را نمی‌توانید با این دلیل لغو کنید."))
@@ -628,13 +629,11 @@ def refund_amount(item: OrderItem, reason: str, today: date | None = None) -> De
         raise ValidationError(
             gettext_lazy("این درخواست پس از پایان گارانتی ثبت شده است. درخواست را رد کنید.")
         )
-    if expiry is None:
-        return item.paid_amount
     start = order_status.period_first_day(item, delivered)
-    days = (expiry - start).days + 1
-    unused = days - max(0, (claimed - start).days)
+    days = (warranty_end - start).days + 1
+    left = days - max(0, (claimed - start).days)
     # Whole toman, half up, like a percentage discount.
-    return (item.paid_amount * unused * 2 + days) // (days * 2)
+    return (item.paid_amount * left * 2 + days) // (days * 2)
 
 
 @transaction.atomic

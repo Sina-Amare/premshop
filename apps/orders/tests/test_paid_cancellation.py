@@ -73,14 +73,23 @@ def tehran(year, month, day):
 
 
 @pytest.mark.parametrize(
-    "left, day, unused, days",
-    [(7, 0, 30, 30), (7, 8, 30, 30), (7, 22, 16, 30), (7, 37, 1, 30), (0, 1, 30, 31)],
+    "warranty, left, day, unused, days",
+    [
+        ("full_period", 7, 0, 30, 30),
+        ("full_period", 7, 8, 30, 30),
+        ("full_period", 7, 22, 16, 30),
+        ("full_period", 7, 37, 1, 30),
+        ("full_period", 0, 1, 30, 31),
+        ("days_28", 7, 22, 15, 29),
+    ],
 )
-def test_a_renewal_counts_only_its_own_days_as_used(buyer, plan, operator, left, day, unused, days):
+def test_a_renewal_counts_only_its_own_days_as_used(
+    buyer, plan, operator, warranty, left, day, unused, days
+):
     """The page offers the renewed subscription's end plus the bought days, so the days
     left on the old one are not days of this purchase. With none left, it counts from its
     delivery like any other."""
-    Product.objects.filter(pk=plan.product_id).update(warranty=Product.Warranty.FULL_PERIOD)
+    Product.objects.filter(pk=plan.product_id).update(warranty=warranty)
     Plan.objects.filter(pk=plan.pk).update(duration_days=30)
     plan.refresh_from_db()
     _, [old] = paid_order(buyer, operator, [services.OrderLine(plan, 1)])
@@ -270,7 +279,7 @@ def test_a_warranty_refund_leaves_stock_alone(buyer, plan, operator):
     assert plan.stock_quantity == 4
 
 
-# Warranty refunds: only inside the warranty, and for the unused days
+# Warranty refunds: only inside the warranty, and for the days left of it
 
 
 @pytest.mark.parametrize(
@@ -312,7 +321,7 @@ def test_a_seven_day_claim_after_the_subscription_ended_is_refused(buyer, plan, 
             cancel(item, operator, "warranty_refund")
 
 
-def test_a_warranty_refund_pays_for_the_unused_days(buyer, plan, operator):
+def test_a_warranty_refund_pays_for_the_days_left(buyer, plan, operator):
     Product.objects.filter(pk=plan.product_id).update(warranty="full_period")
     Plan.objects.filter(pk=plan.pk).update(sale_price=100000)
     DiscountCode.objects.create(code="SAVE", kind="fixed", value=10000)
@@ -330,11 +339,19 @@ def test_a_warranty_refund_pays_for_the_unused_days(buyer, plan, operator):
 
 
 @pytest.mark.parametrize(
-    "warranty,expires_at,claimed_on",
-    [("full_period", date(2026, 12, 3), (2026, 11, 3)), ("days_7", None, (2026, 11, 6))],
+    "warranty,expires_at,claimed_on,owed",
+    [
+        # The day of the claim is still the customer's, so the last day owes one share.
+        ("full_period", date(2026, 12, 3), (2026, 11, 3), 200000),
+        ("days_28", date(2027, 2, 1), (2026, 11, 3), 200000),
+        ("days_28", date(2027, 2, 1), (2026, 11, 17), 103448),  # 15 of 29 days
+        ("days_28", date(2027, 2, 1), (2026, 12, 1), 6897),  # 1 of 29
+        ("days_28", date(2026, 11, 12), (2026, 11, 8), 100000),  # ends with the subscription
+        ("days_7", None, (2026, 11, 6), 125000),  # 5 of 8: no end date changes nothing
+    ],
 )
-def test_a_claim_on_the_delivery_day_or_without_an_end_date_refunds_in_full(
-    buyer, plan, operator, warranty, expires_at, claimed_on
+def test_a_warranty_refund_counts_the_days_of_the_warranty_not_of_the_subscription(
+    buyer, plan, operator, warranty, expires_at, claimed_on, owed
 ):
     Product.objects.filter(pk=plan.product_id).update(warranty=warranty)
     with tehran(2026, 11, 3):
@@ -343,7 +360,7 @@ def test_a_claim_on_the_delivery_day_or_without_an_end_date_refunds_in_full(
     with tehran(*claimed_on):
         legacy_claim(item, operator)
         cancel(item, operator, "warranty_refund")
-    assert Refund.objects.get().amount == 200000
+    assert Refund.objects.get().amount == owed
 
 
 # The discount use: held from placement, released when nothing it covered is delivered
