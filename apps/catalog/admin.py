@@ -192,6 +192,9 @@ ROWS_ADDED = _(
 SEE_IT_FIRST = _(
     "این محصول از بیرون پنل عوض شده است. صفحه‌اش را باز و بررسی کنید و از همان‌جا منتشر کنید."
 )
+LEAVES_UNSEEN = _(
+    "محصول فعلی این پلن از بیرون پنل عوض شده است. اول صفحه‌ی آن محصول را باز، بررسی و ذخیره کنید."
+)
 
 
 def row_problems(row: PageRow) -> list[str]:
@@ -503,6 +506,8 @@ class PlanForm(KeepsNewerValues):
         now = plan.select_for_update().get()
         if now.product_id not in product_ids:
             raise ValidationError(_("اطلاعات محصول تغییر کرده است. صفحه را دوباره باز کنید."))
+        if product and product.pk != now.product_id and now.product.outside_saved_at:
+            self.add_error("product", LEAVES_UNSEEN)
         return now
 
 
@@ -802,7 +807,7 @@ class CopySectionsForm(forms.Form):
         super().__init__(*args, **kwargs)
         others = Product.objects.exclude(pk__in=[target.pk for target in targets])
         self.fields["source"].queryset = (  # type: ignore[attr-defined]
-            others.filter(sections__isnull=False).distinct().order_by("name")
+            others.filter(sections__isnull=False, outside_saved_at=None).distinct().order_by("name")
         )
 
 
@@ -1530,10 +1535,13 @@ class ProductAdmin(
     # a CSRF token and enforce `permissions` for free, and publishing several
     # products at once is the commoner job anyway.
     @admin.action(description=_("انتشار"), permissions=["change"])
+    @transaction.atomic
     def publish(self, request: HttpRequest, queryset: QuerySet[Product]) -> None:
         """Publish each selected product the publishing rule allows, and name
         every reason for each one it does not."""
         ready = []
+        # A save from outside at this moment comes before all of this, or after it.
+        list(Product.objects.select_for_update().filter(pk__in=queryset.values("pk")))
         drafts = queryset.exclude(status=Product.Status.ACTIVE).prefetch_related(
             "specs", "plans", "sections", "questions"
         )
@@ -1551,9 +1559,7 @@ class ProductAdmin(
         # When every product was refused, the reasons are the whole answer: a
         # green «۰ محصول فعال شد.» under them read as if one had gone through.
         if ready or not drafts:
-            # Asked again, for one saved from outside in this moment.
-            still = queryset.filter(pk__in=ready, outside_saved_at=None)
-            self._set_status(request, still, Product.Status.ACTIVE)
+            self._set_status(request, queryset.filter(pk__in=ready), Product.Status.ACTIVE)
 
     @admin.action(description=_("برداشتن از سایت"), permissions=["change"])
     def unpublish(self, request: HttpRequest, queryset: QuerySet[Product]) -> None:
@@ -1646,7 +1652,7 @@ class ProductAdmin(
         """Change the status and write it into each product's history, so the
         history page says who published or withdrew a product, and when."""
         changing = list(queryset.exclude(status=status))
-        queryset.filter(pk__in=[p.pk for p in changing]).update(
+        Product.objects.filter(pk__in=[p.pk for p in changing]).update(
             status=status, updated_at=timezone.now()
         )
         with translation.override(None):

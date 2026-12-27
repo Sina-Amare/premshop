@@ -22,7 +22,7 @@
 
 - A published product, a sold-out one, one that somebody has ordered, and the categories on the site are refused. The operator changes them in the panel.
 - It publishes, hides and deletes no product, plan or category.
-- What it saved is published only from the product's own page in the panel, opened after the last save from outside. An older page and the list's action are refused. `Product.outside_saved_at` holds that moment until the page is saved.
+- What it saved is published only from the product's own page in the panel, opened after the last save from outside. An older page and the list's action are refused, and until then none of its plans moves to another product and its sections are not offered for copying. `Product.outside_saved_at` holds that moment until the page is saved.
 - The cost of a plan with a supplier stays the supplier's (ADR-0035).
 - A field that is not in its list is refused. Customers, orders, payments, settings and the suppliers' keys are in none.
 

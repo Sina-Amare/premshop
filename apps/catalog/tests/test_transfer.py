@@ -6,23 +6,26 @@ from __future__ import annotations
 
 import io
 import json
+import threading
 import time
 from datetime import timedelta
 from typing import Any
 
 import pytest
 import time_machine
+from django.contrib.admin.models import LogEntry
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
+from django.db import connection, transaction
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
 from apps.catalog import transfer
-from apps.catalog.admin import SEE_IT_FIRST
+from apps.catalog.admin import LEAVES_UNSEEN, SEE_IT_FIRST
 from apps.catalog.models import (
     CatalogueKey,
     Category,
@@ -520,6 +523,60 @@ def test_a_reviewed_draft_is_published_from_the_list(
     client.post(reverse("admin:catalog_product_changelist"), asked)
     draft.refresh_from_db()
     assert draft.is_public
+
+
+def test_no_other_page_carries_an_unseen_draft_to_the_site(
+    holder: Client, client: Client, operator: Any, catalogue: Any
+) -> None:
+    """Its plan moved to a product on the site, or its sections copied onto one."""
+    draft, live = catalogue["draft"], catalogue["live"]
+    plan = draft.plans.get()
+    page = form_of(client, reverse("admin:catalog_plan_change", args=[plan.pk]), "plan_form")
+    text = {"kind": "free", "title": "a", "body": "متن از بیرون"}
+    change = {"plans": [{"title": plan.title, "sale_price": 1_000}], "sections": [text]}
+    assert send(holder, of(holder, "draft") | change).status_code == 200
+
+    url = reverse("admin:catalog_plan_change", args=[plan.pk])
+    moved = {"product": str(live.pk), "title": "دیگر"}
+    for form in (page, form_of(client, url, "plan_form")):
+        told = client.post(url, form | moved)
+        assert told.status_code == 200 and str(LEAVES_UNSEEN) in told.content.decode()
+        plan.refresh_from_db()
+        assert plan.product == draft
+
+    asked = {"action": "copy_sections", "_selected_action": [live.pk]}
+    changelist = reverse("admin:catalog_product_changelist")
+    Product.objects.filter(pk=live.pk).update(status=Product.Status.UNAVAILABLE)
+    client.post(changelist, asked | {"source": draft.pk})
+    assert not live.sections.filter(body=text["body"]).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_list_says_what_it_did_when_a_save_from_outside_came_first(
+    holder: Client, client: Client, operator: Any, catalogue: Any
+) -> None:
+    draft = catalogue["draft"]
+    changelist = reverse("admin:catalog_product_changelist")
+    told: list[str] = []
+
+    def publish() -> None:
+        asked = {"action": "publish", "_selected_action": [draft.pk]}
+        try:
+            told.append(client.post(changelist, asked, follow=True).content.decode())
+        finally:
+            connection.close()
+
+    with transaction.atomic():
+        Product.objects.filter(pk=draft.pk).update(outside_saved_at=timezone.now())
+        thread = threading.Thread(target=publish)
+        thread.start()
+        thread.join(1)
+        assert thread.is_alive()
+    thread.join(10)
+    draft.refresh_from_db()
+    assert draft.status == Product.Status.DRAFT
+    assert str(SEE_IT_FIRST) in told[0] and "محصول منتشر شد" not in told[0]
+    assert not LogEntry.objects.filter(object_id=str(draft.pk)).exists()
 
 
 def test_what_the_operator_is_typing_survives_a_save_from_outside(
