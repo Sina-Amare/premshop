@@ -121,7 +121,7 @@ def _known_cost(plan: Plan, supply: supplier_watch.PlanSupplySummary) -> int | N
     is_own = plan.min_profit is not None and supply.has_none
     if supply.current_eval is not None and not is_own:
         return supply.cost
-    return int(plan.cost_price) if plan.has_known_cost or not supply.link_evals else None
+    return int(plan.cost_price)
 
 
 def plan_money(
@@ -245,7 +245,7 @@ def outcome(plan_id: int) -> tuple[str, str]:
         price = pricing.effective_price(plan, at=now)
         now_at = gettext("قیمت سایت %(price)s است.") % {"price": formatting.panel_toman(price)}
         text = f"{text} {now_at}"
-        if supply.is_stopgap and price > plan.sale_price:
+        if pricing.is_dearer_for_now(plan, price):
             text = f"{text} {passing_price_words()}"
     held = _held_back(plan) if links else ""
     if held:

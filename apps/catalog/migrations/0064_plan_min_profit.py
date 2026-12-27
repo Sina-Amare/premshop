@@ -19,12 +19,14 @@ class Migration(migrations.Migration):
         ),
         migrations.AddField(
             model_name="plan",
-            name="cost_is_current",
-            field=models.BooleanField(
-                db_default=True,
-                default=True,
+            name="cost_before_stopgap",
+            field=models.DecimalField(
+                blank=True,
+                decimal_places=0,
                 editable=False,
-                verbose_name="قیمت تأمین فعلی است",
+                max_digits=12,
+                null=True,
+                verbose_name="قیمت تأمین پیش از جایگزین",
             ),
         ),
         migrations.AddConstraint(

@@ -184,8 +184,7 @@ def old_terms(order: Order, items: Sequence[OrderItem]) -> list[str]:
     for item in {item.plan_id: item for item in items}.values():
         # A plan with suppliers has this note from moved_since_ordered.
         if (
-            item.plan.has_known_cost
-            and item.plan.cost_price > max(item.paid_amount, item.cost_snapshot)
+            item.plan.cost_price > max(item.paid_amount, item.cost_snapshot)
             and not item.plan.supplier_links.exists()
         ):
             notes.append(_cost_note(item, item.plan.cost_price, item.paid_amount))

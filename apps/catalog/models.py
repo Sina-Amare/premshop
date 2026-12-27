@@ -1338,10 +1338,10 @@ class Plan(ChecksNameTheirField, PageRow):
     sale_price = MoneyField(verbose_name=_("قیمت فروش"))
     # Operator-only. A cost that leaves less raises the sale price (ADR-0040).
     min_profit = MoneyField(verbose_name=_("حداقل سود"), null=True, blank=True)
-    # Whether `cost_price` is what a unit costs now. False where the plan went over to a supplier
-    # whose price is not known: the last one's cost stays as a record, and raises nothing.
-    cost_is_current = models.BooleanField(
-        _("قیمت تأمین فعلی است"), default=True, db_default=True, editable=False
+    # Set only while `cost_price` is that of a supplier that stands in for another: the cost to go
+    # back to when it no longer does.
+    cost_before_stopgap = MoneyField(
+        verbose_name=_("قیمت تأمین پیش از جایگزین"), null=True, blank=True, editable=False
     )
     promo_price = MoneyField(
         verbose_name=_("قیمت تخفیفی (تومان)"),
@@ -1546,7 +1546,8 @@ class Plan(ChecksNameTheirField, PageRow):
 
     @transaction.atomic
     def save(self, *args: Any, **kwargs: Any) -> None:
-        from apps.catalog.supplier_watch import keep_least_profit
+        from apps.catalog.pricing import with_least_profit
+        from apps.catalog.supplier_watch import lasting_cost
 
         if self.pk and self.stock_quantity is not None:
             Plan.objects.select_for_update().get(pk=self.pk)
@@ -1564,10 +1565,18 @@ class Plan(ChecksNameTheirField, PageRow):
         # A price someone has just typed is a price someone has just checked.
         if (fields is None or set(fields) & set(PRICE_FIELDS)) and (new := self._new_prices()):
             self.price_confirmed_at = timezone.now()
+            typed = new if fields is None else new & set(fields)
             written = {"price_confirmed_at"}
+            if "cost_price" in typed:
+                self.cost_before_stopgap = None
+                written.add("cost_before_stopgap")
+            elif "min_profit" in typed and self.min_profit is None:
+                self.end_stopgap_cost()
+                written |= {"cost_price", "cost_before_stopgap"}
             if self.min_profit is not None:
-                keep_least_profit(self, cost_is_typed="cost_price" in new)
-                written |= {"sale_price", "cost_is_current"}
+                written.add("sale_price")
+                if (cost := lasting_cost(self)) is not None:
+                    self.sale_price = with_least_profit(self, self.sale_price, cost)
             if fields is not None:
                 kwargs["update_fields"] = {*fields, *written}
         super().save(*args, **kwargs)
@@ -1645,10 +1654,10 @@ class Plan(ChecksNameTheirField, PageRow):
             stored = Plan.objects.filter(pk=self.pk).values(*PRICE_FIELDS).first()
         return {name for name in PRICE_FIELDS if not stored or stored[name] != getattr(self, name)}
 
-    @property
-    def has_known_cost(self) -> bool:
-        """Whether a loss or a profit can be counted from `cost_price`."""
-        return self.min_profit is None or self.cost_is_current
+    def end_stopgap_cost(self) -> None:
+        """Go back to the cost from before a supplier stood in, if one did."""
+        if self.cost_before_stopgap is not None:
+            self.cost_price, self.cost_before_stopgap = self.cost_before_stopgap, None
 
     @property
     def stock_left(self) -> int | None:

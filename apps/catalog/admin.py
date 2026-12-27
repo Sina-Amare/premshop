@@ -53,7 +53,7 @@ from unfold.widgets import (
     UnfoldAdminTextInputWidget,
 )
 
-from apps.catalog import supplier_watch
+from apps.catalog import pricing, supplier_watch
 from apps.catalog.admin_form import CalmFormMixin
 from apps.catalog.admin_guide import build_guide, manage_supply_url
 from apps.catalog.admin_lists import (
@@ -877,7 +877,7 @@ def edited_plans(formset: Any) -> list[forms.ModelForm]:
 
 def warn_if_below_cost(request: HttpRequest, plan: Plan) -> None:
     loss = plan.cost_price - plan.effective_price
-    if plan.is_available and plan.has_known_cost and loss > 0:
+    if plan.is_available and loss > 0:
         messages.warning(
             request,
             gettext(
@@ -957,8 +957,7 @@ def raised_line(form: forms.ModelForm) -> str:
     if typed is None or plan.min_profit is None or price <= typed:
         return ""
     text = gettext("قیمت سایت پلن «%(plan)s» %(price)s شد تا %(profit)s سود بماند.")
-    supply = supplier_watch.supply_now(plan)
-    if supply is not None and supply.is_stopgap and price > plan.sale_price:
+    if pricing.is_dearer_for_now(plan, price):
         text = f"{text} {supplier_watch_admin.passing_price_words()}"
     return text % {
         "plan": f"\u2068{plan}\u2069",
@@ -2207,7 +2206,7 @@ class PlanAdmin(
         leading minus sign is moved to the far end by the bidi algorithm.
         """
         offer, cost = offer_in_use(obj)
-        if not obj.has_known_cost or (offer is not None and cost is None):
+        if offer is not None and cost is None:
             return gettext("حساب نشده")
         price = obj.effective_price
         if price <= 0:
