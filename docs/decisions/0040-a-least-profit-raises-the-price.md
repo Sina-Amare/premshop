@@ -23,3 +23,5 @@ An order keeps the price it was placed at. Checkout asks again when a price has 
 **Consequences.** A wrong digit in a supplier's list raises the price until the operator, who is told at once, lowers it. Two suppliers far apart in price make the site's price jump when the first runs out.
 
 **Revisit when** a mistake in a list has cost sales, or when the price should follow the cost down as well.
+
+**Amended 2026-12-27 — a stopgap leaves nothing behind, with or without a least profit.** `Plan.cost_before_stopgap` is kept for every plan, and also while a plan is sold out, so a least profit that is emptied and set again, or set for the first time, starts from the plan's own cost. A plan without one now gets that cost back too when the supplier that stood in leaves; it used to keep the dearer one. A price nobody can read still opens no sale that a loss has stopped: the cost that stopped it stands until another can be counted, or the operator sets a price, a cost or a least profit. Nor does it open a plan that ran out, where the plan's own last cost is above what the customer pays. A supplier back at a price nobody can read is taken at its own last one.

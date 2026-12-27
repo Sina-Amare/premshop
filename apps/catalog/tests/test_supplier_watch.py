@@ -1756,8 +1756,13 @@ def test_migration_0061_keeps_what_was_there_and_goes_back() -> None:
     before, after = "0060_supplier_watch", "0061_plan_follows_supplier"
     try:
         old = _schema(before)
-        old.get_model("catalog", "SupplierSettings").objects.create(
-            id=1, usdt_rate_toman=290_000, watch_interval_minutes=25, watch_enabled=False
+        old.get_model("catalog", "SupplierSettings").objects.update_or_create(
+            id=1,
+            defaults={
+                "usdt_rate_toman": 290_000,
+                "watch_interval_minutes": 25,
+                "watch_enabled": False,
+            },
         )
         saved_at = old.get_model("catalog", "SupplierSettings").objects.get().updated_at
         category = old.get_model("catalog", "Category").objects.create(name="هوش", slug="mig")

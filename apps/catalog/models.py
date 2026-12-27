@@ -1338,8 +1338,8 @@ class Plan(ChecksNameTheirField, PageRow):
     sale_price = MoneyField(verbose_name=_("قیمت فروش"))
     # Operator-only. A cost that leaves less raises the sale price (ADR-0040).
     min_profit = MoneyField(verbose_name=_("حداقل سود"), null=True, blank=True)
-    # Set only while `cost_price` is that of a supplier that stands in for another: the cost to go
-    # back to when it no longer does.
+    # The plan's own cost, while `cost_price` is that of a supplier that only stands in for another
+    # or has run out. The plan goes back to it when neither is so.
     cost_before_stopgap = MoneyField(
         verbose_name=_("قیمت تأمین پیش از جایگزین"), null=True, blank=True, editable=False
     )
@@ -1570,9 +1570,6 @@ class Plan(ChecksNameTheirField, PageRow):
             if "cost_price" in typed:
                 self.cost_before_stopgap = None
                 written.add("cost_before_stopgap")
-            elif "min_profit" in typed and self.min_profit is None:
-                self.end_stopgap_cost()
-                written |= {"cost_price", "cost_before_stopgap"}
             if self.min_profit is not None:
                 written.add("sale_price")
                 if (cost := lasting_cost(self)) is not None:

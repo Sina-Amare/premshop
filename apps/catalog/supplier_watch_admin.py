@@ -1404,6 +1404,9 @@ def _price_form(plan: Plan, submitted: dict[str, str] | None, now: Any) -> dict[
         discount = None
     lowest = sale if discount is None else min(sale, discount)
     agreed = _agreed_price(form["confirm_loss"])
+    cost, has_least = plan.cost_price, bool(form["new_min_profit"].strip())
+    if plan.min_profit is not None and not has_least:
+        cost = supplier_watch.cost_without_least_profit(plan, sale=sale, promo=discount)
     return {
         "sale": form["new_sale_price"],
         "min_profit": form["new_min_profit"],
@@ -1413,12 +1416,10 @@ def _price_form(plan: Plan, submitted: dict[str, str] | None, now: Any) -> dict[
         "lowest": str(int(lowest)),
         "confirm_loss": agreed is not None and lowest >= agreed,
         # The cost a price is weighed against, also while the supplier's cannot be counted.
-        "cost_display": formatting.panel_toman(plan.cost_price),
+        "cost_display": formatting.panel_toman(cost),
         "lowest_display": formatting.panel_toman(lowest),
         "loss_display": (
-            formatting.panel_toman(plan.cost_price - lowest)
-            if lowest < plan.cost_price and not form["new_min_profit"].strip()
-            else ""
+            formatting.panel_toman(cost - lowest) if lowest < cost and not has_least else ""
         ),
     }
 

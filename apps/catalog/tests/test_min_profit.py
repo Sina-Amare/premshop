@@ -7,7 +7,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
-from html import unescape
 from typing import Any
 
 import pytest
@@ -406,39 +405,255 @@ def test_emptying_the_least_profit_while_one_stands_in(
     assert (_now(plan), _site(plan)) == ((2_000_000, 5, "first"), 3_000_000)
 
 
+def _empty(client: Client, plan: Plan, page: int, **typed: str) -> None:
+    """Empty the least profit. The supply page wants to hear that the loss is meant."""
+    if page == 2:
+        _send(client, plan, new_min_profit="", confirm_loss="3000000")
+    else:
+        _type(client, plan, page, min_profit="", **typed)
+    assert Plan.objects.get(pk=plan.pk).min_profit is None
+
+
 @pytest.mark.parametrize("page", [0, 1, 2])
-@pytest.mark.parametrize("unread", ["no price", "no rate"])
-def test_the_least_profit_stays_while_nobody_can_say_what_a_unit_costs(
+@pytest.mark.parametrize("unread", ["never", "at once", "later"])
+def test_a_least_profit_emptied_and_set_again_finds_the_plans_own_cost(
+    client: Client,
+    operator: User,
+    suppliers: Suppliers,
+    plan: Plan,
+    stopgap: Callable[[], None],
+    order: Callable[..., OrderItem],
+    page: int,
+    unread: str,
+) -> None:
+    """The one that stands in asks 6,000,000, and without a least profit that stops the sale."""
+    if unread == "at once":
+        supplier_feed.save_shared_usdt_rate(None)
+    _empty(client, plan, page)
+    if page != 2:
+        assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS
+        with pytest.raises(ValidationError):
+            order(plan)
+    if unread == "later":
+        supplier_feed.save_shared_usdt_rate(None)
+    _type(client, plan, page, min_profit="500000")
+    assert (_now(plan)[0], _site(plan), _stored(plan)) == (6_000_000, 6_500_000, 3_000_000)
+    stopgap()
+    assert (_now(plan)[2], _stored(plan)) == ("first", 3_000_000)
+    sold = order(plan)
+    assert (sold.price_snapshot, sold.cost_snapshot) == (3_000_000, 2_000_000)
+
+
+def test_the_supply_page_asks_about_the_loss_that_will_follow(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    """With a least profit it buys from the first one, and without one from who makes no loss."""
+    _link(plan, suppliers.says("first", 35, 9), suppliers.says("second", 25, 9))
+    assert (_now(plan)[2], _site(plan)) == ("first", 4_000_000)
+    asked = _send(client, plan, new_min_profit="", new_sale_price="2000000")
+    assert asked.status_code == 400 and Plan.objects.get(pk=plan.pk).min_profit == 500_000
+    form = asked.context["price_form"]
+    assert (form["loss_display"], form["cost_display"]) == ("۵۰۰,۰۰۰ تومان", "۲,۵۰۰,۰۰۰ تومان")
+
+    _send(client, plan, new_min_profit="", new_sale_price="3000000")
+    assert Plan.objects.get(pk=plan.pk).min_profit is None, "there is no loss to ask about"
+    assert (_now(plan), _site(plan)) == ((2_500_000, 9, "second"), 3_000_000)
+
+
+def test_a_least_profit_emptied_right_after_the_last_unit_went(
+    client: Client,
+    operator: User,
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+) -> None:
+    """Closed until the next check, and then stopped by the price of the one that stands in."""
+    _link(plan, suppliers.says("first", 20, 1), suppliers.says("second", 60, 9))
+    order(plan)
+    _send(client, plan, new_min_profit="")
+    assert Plan.objects.get(pk=plan.pk).min_profit is None
+    assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS
+
+
+@pytest.mark.parametrize("units", [0, None])
+def test_the_supply_page_asks_about_no_loss_of_a_sold_out_plan(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan, units: int | None
+) -> None:
+    _link(plan, suppliers.says("main", 20, 9))
+    suppliers.says("main", 9_999, 0)
+    suppliers.says("main", 9_999, units)
+    _send(client, plan, new_min_profit="")
+    assert Plan.objects.get(pk=plan.pk).min_profit is None
+
+
+@pytest.mark.parametrize("page", [0, 1])
+@pytest.mark.parametrize("unread", [False, True])
+def test_a_least_profit_emptied_with_a_length_nobody_has(
+    client: Client,
+    operator: User,
+    suppliers: Suppliers,
+    plan: Plan,
+    stopgap: Callable[[], None],
+    order: Callable[..., OrderItem],
+    page: int,
+    unread: bool,
+) -> None:
+    """After this save nobody stands in any more."""
+    if unread:
+        suppliers.says("second", 0, 9)
+    _empty(client, plan, page, duration_days="90")
+    sold = order(plan)
+    assert (sold.price_snapshot, sold.cost_snapshot) == (3_000_000, 2_000_000)
+
+
+@pytest.mark.parametrize("page", [0, 1])
+def test_the_cost_the_box_already_holds_can_be_said_with_it(
     client: Client,
     operator: User,
     suppliers: Suppliers,
     plan: Plan,
     stopgap: Callable[[], None],
     page: int,
-    unread: str,
 ) -> None:
-    """The one that stands in asked 6,000,000 when that could last be read. Without a least profit
-    the sale would go on at the cost of the other, or the plan would lose its own."""
-    if unread == "no price":
-        suppliers.says("second", 0, 9)
+    suppliers.says("second", 0, 9)
+    _empty(client, plan, page, cost_price="6000000")
+    assert (_now(plan)[0], _state(plan)) == (6_000_000, supplier_watch.STOPPED_FOR_LOSS)
+
+
+def test_without_a_least_profit_a_stand_in_leaves_no_cost_behind_either(
+    client: Client,
+    operator: User,
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    clock: Any,
+) -> None:
+    """The first supplier is back without a price in toman, and what it asked last is known."""
+    Plan.objects.filter(pk=plan.pk).update(min_profit=None)
+    _link(plan, suppliers.says("first", 20, 1), suppliers.says("second", 60, 9))
+    clock.shift(60)
+    order(plan)
+    _check()
+    assert (_now(plan)[0], _state(plan)) == (6_000_000, supplier_watch.STOPPED_FOR_LOSS)
+    supplier_feed.save_shared_usdt_rate(None)
+    assert (_now(plan)[0], _state(plan)) == (6_000_000, supplier_watch.STOPPED_FOR_LOSS)
+    clock.shift(timedelta(hours=2, minutes=1))
+    for _minute in range(2):
+        _check()
+        assert (_now(plan)[0], _state(plan)) == (6_000_000, supplier_watch.STOPPED_FOR_LOSS)
+    _type(client, plan, 1, min_profit="500000")
+    sold = order(plan)
+    assert (sold.price_snapshot, sold.cost_snapshot) == (3_000_000, 2_000_000)
+
+
+@pytest.mark.parametrize("unread", ["price", "rate"])
+def test_a_price_nobody_can_read_opens_no_sale_that_a_loss_has_stopped(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan, unread: str
+) -> None:
+    """The first one asked 4,000,000 when it could last be read, and the second one 3,500,000."""
+    Plan.objects.filter(pk=plan.pk).update(min_profit=None)
+    _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 35, 5))
+    suppliers.says("first", 40, 5)
+    assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS
+    if unread == "price":
+        suppliers.says("first", 0, 5)
+        suppliers.says("second", 35, 0)
     else:
         supplier_feed.save_shared_usdt_rate(None)
-    assert (_now(plan)[0], _now(plan)[2], _site(plan)) == (6_000_000, "second", 6_500_000)
-    answer = _type(client, plan, page, min_profit="", **({} if page == 2 else {"title": "تازه"}))
-    assert "قیمت تأمین این پلن الان خوانده نمی‌شود" in unescape(answer.content.decode())
-    kept = Plan.objects.get(pk=plan.pk)
-    assert (kept.min_profit, kept.cost_before_stopgap) == (500_000, 2_000_000)
-    assert (_now(plan)[:2], _site(plan)) == ((6_000_000, 9), 6_500_000) and kept.title != "تازه"
-
-    if page != 2:
-        _type(client, plan, page, min_profit="", cost_price="2900000")
-        assert (_now(plan)[:2], _site(plan)) == ((2_900_000, 9), 3_000_000), "who knows it may say"
-        return
+    for _minute in range(2):
+        _check()
+        assert (_now(plan)[:2], _state(plan)) == ((3_500_000, 0), supplier_watch.STOPPED_FOR_LOSS)
+    # Nobody's price is the cost now, so the operator may say it.
+    for url, form in both_forms(plan):
+        data = form_of(client, url, form)
+        assert data[box(data, plan, "cost_price")] == ["3500000"]
     supplier_feed.save_shared_usdt_rate(100_000)
-    suppliers.says("second", 60, 9)
-    _type(client, plan, page, min_profit="")
-    assert Plan.objects.get(pk=plan.pk).min_profit is None
+    suppliers.says("first", 20, 5)
+    assert _now(plan) == (2_000_000, 5, "first")
+
+
+@pytest.mark.parametrize("unread", ["price", "rate"])
+def test_a_sale_that_a_loss_stopped_stays_stopped_after_everybody_ran_out(
+    suppliers: Suppliers, plan: Plan, unread: str
+) -> None:
+    """The second one asked 4,000,000 when it could last be read. It alone is back."""
+    Plan.objects.filter(pk=plan.pk).update(min_profit=None)
+    _link(plan, suppliers.says("first", 20, 5), suppliers.says("second", 40, 5))
+    suppliers.says("first", 20, 0)
     assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS
+    suppliers.says("second", 40, 0)
+    if unread == "rate":
+        supplier_feed.save_shared_usdt_rate(None)
+    suppliers.says("second", 0 if unread == "price" else 40, 5)
+    for _minute in range(2):
+        assert (_now(plan)[1], _state(plan)) == (0, supplier_watch.STOPPED_FOR_LOSS)
+        _check()
+
+
+@pytest.mark.parametrize("least", [None, 500_000])
+def test_the_last_unit_of_a_stand_in_leaves_no_cost_behind(
+    suppliers: Suppliers, plan: Plan, order: Callable[..., OrderItem], clock: Any, least: int | None
+) -> None:
+    """The first one asked 2,500,000 when it could last be read, and the one between 2,000,000."""
+    Plan.objects.filter(pk=plan.pk).update(min_profit=least)
+    _link(plan, suppliers.says("first", 25, 5), suppliers.says("second", 20, 1))
+    suppliers.says("first", 0, 5)
+    assert _now(plan)[::2] == (2_000_000, "second")
+    clock.shift(60)
+    order(plan)
+    _check()
+    assert _now(plan) == (2_500_000, 5, "first")
+
+
+def test_an_order_brings_no_older_cost_back(
+    client: Client,
+    operator: User,
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    clock: Any,
+) -> None:
+    """Its only supplier asked 4,000,000 when that could last be read, while it had none."""
+    Plan.objects.filter(pk=plan.pk).update(min_profit=None)
+    _link(plan, suppliers.says("only", 20, 5))
+    suppliers.says("only", 40, 0)
+    suppliers.says("only", 0, 1)
+    assert (_now(plan)[:2], _state(plan)) == ((4_000_000, 0), supplier_watch.STOPPED_FOR_LOSS)
+    _type(client, plan, 1, min_profit="500000")
+    clock.shift(60)
+    order(plan)
+    _check()
+    clock.shift(timedelta(hours=2, minutes=1))
+    _check()
+    assert (_now(plan)[:2], _site(plan)) == ((4_000_000, 1), 4_500_000)
+
+
+@pytest.mark.parametrize("page", [0, 1, 2])
+def test_a_least_profit_set_on_a_sold_out_plan_counts_from_no_empty_supplier(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan, page: int
+) -> None:
+    Plan.objects.filter(pk=plan.pk).update(min_profit=None)
+    link = _link(plan, suppliers.says("main", 20, 9))[0]
+    suppliers.says("main", 9_999, 0)
+    _type(client, plan, page, min_profit="500000")
+    assert _site(plan) == 3_000_000
+    supplier_watch.remove_plan_link(link.pk)
+    assert (_site(plan), _stored(plan)) == (3_000_000, 3_000_000)
+
+
+def test_the_supply_page_names_no_loss_the_site_will_not_make(
+    client: Client,
+    operator: User,
+    suppliers: Suppliers,
+    plan: Plan,
+    order: Callable[..., OrderItem],
+    clock: Any,
+) -> None:
+    """In the minute between an order that takes the last unit and the next check."""
+    _link(plan, suppliers.says("first", 20, 1), suppliers.says("second", 60, 9))
+    clock.shift(60)
+    order(plan)
+    assert client.get(_supply_page(plan)).context["margin"].margin_toman >= 500_000
 
 
 @pytest.mark.parametrize("page", [0, 1])
