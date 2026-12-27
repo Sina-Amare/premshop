@@ -405,6 +405,36 @@ def test_emptying_the_least_profit_while_one_stands_in(
     assert (_now(plan), _site(plan)) == ((2_000_000, 5, "first"), 3_000_000)
 
 
+@pytest.mark.parametrize("page", [0, 1, 2])
+@pytest.mark.parametrize("unread", ["no price", "no rate"])
+def test_emptying_the_least_profit_sells_nothing_at_the_cost_of_another(
+    client: Client,
+    operator: User,
+    suppliers: Suppliers,
+    plan: Plan,
+    stopgap: Callable[[], None],
+    page: int,
+    unread: str,
+) -> None:
+    """The one that stands in is still in use, and asked 6,000,000 when that could last be read."""
+    if unread == "no price":
+        suppliers.says("second", 0, 9)
+    else:
+        supplier_feed.save_shared_usdt_rate(None)
+    assert (_now(plan)[0], _now(plan)[2], _site(plan)) == (6_000_000, "second", 6_500_000)
+    answer = _type(client, plan, page, min_profit="")
+    if page == 2:
+        assert "با ضرر" in answer.context["approval_error"]
+        assert (_now(plan)[:2], _site(plan)) == ((6_000_000, 9), 6_500_000), "nothing was saved"
+        _send(client, plan, new_min_profit="", confirm_loss="3000000")
+        assert (_now(plan)[:2], _site(plan)) == ((6_000_000, 9), 3_000_000), "they meant it"
+        return
+    assert (_now(plan)[:2], _state(plan)) == ((6_000_000, 0), supplier_watch.STOPPED_FOR_LOSS)
+    supplier_feed.save_shared_usdt_rate(100_000)
+    suppliers.says("first", 20, 5)
+    assert (_now(plan), _site(plan)) == ((2_000_000, 4, "first"), 3_000_000)
+
+
 @pytest.mark.parametrize("page", [0, 1])
 @pytest.mark.parametrize("typed", [("sale_price", "3100000"), ("min_profit", "400000")])
 def test_a_price_saved_with_a_length_nobody_has_is_the_one_typed(
@@ -503,6 +533,37 @@ def test_an_offer_that_never_fitted_makes_no_raise_pass(suppliers: Suppliers, pl
         shown.append(_site(plan))
     assert shown == [3_500_000] * 3
     assert "موقتی" not in "".join(_alerts(plan))
+
+
+@pytest.mark.parametrize("corrected_by", ["the operator", "the supplier"])
+@pytest.mark.parametrize("slip", [{"name": "ChatGPT Plus 3 months"}, {"min_quantity": 5}])
+def test_an_offer_that_came_to_fit_makes_a_raise_pass(
+    client: Client,
+    operator: User,
+    suppliers: Suppliers,
+    plan: Plan,
+    corrected_by: str,
+    slip: dict[str, Any],
+) -> None:
+    if corrected_by == "the operator":
+        Plan.objects.filter(pk=plan.pk).update(duration_days=90)
+        link = _link(plan, suppliers.says("first", 20, 5))[0]
+        _type(client, plan, 1, duration_days="30")
+    else:
+        link = _link(plan, suppliers.says("first", 20, 5, name="ChatGPT Plus 3 months"))[0]
+        suppliers.says("first", 20, 5)
+    link.refresh_from_db()
+    assert link.verified_at is None, "nobody was asked to confirm it"
+    _link(plan, suppliers.says("second", 60, 9))
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_000_000)
+    fits = dict(suppliers.lists["first"][0])
+    suppliers.lists["first"][0].update(slip)
+    suppliers.read("first")
+    assert (_now(plan)[2], _site(plan), _stored(plan)) == ("second", 6_500_000, 3_000_000)
+    assert "موقتی" in _alerts(plan)[-1]
+    suppliers.lists["first"][0] = fits
+    suppliers.read("first")
+    assert (_now(plan)[2], _site(plan)) == ("first", 3_000_000)
 
 
 def test_a_price_for_the_time_being_that_rises_says_from_where(

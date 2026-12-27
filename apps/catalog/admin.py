@@ -485,7 +485,7 @@ class PlanForm(KeepsNewerValues):
 
 
 # What a plan costs, said outright or by what it has to leave.
-COST_FIELDS = ("cost_price", "min_profit")
+COST_FIELDS = ("cost_price", "min_profit", "cost_before_stopgap")
 
 
 def readable_plan_fieldsets(

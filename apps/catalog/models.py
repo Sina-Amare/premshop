@@ -1547,7 +1547,7 @@ class Plan(ChecksNameTheirField, PageRow):
     @transaction.atomic
     def save(self, *args: Any, **kwargs: Any) -> None:
         from apps.catalog.pricing import with_least_profit
-        from apps.catalog.supplier_watch import lasting_cost
+        from apps.catalog.supplier_watch import end_least_profit, lasting_cost
 
         if self.pk and self.stock_quantity is not None:
             Plan.objects.select_for_update().get(pk=self.pk)
@@ -1571,7 +1571,7 @@ class Plan(ChecksNameTheirField, PageRow):
                 self.cost_before_stopgap = None
                 written.add("cost_before_stopgap")
             elif "min_profit" in typed and self.min_profit is None:
-                self.end_stopgap_cost()
+                end_least_profit(self)
                 written |= {"cost_price", "cost_before_stopgap"}
             if self.min_profit is not None:
                 written.add("sale_price")
@@ -2577,6 +2577,13 @@ class PlanSupplierLink(models.Model):
 
     def __str__(self) -> str:
         return f"{self.plan_id}:{self.priority}:{self.supplier_item_id}"
+
+    @property
+    def was_taken(self) -> bool:
+        """Whether this offer was ever the plan's: confirmed, or sold from after it came to fit
+        by itself. The base of its price is written with the link, and again when it is used."""
+        since = self.price_baseline_at
+        return self.verified_at is not None or (since is not None and since > self.created_at)
 
 
 class PlanWatchState(models.Model):

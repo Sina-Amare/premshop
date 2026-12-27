@@ -287,8 +287,7 @@ class PlanSupplySummary:
         before = takewhile(lambda ev: ev is not self.current_eval, self.link_evals)
         gone = OUT_CODES - {"all_reserved"}
         return any(
-            (ev.fits or ev.link.verified_at is not None) and not gone.intersection(ev.reasons)
-            for ev in before
+            (ev.fits or ev.link.was_taken) and not gone.intersection(ev.reasons) for ev in before
         )
 
     def state_of(self, ev: LinkUsability) -> LinkState:
@@ -1313,6 +1312,17 @@ def lasting_cost(plan: Plan) -> Decimal | None:
         return plan.cost_price
     cost = None if supply.is_stopgap else supply.cost_in_use
     return None if cost is None else Decimal(cost)
+
+
+def end_least_profit(plan: Plan) -> None:
+    """The least profit was emptied: the plan goes back to its own cost. Not where the supplier
+    that stands in has a price nobody can count. The plan is still sold from it, and its last cost
+    says whether that loses (`evaluate_plan_supply`)."""
+    if plan.cost_before_stopgap is None:
+        return
+    supply, in_use = supply_now(plan), plan.watch_state.current_link_id
+    if supply is None or in_use is None or supply.costs.get(in_use) is not None:
+        plan.end_stopgap_cost()
 
 
 def _price_base(ev: LinkUsability) -> Decimal | None:
@@ -2457,7 +2467,7 @@ def save_sale_price(
     old_sale, old_least, old_promo = plan.sale_price, plan.min_profit, plan.promo_price
     plan.sale_price, plan.min_profit = new_sale_price, min_profit
     if min_profit is None and old_least is not None:
-        plan.end_stopgap_cost()
+        end_least_profit(plan)
     if promo_action == "clear":
         plan.promo_price = plan.promo_starts_at = plan.promo_ends_at = None
     elif promo_action == "update":
