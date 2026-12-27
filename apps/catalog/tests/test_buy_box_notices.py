@@ -251,7 +251,9 @@ def test_a_page_left_open_across_a_holiday_corrects_itself(
         expect(notice).to_have_attribute("role", "status")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
-        cta.click()
+        # The page asks once more after an addition, and hears no other call until it is answered.
+        with page.expect_request_finished(lambda sent: "/cart/availability/" in sent.url):
+            cta.click()
         expect(page.locator(".v-cart__count")).to_have_text("۱")
         expect(notice.locator("[data-notice-body]")).to_have_text(CHECKOUT_CLOSED_WITH_CART)
         assert CartItem.objects.count() == 1
