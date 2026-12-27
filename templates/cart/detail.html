@@ -16,7 +16,7 @@
   <div class="cart-layout">
     <section class="cart-lines" aria-label="محصولات سبد خرید">
     {% for line in cart.lines %}
-      <article class="cart-line{% if line.unavailable %} cart-line--unavailable{% endif %}" data-cart-plan="{{ line.plan_id }}" data-cart-maximum="{{ line.max_quantity }}" data-cart-price="{{ line.unit_price|toman_plain }}|{{ line.original_price|toman_plain }}|{{ line.plan.promo_ends_at|date:'U' }}" aria-label="{% if line.plan %}{{ line.plan.product.name }}، {{ line.plan.title }}{% else %}محصول ناموجود{% endif %}">
+      <article class="cart-line{% if line.unavailable %} cart-line--unavailable{% endif %}" data-cart-plan="{{ line.plan_id }}" data-cart-maximum="{{ line.max_quantity }}" data-cart-price="{{ line.unit_price|toman_plain }}|{% if line.plan %}{{ line.plan.sale_price|toman_plain }}{% endif %}|{{ line.plan.promo_ends_at|date:'U' }}" aria-label="{% if line.plan %}{{ line.plan.product.name }}، {{ line.plan.title }}{% else %}محصول ناموجود{% endif %}">
         <div class="cart-line__art"{% if line.plan %} style="--brand: {{ line.plan.product.card_colour }}"{% endif %} aria-hidden="true">
           {% if line.plan %}{% include 'catalog/_card_art.html' with product=line.plan.product %}{% else %}<span>−</span>{% endif %}
         </div>

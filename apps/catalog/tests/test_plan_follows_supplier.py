@@ -842,6 +842,7 @@ def test_a_supplier_dearer_than_the_price_is_passed_over_and_alone_stops_the_sal
             token=supplier_watch.build_price_token(plan),
             user=owner,
             new_sale_price=Decimal(new),
+            min_profit=None,
             **options,
         )
 

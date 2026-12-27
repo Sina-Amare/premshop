@@ -609,8 +609,8 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .plan-price .supply-fold__body{padding-inline:0}
 .watch-approval-form{display:grid;gap:16px;margin:0;min-inline-size:0}
 .plan-price__fields{display:flex;flex-wrap:wrap;gap:12px 24px}
-.plan-price__fields .offer-field{flex:0 1 20rem}
-.plan-price__cost{align-content:start;margin:0;font-size:12px;font-weight:500;line-height:1.5;color:var(--panel-text)}
+.plan-price__fields .offer-field{flex:0 1 20rem;align-content:start}
+.plan-price__cost{margin:0;font-size:12px;font-weight:500;line-height:1.5;color:var(--panel-text)}
 .plan-price__cost strong{display:flex;align-items:center;min-block-size:44px;font-size:14px;font-weight:600;color:var(--panel-ink)}
 .plan-price__promo{display:grid;gap:4px;margin:0;padding:0;border:0;min-inline-size:0}
 .plan-price__promo legend{padding:0;font-size:13px;font-weight:600;line-height:1.8;color:var(--panel-ink)}

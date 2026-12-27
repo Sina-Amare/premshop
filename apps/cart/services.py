@@ -297,7 +297,7 @@ class CartLine:
 
     @property
     def original_price(self) -> Decimal:
-        return self.plan.sale_price if self.plan else self.unit_price
+        return max(self.plan.sale_price, self.unit_price) if self.plan else self.unit_price
 
     @property
     def saving(self) -> Decimal:

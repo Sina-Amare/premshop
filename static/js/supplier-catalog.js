@@ -76,7 +76,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const cost = rate === null ? null : estimateTomanBigInt(node.dataset.usdPrice, rate);
         node.hidden = cost === null;
         if (cost === null) continue;
-        const margin = BigInt(node.dataset.planPrice || '0') - cost;
+        let price = BigInt(node.dataset.planPrice || '0');
+        const { minProfit } = node.dataset;
+        // The shop raises the price to the next whole thousand that leaves this much.
+        if (minProfit && cost + BigInt(minProfit) > price) price = ((cost + BigInt(minProfit) + 999n) / 1000n) * 1000n;
+        const margin = price - cost;
         const isLoss = margin < 0n;
         node.dataset.tone = isLoss ? 'problem' : 'done';
         node.textContent =

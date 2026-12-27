@@ -396,7 +396,10 @@ def test_the_plan_list_answers_no_question_about_what_is_hidden(
     a supplier's address away piece by piece."""
     plan = catalogue["live"].plans.get()
     Plan.objects.filter(pk=plan.pk).update(
-        cost_price=123456, supplier_url="https://t.example.test/private_shop"
+        cost_price=123456,
+        min_profit=123456,
+        cost_before_stopgap=123456,
+        supplier_url="https://t.example.test/private_shop",
     )
     url = reverse("admin:catalog_plan_changelist")
     viewer = User.objects.create_user("viewer@example.test", "x", is_staff=True)
@@ -405,7 +408,8 @@ def test_the_plan_list_answers_no_question_about_what_is_hidden(
     # An editor has the cost on the form; the supplier is the owner's alone (ADR-0014).
     for account, cost, supplier in ((viewer, 400, 400), (helper, 200, 400), (owner, 200, 200)):
         client.force_login(account)
-        assert client.get(url, {"cost_price__gte": "123456"}).status_code == cost, account
+        for name in ("cost_price", "min_profit", "cost_before_stopgap"):
+            assert client.get(url, {f"{name}__gte": "123456"}).status_code == cost, account
         asked = {"supplier_url__startswith": "https://t."}
         assert client.get(url, asked).status_code == supplier, account
         assert client.get(url, {"is_available__exact": "1"}).status_code == 200, account

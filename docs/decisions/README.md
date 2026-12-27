@@ -40,11 +40,12 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0032](0032-catalogue-categories-by-use.md) | Catalogue categories by use | Accepted | 2026-11-29 |
 | [0033](0033-panel-and-shop-sessions.md) | The panel and the shop keep separate sessions | Accepted, amended | 2026-12-25 |
 | [0034](0034-panel-organised-by-task.md) | The panel is organised by task, with one answer for each fact | Accepted, amended | 2026-12-23 |
-| [0035](0035-plan-follows-its-suppliers.md) | A plan is sold from its suppliers: their cost and their stock | Accepted; how long an unpaid order holds a unit: [0029](0029-unpaid-claims-and-scheduled-release.md) | 2026-12-23 |
+| [0035](0035-plan-follows-its-suppliers.md) | A plan is sold from its suppliers: their cost and their stock | Accepted; how long an unpaid order holds a unit: [0029](0029-unpaid-claims-and-scheduled-release.md); a plan with a least profit: [0040](0040-a-least-profit-raises-the-price.md) | 2026-12-23 |
 | [0036](0036-panel-authenticator-lock.md) | Panel sign-in requires a TOTP or backup code, weekly re-auth, audit log and alerts | Accepted | 2026-12-25 |
 | [0037](0037-panel-address-and-database-role.md) | The panel on a host of its own, and a database role that owns nothing | Accepted | 2026-12-25 |
 | [0038](0038-copies-alarms-and-archive.md) | What leaves the server: copies, alarms, and the image it starts from | Accepted | 2026-12-25 |
 | [0039](0039-the-server-and-its-relay.md) | The server, its relay, and what reaches either | Accepted | 2026-12-25 |
+| [0040](0040-a-least-profit-raises-the-price.md) | A least profit raises the sale price, and no price stops the sale | Accepted | 2026-12-26 |
 
 ## Writing a record
 

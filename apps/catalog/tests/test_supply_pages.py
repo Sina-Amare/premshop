@@ -1417,10 +1417,13 @@ LOSS_TICK = 'name="confirm_loss"'
 def test_a_price_under_the_cost_is_asked_once_with_its_loss(panel: Client) -> None:
     plan = _scene("alone")
     page = panel.get(_plan_url(plan)).content.decode()
-    # The cost is text beside the one box the operator fills in.
+    # The cost is text beside the boxes the operator fills in.
     form = page.split('class="watch-approval-form"', 1)[1].split("</form>", 1)[0]
     assert "<strong>۱,۰۰۰,۰۰۰ تومان</strong>" in form
-    assert re.findall(r'<input[^>]* name="(new_[a-z_]+)"', form) == ["new_sale_price"]
+    assert re.findall(r'<input[^>]* name="(new_[a-z_]+)"', form) == [
+        "new_sale_price",
+        "new_min_profit",
+    ]
     assert LOSS_TICK not in form
 
     refused = _send_price(panel, plan, new_sale_price="900000")
@@ -1748,6 +1751,7 @@ def test_an_accepted_loss_and_a_plan_switched_off_are_part_of_the_outcome(owner:
         token=supplier_watch.build_price_token(plan),
         user=owner,
         new_sale_price=Decimal(1_500_000),
+        min_profit=None,
         confirm_loss=Decimal(1_500_000),
     )
     text, tone = supplier_watch_admin.outcome(plan.pk)

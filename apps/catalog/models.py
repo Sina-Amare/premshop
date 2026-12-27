@@ -80,7 +80,7 @@ NOT_APPLICABLE = normalize_for_search("موضوعیت ندارد")
 MAX_PLAN_DAYS = 3660
 
 # The fields whose change re-dates a plan's price confirmation.
-PRICE_FIELDS = ("cost_price", "sale_price", "promo_price")
+PRICE_FIELDS = ("cost_price", "sale_price", "min_profit", "promo_price")
 
 # Uploads are redrawn by Pillow before they are stored, so the file on disk is a
 # new encoding with no metadata, and the original never reaches MEDIA_ROOT,
@@ -1336,6 +1336,13 @@ class Plan(ChecksNameTheirField, PageRow):
         help_text=_("فقط در پنل، برای محاسبه‌ی سود فروش."),
     )  # operator-only; snapshotted at order time
     sale_price = MoneyField(verbose_name=_("قیمت فروش"))
+    # Operator-only. A cost that leaves less raises the sale price (ADR-0040).
+    min_profit = MoneyField(verbose_name=_("حداقل سود"), null=True, blank=True)
+    # Set only while `cost_price` is that of a supplier that stands in for another: the cost to go
+    # back to when it no longer does.
+    cost_before_stopgap = MoneyField(
+        verbose_name=_("قیمت تأمین پیش از جایگزین"), null=True, blank=True, editable=False
+    )
     promo_price = MoneyField(
         verbose_name=_("قیمت تخفیفی (تومان)"),
         null=True,
@@ -1435,6 +1442,7 @@ class Plan(ChecksNameTheirField, PageRow):
         "plan_promo_price_below_sale_price": "promo_price",
         "plan_promo_window_starts_before_it_ends": "promo_starts_at",
         "plan_prices_not_negative": "sale_price",
+        "plan_min_profit_not_negative": "min_profit",
         "plan_duration_positive_or_unlimited": "duration_days",
         "plan_max_quantity_1_to_10": "max_quantity",
         "plan_customer_input_is_one_per_order": "max_quantity",
@@ -1491,6 +1499,11 @@ class Plan(ChecksNameTheirField, PageRow):
                 name="plan_prices_not_negative",
                 violation_error_message=_("قیمت خرید و قیمت فروش نمی‌توانند منفی باشند."),
             ),
+            models.CheckConstraint(
+                condition=Q(min_profit__isnull=True) | Q(min_profit__gte=0),
+                name="plan_min_profit_not_negative",
+                violation_error_message=_("حداقل سود نمی‌تواند منفی باشد."),
+            ),
             # NULL means the plan never expires; zero or less would date the expiry
             # on or before delivery, and the renewal reminder would fire at once.
             models.CheckConstraint(
@@ -1533,6 +1546,9 @@ class Plan(ChecksNameTheirField, PageRow):
 
     @transaction.atomic
     def save(self, *args: Any, **kwargs: Any) -> None:
+        from apps.catalog.pricing import with_least_profit
+        from apps.catalog.supplier_watch import lasting_cost
+
         if self.pk and self.stock_quantity is not None:
             Plan.objects.select_for_update().get(pk=self.pk)
         fields = kwargs.get("update_fields")
@@ -1547,10 +1563,22 @@ class Plan(ChecksNameTheirField, PageRow):
                 fields = {*fields, "requires_customer_input"}
                 kwargs["update_fields"] = fields
         # A price someone has just typed is a price someone has just checked.
-        if (fields is None or set(fields) & set(PRICE_FIELDS)) and self._price_is_new():
+        if (fields is None or set(fields) & set(PRICE_FIELDS)) and (new := self._new_prices()):
             self.price_confirmed_at = timezone.now()
+            typed = new if fields is None else new & set(fields)
+            written = {"price_confirmed_at"}
+            if "cost_price" in typed:
+                self.cost_before_stopgap = None
+                written.add("cost_before_stopgap")
+            elif "min_profit" in typed and self.min_profit is None:
+                self.end_stopgap_cost()
+                written |= {"cost_price", "cost_before_stopgap"}
+            if self.min_profit is not None:
+                written.add("sale_price")
+                if (cost := lasting_cost(self)) is not None:
+                    self.sale_price = with_least_profit(self, self.sale_price, cost)
             if fields is not None:
-                kwargs["update_fields"] = {*fields, "price_confirmed_at"}
+                kwargs["update_fields"] = {*fields, *written}
         super().save(*args, **kwargs)
 
     def clean(self) -> None:
@@ -1620,11 +1648,16 @@ class Plan(ChecksNameTheirField, PageRow):
         }
         return self.customer_input_label or labels.get(self.input_type, "")
 
-    def _price_is_new(self) -> bool:
-        if self._state.adding:
-            return True
-        stored = Plan.objects.filter(pk=self.pk).values(*PRICE_FIELDS).first()
-        return stored is None or any(stored[name] != getattr(self, name) for name in PRICE_FIELDS)
+    def _new_prices(self) -> set[str]:
+        stored = None
+        if not self._state.adding:
+            stored = Plan.objects.filter(pk=self.pk).values(*PRICE_FIELDS).first()
+        return {name for name in PRICE_FIELDS if not stored or stored[name] != getattr(self, name)}
+
+    def end_stopgap_cost(self) -> None:
+        """Go back to the cost from before a supplier stood in, if one did."""
+        if self.cost_before_stopgap is not None:
+            self.cost_price, self.cost_before_stopgap = self.cost_before_stopgap, None
 
     @property
     def stock_left(self) -> int | None:
@@ -1645,13 +1678,14 @@ class Plan(ChecksNameTheirField, PageRow):
 
     @property
     def promotion_is_active(self) -> bool:
-        return self.effective_price != self.sale_price
+        # A price raised for the least profit can stand above the list price, and is no discount.
+        return self.effective_price < self.sale_price
 
     @property
     def discount_percent(self) -> int:
         return (
             int((self.sale_price - self.effective_price) * 100 / self.sale_price)
-            if self.sale_price
+            if self.promotion_is_active
             else 0
         )
 
@@ -2543,6 +2577,13 @@ class PlanSupplierLink(models.Model):
 
     def __str__(self) -> str:
         return f"{self.plan_id}:{self.priority}:{self.supplier_item_id}"
+
+    @property
+    def was_taken(self) -> bool:
+        """Whether this offer was ever the plan's: confirmed, or sold from after it came to fit
+        by itself. The base of its price is written with the link, and again when it is used."""
+        since = self.price_baseline_at
+        return self.verified_at is not None or (since is not None and since > self.created_at)
 
 
 class PlanWatchState(models.Model):

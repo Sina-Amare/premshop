@@ -1,5 +1,5 @@
 {% load i18n fa %}
-{% comment %}What the plan sells for. Its cost is the supplier's word, so it stands beside the box as text.{% endcomment %}
+{% comment %}What the plan sells for and the least it has to leave. Its cost is the supplier's word, so it stands beside the box as text.{% endcomment %}
 <form method="post" action="{{ approve_url }}" class="watch-approval-form" novalidate>
   {% csrf_token %}
   {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
@@ -9,12 +9,18 @@
       <label for="approve-sale">{% translate "قیمت فروش (تومان)" %}</label>
       <input id="approve-sale" name="new_sale_price" type="text" dir="ltr" inputmode="numeric" autocomplete="off" value="{{ price_form.sale }}"{% if approval_error %} aria-describedby="approval-error"{% endif %}>
     </div>
+    <div class="offer-field">
+      <label for="approve-least">{% translate "حداقل سود (تومان)" %}</label>
+      <input id="approve-least" name="new_min_profit" data-money type="text" dir="ltr" inputmode="numeric" autocomplete="off" value="{{ price_form.min_profit }}" aria-describedby="approve-least-hint">
+      <p class="link-card__hint" id="approve-least-hint">{% translate "اگر سود از این کمتر شود، قیمت فروش خودش بالا می‌رود. اگر نمی‌خواهید، خالی بگذارید." %}</p>
+    </div>
     <p class="offer-field plan-price__cost">{% if margin.estimated_cost is None %}{% translate "آخرین قیمت تأمین هر عدد" %}{% else %}{% translate "قیمت تأمین هر عدد" %}{% endif %} <strong>{{ price_form.cost_display }}</strong></p>
   </div>
   {% if plan.promo_price is not None %}
     <fieldset class="plan-price__promo">
       <legend>{% if margin.promo_active %}{% blocktranslate with promo=promo_price_display %}قیمت تخفیفی فعلی: {{ promo }}{% endblocktranslate %}{% else %}{% blocktranslate with promo=promo_price_display %}قیمت تخفیفی ثبت‌شده: {{ promo }}{% endblocktranslate %}{% endif %}</legend>
       {% if not margin.promo_active %}<p class="link-card__hint">{% translate "این تخفیف شروع نشده یا تمام شده است و مشتری آن را نمی‌بیند. شروع و پایان آن را در «ویرایش پلن» تنظیم کنید." %}</p>{% endif %}
+      {% if margin.promo_active and margin.pre_code_price > plan.promo_price %}<p class="link-card__hint">{% blocktranslate with price=pre_code_display %}با این تخفیف، حداقل سود نمی‌ماند. قیمت سایت الان {{ price }} است.{% endblocktranslate %}</p>{% endif %}
       <input type="hidden" name="promo_shown" value="{{ price_form.shown_promo }}">
       <label class="offer-check"><input type="radio" name="promo_action" value="keep"{% if price_form.promo_action == "keep" %} checked{% endif %}> <span>{% translate "نگه داشتن تخفیف فعلی" %}</span></label>
       <label class="offer-check"><input type="radio" name="promo_action" value="clear"{% if price_form.promo_action == "clear" %} checked{% endif %}> <span>{% translate "حذف تخفیف فعلی" %}</span></label>

@@ -117,7 +117,11 @@ def _share_of_price(amount: int, price: Any) -> str:
 def _known_cost(plan: Plan, supply: supplier_watch.PlanSupplySummary) -> int | None:
     """What one unit costs now. The operator's own figure as long as no supplier gives one, and
     nothing where the supplier in use has a price that cannot be counted in toman."""
-    return int(plan.cost_price) if supply.current_eval is None else supply.cost
+    # With a least profit, the price of one that has none is not taken (`_follow`).
+    is_own = plan.min_profit is not None and supply.has_none
+    if supply.current_eval is not None and not is_own:
+        return supply.cost
+    return int(plan.cost_price)
 
 
 def plan_money(
@@ -236,10 +240,21 @@ def outcome(plan_id: int) -> tuple[str, str]:
     usdt_rate = supplier_watch.usdt_rate_of(supplier_watch.get_watch_settings())
     supply = _supply_of(plan, links, usdt_rate=usdt_rate, now=now)
     text, tone = _outcome_of(plan, supply, usdt_rate=usdt_rate, now=now)
+    if plan.min_profit is not None:
+        # What was just done may have raised it.
+        price = pricing.effective_price(plan, at=now)
+        now_at = gettext("قیمت سایت %(price)s است.") % {"price": formatting.panel_toman(price)}
+        text = f"{text} {now_at}"
+        if pricing.is_dearer_for_now(plan, price):
+            text = f"{text} {passing_price_words()}"
     held = _held_back(plan) if links else ""
     if held:
         return f"{text} {held}", "problem" if tone == "problem" else "attention"
     return text, tone
+
+
+def passing_price_words() -> str:
+    return gettext("این قیمت موقتی است و با برگشتن پلن به تأمین‌کننده‌ی قبلی پایین می‌آید.")
 
 
 def _held_back(plan: Plan) -> str:
@@ -325,7 +340,8 @@ def _outcome_of(
     else:
         text = gettext("هر عدد را %(cost)s از %(supplier)s می‌خرید و هر فروش %(profit)s دارد.")
     is_plain = not lines and supply.cost is not None and supply.cost <= price
-    return " ".join([*lines, text % money]), "done" if is_plain else "attention"
+    lines.append(text % money)
+    return " ".join(lines), "done" if is_plain else "attention"
 
 
 def _to_sell_again(plan: Plan, price: Decimal | int) -> str:
@@ -1363,8 +1379,10 @@ def _price_form(plan: Plan, submitted: dict[str, str] | None, now: Any) -> dict[
     """What the price form shows: the prices just sent, else those of the plan, and what each
     sale loses at them. The loss is worked out as `save_sale_price` does it."""
     promo = "" if plan.promo_price is None else str(int(plan.promo_price))
+    least = "" if plan.min_profit is None else str(int(plan.min_profit))
     form: dict[str, Any] = submitted or {
         "new_sale_price": str(int(plan.sale_price)),
+        "new_min_profit": least,
         "promo_action": "keep",
         "new_promo_price": promo,
         "confirm_loss": "",
@@ -1388,6 +1406,7 @@ def _price_form(plan: Plan, submitted: dict[str, str] | None, now: Any) -> dict[
     agreed = _agreed_price(form["confirm_loss"])
     return {
         "sale": form["new_sale_price"],
+        "min_profit": form["new_min_profit"],
         "promo_action": form["promo_action"],
         "promo": form["new_promo_price"],
         "shown_promo": promo,
@@ -1397,7 +1416,9 @@ def _price_form(plan: Plan, submitted: dict[str, str] | None, now: Any) -> dict[
         "cost_display": formatting.panel_toman(plan.cost_price),
         "lowest_display": formatting.panel_toman(lowest),
         "loss_display": (
-            formatting.panel_toman(plan.cost_price - lowest) if lowest < plan.cost_price else ""
+            formatting.panel_toman(plan.cost_price - lowest)
+            if lowest < plan.cost_price and not form["new_min_profit"].strip()
+            else ""
         ),
     }
 
@@ -1527,6 +1548,7 @@ def supplier_watch_plan_approve_view(
     _plan_or_404(plan_id)
     submitted = {
         "new_sale_price": request.POST.get("new_sale_price", ""),
+        "new_min_profit": request.POST.get("new_min_profit", ""),
         "promo_action": request.POST.get("promo_action", "keep").strip(),
         "new_promo_price": request.POST.get("new_promo_price", ""),
         "confirm_loss": request.POST.get("confirm_loss", ""),
@@ -1550,6 +1572,9 @@ def supplier_watch_plan_approve_view(
             # Without a blank allowed this always gives an amount.
             new_sale_price=supplier_watch.parse_toman_amount(submitted["new_sale_price"])
             or Decimal(0),
+            min_profit=supplier_watch.parse_toman_amount(
+                submitted["new_min_profit"], allow_blank=True
+            ),
             promo_action=promo_action,
             new_promo_price=(
                 supplier_watch.parse_toman_amount(raw_promo) if promo_action == "update" else None
@@ -1557,10 +1582,14 @@ def supplier_watch_plan_approve_view(
             confirm_loss=_agreed_price(submitted["confirm_loss"]),
         )
     except supplier_watch.WatchServiceError as exc:
+        plan = _plan_or_404(plan_id)
+        if exc.code == "plan_changed":
+            token = request.POST["price_token"].strip()
+            submitted = supplier_watch.with_newer_prices(submitted, token, plan)
         context = _build_plan_review_context(
             admin_instance,
             request,
-            _plan_or_404(plan_id),
+            plan,
             approval_error=exc.message,
             submitted_form=submitted,
         )

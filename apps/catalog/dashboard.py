@@ -566,7 +566,9 @@ def _catalogue_facts() -> dict[str, Any]:
         .select_related("product")
         .only(
             "title",
+            "cost_price",
             "sale_price",
+            "min_profit",
             "promo_price",
             "promo_starts_at",
             "promo_ends_at",
