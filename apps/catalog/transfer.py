@@ -305,34 +305,40 @@ def _save_plans(product: Product, sent: list[dict[str, Any]]) -> list[int]:
     return repriced
 
 
+def _whole_rows(key: str, sent: Any) -> list[dict[str, Any]]:
+    """What a row leaves out is empty."""
+    model, names, media = ROWS[key]
+    empty = {name: cast(Any, model._meta.get_field(name)).get_default() for name in names}
+    return [empty | dict.fromkeys(media, "") | row for row in _list(sent, key)]
+
+
 def _save_rows(product: Product, key: str, sent: list[dict[str, Any]], own: set[str]) -> None:
-    """The whole list: what a row leaves out is empty. One that keeps its title or question stays
-    the same row, which a form open in the panel knows by its id."""
+    """The whole list. One that keeps its title or question stays the same row, which a form open
+    in the panel knows by its id. Any other is a new one, or what somebody types into a section
+    would land in another."""
     model, names, media = ROWS[key]
 
     def told(row: Any) -> list[Any]:
         return [str(getattr(row, name)) for name in (*names, *media)] + [row.sort_order]
 
     left: list[Any] = list(getattr(product, key).all())
-    rows: list[Any] = [None] * len(sent)
+    rows: list[Any] = []
     # Two sections of one kind are told apart by their titles.
-    for by in [names[:2], names[:1]] if key == "sections" else [names[:1]]:
-        for place, values in enumerate(sent):
-            asked = [str(values.get(name, "")).strip() for name in by]
-            same = [row for row in left if [getattr(row, name) for name in by] == asked]
-            if rows[place] is None and same:
-                rows[place] = same[0]
-                left.remove(same[0])
+    by = names[:2] if key == "sections" else names[:1]
+    for values in sent:
+        asked = [str(values[name]).strip() for name in by]
+        same = [row for row in left if [getattr(row, name) for name in by] == asked]
+        rows.append(same[0] if same else None)
+        left = [row for row in left if row is not rows[-1]]
     for gone in left:
         gone.delete()
-    empty = {name: cast(Any, model._meta.get_field(name)).get_default() for name in names}
     for order, (found, values) in enumerate(zip(rows, sent, strict=True)):
         row: Any = found or model(product=product)
         was = told(row)
-        _fill(row, empty | values, names, set(media))
+        _fill(row, values, names, set(media))
         for name in media:
             kind = "section" if name == "image" else name
-            setattr(row, name, _known(values.get(name, ""), kind, own))
+            setattr(row, name, _known(values[name], kind, own))
         row.sort_order = order
         if row.pk is None or told(row) != was:
             row.full_clean()
@@ -352,6 +358,7 @@ def save_product(content: dict[str, Any]) -> Product:
     allowed = {"slug", "base", "status", "category", "additional_categories", "image", "plans"}
     if unknown := set(content) - allowed - set(PRODUCT) - set(ROWS):
         raise Refused(f"unknown in product: {', '.join(sorted(unknown))}")
+    content = content | {key: _whole_rows(key, content[key]) for key in ROWS if key in content}
     with transaction.atomic():
         product = Product.objects.select_for_update().filter(slug=slug).first()
         if product is None and not SLUG.fullmatch(slug):
@@ -385,7 +392,7 @@ def save_product(content: dict[str, Any]) -> Product:
             repriced = _save_plans(product, _list(content["plans"], "plans"))
         for key in ROWS:
             if key in content:
-                _save_rows(product, key, _list(content[key], key), own)
+                _save_rows(product, key, content[key], own)
         supplier_watch.settle_after_edit(product.pk, repriced=repriced)
     return Product.objects.get(pk=product.pk)
 

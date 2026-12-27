@@ -275,6 +275,23 @@ def test_a_row_takes_nothing_from_the_one_it_replaces(holder: Client, catalogue:
     assert now["specs"] == [{"title": "دستگاه", "value": "۲", "is_key": False}]
 
 
+def test_a_field_left_out_is_empty_when_nothing_else_changed(
+    holder: Client, catalogue: Any
+) -> None:
+    film = send_file(holder, "video", FILM).json()["file"]
+    section = {"kind": "free", "title": "a", "body": "متن"}
+    rows = {
+        "sections": [section | {"video": film, "image_alt": "عکس"}],
+        "specs": [{"title": "ریجن", "value": "جهانی", "is_key": True}],
+    }
+    assert send(holder, new_product(**rows)).status_code == 200
+    less = {"sections": [section], "specs": [{"title": "ریجن", "value": "جهانی"}]}
+    assert send(holder, of(holder, "claude-pro") | less).status_code == 200
+    now = of(holder, "claude-pro")
+    assert (now["sections"][0]["video"], now["sections"][0]["image_alt"]) == ("", "")
+    assert now["specs"][0]["is_key"] is False
+
+
 def test_files_put_there_by_the_panel_stay_named(holder: Client, catalogue: Any) -> None:
     name = default_storage.save("videos/draft/معرفی_کلاد.mp4", ContentFile(FILM))
     ProductSection.objects.create(
@@ -604,3 +621,22 @@ def test_what_the_operator_is_typing_survives_a_save_from_outside(
     assert list(draft.sections.values_list("title", "body")) == [("b", "نوشته‌ی اپراتور")]
     answers = draft.questions.order_by("sort_order").values_list("question", "answer")
     assert list(answers) == [("b؟", "عوض‌شده"), ("c؟", "پاسخ اپراتور")]
+
+
+def test_what_was_typed_in_one_section_never_lands_in_another(
+    holder: Client, client: Client, operator: Any, catalogue: Any
+) -> None:
+    """Section «a» goes and «n» comes, of the same kind, while the operator writes into «a»."""
+    draft = catalogue["draft"]
+
+    def sections(*titles: str) -> dict[str, Any]:
+        return {"sections": [{"kind": "free", "title": t, "body": f"متن {t}"} for t in titles]}
+
+    assert send(holder, of(holder, "draft") | sections("a", "b")).status_code == 200
+    page = form_of(client, change_url(draft)) | {"sections-0-image_alt": "نوشته‌ی اپراتور"}
+    assert send(holder, of(holder, "draft") | sections("b", "n")).status_code == 200
+    told = client.post(change_url(draft), page)
+    assert told.status_code == 200
+    again = FormFields.read(told.content.decode(), "product_form")
+    assert client.post(change_url(draft), again).status_code == 302
+    assert set(draft.sections.values_list("title", "image_alt")) == {("b", ""), ("n", "")}
