@@ -15,7 +15,12 @@ and none in Python:
 
 from __future__ import annotations
 
-from smtplib import SMTPNotSupportedError, SMTPRecipientsRefused, SMTPResponseException
+from smtplib import (
+    SMTPNotSupportedError,
+    SMTPRecipientsRefused,
+    SMTPResponseException,
+    SMTPServerDisconnected,
+)
 from typing import Any
 
 from django.conf import settings
@@ -92,7 +97,11 @@ def send_templated_email(
 
     try:
         backend = get_connection()
-        backend.open()
+        try:
+            backend.open()
+        except SMTPServerDisconnected, ConnectionError:
+            # SMTP2GO drops a sign-in now and then. No message is out yet, so ask once more.
+            backend.open()
     except Exception as error:
         finish("rejected", error)
         raise

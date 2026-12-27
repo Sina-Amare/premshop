@@ -1,6 +1,7 @@
 import re
 from datetime import UTC, datetime, timedelta
 from smtplib import (
+    SMTPAuthenticationError,
     SMTPDataError,
     SMTPHeloError,
     SMTPNotSupportedError,
@@ -10,6 +11,7 @@ from smtplib import (
 
 import pytest
 from django.core import mail
+from django.core.mail.backends.locmem import EmailBackend
 from django.db import transaction
 from django.urls import reverse
 
@@ -33,6 +35,38 @@ def send(name="telegram_changed"):
 def test_security_mail_can_spend_the_reserve(name, settings):
     settings.EMAIL_QUOTA_STARTING_USAGE = 999
     assert send(name) == 1
+
+
+@pytest.mark.parametrize(
+    "failures,tries,status",
+    [
+        ([SMTPServerDisconnected("closed")], 2, "accepted"),
+        ([ConnectionResetError()], 2, "accepted"),
+        ([SMTPServerDisconnected("closed")] * 2, 2, "rejected"),
+        ([SMTPAuthenticationError(535, b"wrong")], 1, "rejected"),
+        ([TimeoutError()], 1, "rejected"),
+    ],
+)
+def test_a_dropped_sign_in_is_tried_once_more(monkeypatch, failures, tries, status):
+    """Before anything is handed over: a refusal and a silent server are not asked again."""
+    from apps.core.models import MailAttempt
+
+    seen = []
+
+    def open_or_fail(self):
+        seen.append(1)
+        if len(seen) <= len(failures):
+            raise failures[len(seen) - 1]
+
+    monkeypatch.setattr(EmailBackend, "open", open_or_fail)
+    if status == "accepted":
+        assert send() == 1
+    else:
+        with pytest.raises(type(failures[-1])):
+            send()
+    assert len(seen) == tries
+    assert MailAttempt.objects.get().status == status
+    assert len(mail.outbox) == (status == "accepted")
 
 
 def test_lower_priority_mail_cannot_spend_the_reserve(settings):
