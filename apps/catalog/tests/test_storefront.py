@@ -282,7 +282,7 @@ def test_every_faq_answer_is_short(client, shop):
 def test_the_faq_says_a_refund_after_delivery_pays_for_the_days_left_of_the_warranty(client, shop):
     body = client.get(reverse("faq")).content.decode()
     assert "اگر اشتراکم وسط دوره قطع بشه، چی می‌شه؟" in body
-    assert "مبلغ روزهای باقی‌مونده از گارانتی رو برمی‌گردونیم." in body
+    assert "مبلغ روزهای باقی‌مونده از گارانتی رو برمی‌گردونیم؛ به‌جز محصولاتی که فقط" in body
 
 
 def test_the_home_page_and_the_faq_share_one_card_and_one_answer_per_question(client, shop):
