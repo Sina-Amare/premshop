@@ -1314,15 +1314,19 @@ def lasting_cost(plan: Plan) -> Decimal | None:
     return None if cost is None else Decimal(cost)
 
 
-def end_least_profit(plan: Plan) -> None:
-    """The least profit was emptied: the plan goes back to its own cost. Not where the supplier
-    that stands in has a price nobody can count. The plan is still sold from it, and its last cost
-    says whether that loses (`evaluate_plan_supply`)."""
-    if plan.cost_before_stopgap is None:
-        return
-    supply, in_use = supply_now(plan), plan.watch_state.current_link_id
-    if supply is None or in_use is None or supply.costs.get(in_use) is not None:
-        plan.end_stopgap_cost()
+def check_least_profit_can_go(plan: Plan) -> None:
+    """Refuse to empty the least profit while a supplier stands in at a price nobody can count.
+    It would be sold from at the cost of the one it stands in for, and no loss would stop that."""
+    supply = None if plan.cost_before_stopgap is None else supply_now(plan)
+    if supply is not None and supply.costs.get(plan.watch_state.current_link_id or 0, 0) is None:
+        raise ApprovalValidationError(
+            "unread_cost",
+            gettext(
+                "قیمت تأمین این پلن الان خوانده نمی‌شود، پس معلوم نیست فروش بدون حداقل سود ضرر "
+                "دارد یا نه. وقتی خوانده شد دوباره امتحان کنید، یا قیمت تأمین را هم در صفحه‌ی "
+                "پلن وارد کنید."
+            ),
+        )
 
 
 def _price_base(ev: LinkUsability) -> Decimal | None:
@@ -2465,9 +2469,10 @@ def save_sale_price(
     if new_sale_price <= 0:
         raise ApprovalValidationError("invalid_sale", gettext("قیمت فروش باید بیشتر از صفر باشد."))
     old_sale, old_least, old_promo = plan.sale_price, plan.min_profit, plan.promo_price
-    plan.sale_price, plan.min_profit = new_sale_price, min_profit
     if min_profit is None and old_least is not None:
-        end_least_profit(plan)
+        check_least_profit_can_go(plan)
+        plan.end_stopgap_cost()
+    plan.sale_price, plan.min_profit = new_sale_price, min_profit
     if promo_action == "clear":
         plan.promo_price = plan.promo_starts_at = plan.promo_ends_at = None
     elif promo_action == "update":

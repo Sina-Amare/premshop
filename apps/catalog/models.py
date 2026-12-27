@@ -1547,7 +1547,7 @@ class Plan(ChecksNameTheirField, PageRow):
     @transaction.atomic
     def save(self, *args: Any, **kwargs: Any) -> None:
         from apps.catalog.pricing import with_least_profit
-        from apps.catalog.supplier_watch import end_least_profit, lasting_cost
+        from apps.catalog.supplier_watch import lasting_cost
 
         if self.pk and self.stock_quantity is not None:
             Plan.objects.select_for_update().get(pk=self.pk)
@@ -1571,7 +1571,7 @@ class Plan(ChecksNameTheirField, PageRow):
                 self.cost_before_stopgap = None
                 written.add("cost_before_stopgap")
             elif "min_profit" in typed and self.min_profit is None:
-                end_least_profit(self)
+                self.end_stopgap_cost()
                 written |= {"cost_price", "cost_before_stopgap"}
             if self.min_profit is not None:
                 written.add("sale_price")

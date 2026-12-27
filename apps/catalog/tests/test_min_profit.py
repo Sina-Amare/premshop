@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
+from html import unescape
 from typing import Any
 
 import pytest
@@ -407,7 +408,7 @@ def test_emptying_the_least_profit_while_one_stands_in(
 
 @pytest.mark.parametrize("page", [0, 1, 2])
 @pytest.mark.parametrize("unread", ["no price", "no rate"])
-def test_emptying_the_least_profit_sells_nothing_at_the_cost_of_another(
+def test_the_least_profit_stays_while_nobody_can_say_what_a_unit_costs(
     client: Client,
     operator: User,
     suppliers: Suppliers,
@@ -416,23 +417,28 @@ def test_emptying_the_least_profit_sells_nothing_at_the_cost_of_another(
     page: int,
     unread: str,
 ) -> None:
-    """The one that stands in is still in use, and asked 6,000,000 when that could last be read."""
+    """The one that stands in asked 6,000,000 when that could last be read. Without a least profit
+    the sale would go on at the cost of the other, or the plan would lose its own."""
     if unread == "no price":
         suppliers.says("second", 0, 9)
     else:
         supplier_feed.save_shared_usdt_rate(None)
     assert (_now(plan)[0], _now(plan)[2], _site(plan)) == (6_000_000, "second", 6_500_000)
-    answer = _type(client, plan, page, min_profit="")
-    if page == 2:
-        assert "با ضرر" in answer.context["approval_error"]
-        assert (_now(plan)[:2], _site(plan)) == ((6_000_000, 9), 6_500_000), "nothing was saved"
-        _send(client, plan, new_min_profit="", confirm_loss="3000000")
-        assert (_now(plan)[:2], _site(plan)) == ((6_000_000, 9), 3_000_000), "they meant it"
+    answer = _type(client, plan, page, min_profit="", **({} if page == 2 else {"title": "تازه"}))
+    assert "قیمت تأمین این پلن الان خوانده نمی‌شود" in unescape(answer.content.decode())
+    kept = Plan.objects.get(pk=plan.pk)
+    assert (kept.min_profit, kept.cost_before_stopgap) == (500_000, 2_000_000)
+    assert (_now(plan)[:2], _site(plan)) == ((6_000_000, 9), 6_500_000) and kept.title != "تازه"
+
+    if page != 2:
+        _type(client, plan, page, min_profit="", cost_price="2900000")
+        assert (_now(plan)[:2], _site(plan)) == ((2_900_000, 9), 3_000_000), "who knows it may say"
         return
-    assert (_now(plan)[:2], _state(plan)) == ((6_000_000, 0), supplier_watch.STOPPED_FOR_LOSS)
     supplier_feed.save_shared_usdt_rate(100_000)
-    suppliers.says("first", 20, 5)
-    assert (_now(plan), _site(plan)) == ((2_000_000, 4, "first"), 3_000_000)
+    suppliers.says("second", 60, 9)
+    _type(client, plan, page, min_profit="")
+    assert Plan.objects.get(pk=plan.pk).min_profit is None
+    assert _state(plan) == supplier_watch.STOPPED_FOR_LOSS
 
 
 @pytest.mark.parametrize("page", [0, 1])

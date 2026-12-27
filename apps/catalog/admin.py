@@ -462,6 +462,13 @@ class PlanForm(KeepsNewerValues):
         typed = {"promo_price", "promo_starts_at", "promo_ends_at"} & {*self.changed_data}
         if typed and cleaned.get("promo_price") and end and end <= timezone.now():
             self.add_error("promo_ends_at", ValidationError(_("این تاریخ گذشته است."), "past"))
+        changed = {"min_profit", "cost_price"} & {*self.changed_data}
+        # Whoever types the cost as well has said what the shop cannot read.
+        if changed == {"min_profit"} and cleaned.get("min_profit", 0) is None:
+            try:
+                supplier_watch.check_least_profit_can_go(self.instance)
+            except supplier_watch.WatchServiceError as error:
+                self.add_error("min_profit", ValidationError(error.message, error.code))
         return cleaned
 
     def _post_clean(self) -> None:
