@@ -189,6 +189,14 @@ ROWS_ADDED = _(
 )
 
 
+SEE_IT_FIRST = _(
+    "این محصول از بیرون پنل عوض شده است. صفحه‌اش را باز و بررسی کنید و از همان‌جا منتشر کنید."
+)
+LEAVES_UNSEEN = _(
+    "محصول فعلی این پلن از بیرون پنل عوض شده است. اول صفحه‌ی آن محصول را باز، بررسی و ذخیره کنید."
+)
+
+
 def row_problems(row: PageRow) -> list[str]:
     """What this stored row lacks before its product may go live."""
     found = [message for _field, message in placeholders_in(row)]
@@ -282,6 +290,8 @@ class ProductForm(KeepsNewerValues):
     stored, or they would reach the page unasked.
     """
 
+    OUTSIDE: ClassVar[str] = "saved from outside"
+
     unseen: ClassVar[list[type[PageRow]]] = []
     # With the plans on the page, even only to look at, their formset asks for one on sale.
     plans_on_page: ClassVar[bool] = True
@@ -310,8 +320,23 @@ class ProductForm(KeepsNewerValues):
             ),
         }
 
+    def _sign(self, marks: dict[str, str]) -> str:
+        # A page that comes back keeps the mark of its first opening: it shows no row added since.
+        opened = getattr(self, "opened_outside", str(self.instance.outside_saved_at))
+        return super()._sign(marks | {self.OUTSIDE: opened})
+
+    def _opened_with(self, posted: str) -> dict[str, str] | None:
+        opened = super()._opened_with(posted)
+        self.opened_outside = (opened or {}).pop(self.OUTSIDE, "")
+        return opened
+
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean()
+        if saved := self.instance.outside_saved_at:
+            if not hasattr(self, "opened_outside"):
+                self._opened_with(cleaned.get(self.mark_name) or "")
+            if self.opened_outside == str(saved):
+                self.instance.outside_saved_at = None  # The operator has seen what came.
         main = self.cleaned_data.get("category")
         if main is not None and main in self.cleaned_data.get("additional_categories", ()):
             self.add_error(
@@ -481,6 +506,8 @@ class PlanForm(KeepsNewerValues):
         now = plan.select_for_update().get()
         if now.product_id not in product_ids:
             raise ValidationError(_("اطلاعات محصول تغییر کرده است. صفحه را دوباره باز کنید."))
+        if product and product.pk != now.product_id and now.product.outside_saved_at:
+            self.add_error("product", LEAVES_UNSEEN)
         return now
 
 
@@ -780,7 +807,7 @@ class CopySectionsForm(forms.Form):
         super().__init__(*args, **kwargs)
         others = Product.objects.exclude(pk__in=[target.pk for target in targets])
         self.fields["source"].queryset = (  # type: ignore[attr-defined]
-            others.filter(sections__isnull=False).distinct().order_by("name")
+            others.filter(sections__isnull=False, outside_saved_at=None).distinct().order_by("name")
         )
 
 
@@ -1508,15 +1535,21 @@ class ProductAdmin(
     # a CSRF token and enforce `permissions` for free, and publishing several
     # products at once is the commoner job anyway.
     @admin.action(description=_("انتشار"), permissions=["change"])
+    @transaction.atomic
     def publish(self, request: HttpRequest, queryset: QuerySet[Product]) -> None:
         """Publish each selected product the publishing rule allows, and name
         every reason for each one it does not."""
         ready = []
+        # A save from outside at this moment comes before all of this, or after it.
+        list(Product.objects.select_for_update().filter(pk__in=queryset.values("pk")))
         drafts = queryset.exclude(status=Product.Status.ACTIVE).prefetch_related(
             "specs", "plans", "sections", "questions"
         )
         for product in drafts:
-            if problems := product.publish_problems():
+            problems = (
+                [str(SEE_IT_FIRST)] if product.outside_saved_at else product.publish_problems()
+            )
+            if problems:
                 headline = gettext("«%(product)s» منتشر نشد.") % {
                     "product": f"\u2068{product}\u2069"
                 }

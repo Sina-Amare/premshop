@@ -334,14 +334,18 @@ def test_the_panels_name_passes_only_the_panel():
     assert {"location /static/", "location /media/"} <= set(panel)
 
 
-def test_only_the_panels_product_form_takes_a_large_body():
+def test_only_two_places_take_a_large_body():
     large = {
-        (server, place)
+        (server, place, line)
         for server, places in nginx_servers().items()
         for place, lines in places.items()
-        if "client_max_body_size 40m" in lines
+        for line in lines
+        if place and line.startswith("client_max_body_size")
     }
-    assert large == {("<PANEL_HOST> 443", "location /<ADMIN_PATH>catalog/product/")}
+    assert large == {
+        ("<PANEL_HOST> 443", "location /<ADMIN_PATH>catalog/product/", "client_max_body_size 40m"),
+        ("<SHOP_HOST> 443", "location /catalogue/", "client_max_body_size 13m"),
+    }
 
 
 def test_a_name_that_is_not_the_sites_gets_no_page():
