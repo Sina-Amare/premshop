@@ -69,13 +69,27 @@ def test_a_waiting_item_offers_missing_details_only_from_day_21(buyer, plan, ope
     assert offers(22) == ["supply_failure", "input_timeout"]
 
 
-def test_a_claim_offers_its_unused_day_refund_inside_the_warranty_only(buyer, plan, operator):
+def test_a_claim_offers_its_refund_inside_the_warranty_only(buyer, plan, operator):
     Product.objects.filter(pk=plan.product_id).update(warranty="none")
     _, item = delivered(buyer, plan, operator, expires_at=timezone.localdate() + timedelta(days=30))
     claim(item, operator, reason="stopped_early")
     body = signed_in(operator).get(delivery_url(item)).content.decode()
     assert cancel_url(item) not in body and offered(body) == []
     assert "پس از پایان گارانتی" in body
+
+
+def test_a_claims_refund_shows_the_products_own_exception_beside_the_amount(buyer, plan, operator):
+    """A product may be replaced only: the operator reads that before a cancellation that
+    cannot be undone. An item never delivered is refunded whatever the product says."""
+    note = "این محصول فقط گارانتی تعویض دارد و بازگشت وجه ندارد."
+    Product.objects.filter(pk=plan.product_id).update(refund_note=note)
+    _, item = delivered(buyer, plan, operator, expires_at=timezone.localdate() + timedelta(days=30))
+    claim(item, operator, reason="stopped_early")
+    client = signed_in(operator)
+    body = client.get(delivery_url(item)).content.decode()
+    assert note in body.split('<div id="cancel">')[1].split("</form>")[0]
+    _, waiting = queued(buyer, plan, operator)
+    assert note not in client.get(delivery_url(waiting)).content.decode()
 
 
 def test_a_delivered_item_without_a_claim_has_no_cancel_form(buyer, plan, operator):

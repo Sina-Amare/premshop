@@ -115,7 +115,7 @@ Reasons: `unpaid` (payment unverified), `paid` (its payment stays once delivered
 
 ## Paid cancellation, refunds and reconciliation
 
-`cancel_paid_item` cancels only for `supply_failure` (`A6`/`A8`), `input_timeout` (`A8`) or `warranty_refund` (`A11`), and records an owed `Refund` when its amount is positive. The first two, unreplaceable `details_failed`/`subscription_mismatch` chains and undated covered items owe the full paid amount, `price_snapshot − discount_share`; `stopped_early` owes the unused Tehran days, from the claim through `first_expires_on`, over all days from the period's start (10 of 30 days used: `96,667 × 20 ÷ 30 = 64,445` toman, half-up). Discount redemptions release only when every discounted item ends undelivered.
+`cancel_paid_item` cancels only for `supply_failure` (`A6`/`A8`), `input_timeout` (`A8`) or `warranty_refund` (`A11`), and records an owed `Refund` when its amount is positive. The first two and unreplaceable `details_failed`/`subscription_mismatch` chains owe the full paid amount, `price_snapshot − discount_share`; `stopped_early` owes the warranty's Tehran days left, from the claim through `warranty_ends_on`, over all its days from the period's start (10 of 30 days used: `96,667 × 20 ÷ 30 = 64,445` toman, half-up). Discount redemptions release only when every discounted item ends undelivered.
 
 `payments.services.execute_refunds` records one transfer for selected owed `Refund` rows: exact total, card/Sheba `destination_last4`, `bank_ref` and Tehran `executed_at`, moving each item to `REFUNDED` (`A12`). A transfer dated before its cancellation needs confirming. `return_transfer` (`A15`) makes a returned transfer's refunds owed again and keeps it as a `ReturnedTransfer`.
 

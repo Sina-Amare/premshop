@@ -151,7 +151,8 @@ def test_an_undated_product_that_stops_inside_its_warranty_can_be_claimed(
             assert f'value="{C}"' in client.get(delivery_url(item)).content.decode()
             assert file_in_panel(client, item, C).status_code == 302
         cancel(item, operator, "warranty_refund")
-    assert Refund.objects.get(order_item=item).amount == item.paid_amount
+    # The last covered day: one share of the warranty's days, from the delivery's to this one.
+    assert Refund.objects.get(order_item=item).amount == round(item.paid_amount / (days + 1))
 
 
 def test_an_undated_product_offers_no_claim_after_its_warranty(buyer, plan, operator):
@@ -381,15 +382,20 @@ def test_operator_can_file_an_undated_item_after_the_website_window(client, buye
     assert Refund.objects.get(order_item=item).amount == item.paid_amount
 
 
+@pytest.mark.parametrize(
+    "warranty, warranty_days, owed",
+    # The claim on the third day after delivery leaves 5 of 8 dates, or 27 of 30.
+    [("days_7", 7, 187500), ("full_period", 29, 270000)],
+)
 @pytest.mark.parametrize("extends", [True, False])
-def test_refund_for_a_late_failed_replacement_uses_the_original_claim_and_expiry(
-    client, buyer, plan, operator, extends
+def test_refund_for_a_late_failed_replacement_uses_the_original_claim_and_warranty(
+    client, buyer, plan, operator, extends, warranty, warranty_days, owed
 ):
     first = datetime(2026, 11, 3, 9, tzinfo=TEHRAN)
     plan.sale_price = 300000
     plan.save(update_fields=["sale_price"])
     with time_machine.travel(first, tick=False):
-        _, item = delivered(buyer, plan, operator, days=29)
+        _, item = delivered(buyer, plan, operator, warranty=warranty, days=29)
     original_end = first.date() + timedelta(days=29)
     with time_machine.travel(first + timedelta(days=3), tick=False):
         submit(item, buyer, C)
@@ -401,15 +407,15 @@ def test_refund_for_a_late_failed_replacement_uses_the_original_claim_and_expiry
         submit(item, buyer, A)
         item.refresh_from_db()
         assert item.first_expires_on == original_end and item.expires_at == expiry
-        assert item.warranty_ends_on < timezone.localdate()
+        assert item.warranty_ends_on == first.date() + timedelta(days=warranty_days)
         client.force_login(operator)
         preview = client.get(delivery_url(item))
-        assert [option[2] for option in preview.context["cancel_options"]] == [270000]
+        assert [option[2] for option in preview.context["cancel_options"]] == [owed]
         expected = event_id(item)
         cancel(item, operator, "warranty_refund", expected_event_id=expected)
         with pytest.raises(ValidationError):
             cancel(item, operator, "warranty_refund", expected_event_id=expected)
-    assert list(Refund.objects.filter(order_item=item).values_list("amount", flat=True)) == [270000]
+    assert list(Refund.objects.filter(order_item=item).values_list("amount", flat=True)) == [owed]
 
 
 def test_claim_reason_constraint_refuses_invalid_metadata(buyer, plan, operator):
