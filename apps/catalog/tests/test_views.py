@@ -115,7 +115,7 @@ def test_home_shows_products_without_a_second_category_directory(client, product
 
     assert "Claude Pro" in body
     assert "هوش مصنوعی" in body
-    assert "۱ محصول" in body, "category counts render in Persian digits"
+    assert "۱ سرویس" in body, "category counts render in Persian digits"
     assert 'class="v-discover"' not in body
     assert "پرفروش‌ترین" not in body
 
@@ -123,13 +123,13 @@ def test_home_shows_products_without_a_second_category_directory(client, product
 def test_home_empty_state_is_designed_not_blank(client):
     body = client.get(reverse("home")).content.decode()
 
-    assert "فعلاً محصولی برای فروش نداریم" in body
+    assert "فعلاً سرویسی برای فروش نداریم" in body
 
 
 def test_category_page_lists_its_products(client, category, product):
     body = client.get(reverse("category", args=[category.slug])).content.decode()
     assert "Claude Pro" in body
-    assert "۱ محصول" in body
+    assert "۱ سرویس" in body
 
 
 def test_a_category_without_a_description_uses_the_shops_own(client, category, product):
@@ -395,7 +395,7 @@ def test_product_with_no_available_plan_disables_the_button(client, category):
 
     assert ">ناموجود</button>" in body
     assert "بپرسید چه زمانی دوباره موجود می‌شود." in body
-    assert "این محصول فعلاً موجود نیست" not in body
+    assert "این سرویس فعلاً موجود نیست" not in body
 
 
 # Attributes allowed after the class: a discount with an end carries data-left.
@@ -454,7 +454,7 @@ def test_home_groups_products_under_their_department(client, category, product):
 
     assert shelf_headings(body) == ["هوش مصنوعی", "گیفت کارت"], "one per department, in order"
     catalog = body.split('id="products"', 1)[1].split("</main>", 1)[0]
-    assert re.findall(r"<p>([۰-۹]+) محصول</p>", catalog) == ["۱", "۱"]
+    assert re.findall(r"<p>([۰-۹]+) سرویس</p>", catalog) == ["۱", "۱"]
     # Each department's banner is one link to its own page, whether or not every card is shown.
     assert re.findall(r'class="v-dept-more" href="(/c/[^"]+/)"', catalog) == ["/c/ai/", "/c/gift/"]
     assert re.findall(r'class="v-view-all" href="/c/[^"]+/"', body) == []
@@ -504,7 +504,7 @@ def test_product_page_suggests_other_products(client, category, product):
     elsewhere = make_product(Category.objects.create(name="گیفت کارت", slug="gift"), "steam-gift")
 
     body = client.get(reverse("product", args=[product.slug])).content.decode()
-    suggested = body.split("محصولات دیگر", 1)[1].split("</section>", 1)[0]
+    suggested = body.split("سرویس‌های دیگر", 1)[1].split("</section>", 1)[0]
 
     assert f'href="/p/{sibling.slug}/"' in suggested
     assert f'href="/p/{elsewhere.slug}/"' in suggested, "any department, not only this one"
@@ -646,7 +646,7 @@ def test_search_finds_sloppy_arabic_keyboard_input(client, product):
     body = client.get(reverse("search") + "?q=كلاود").content.decode()  # arabic kaf
 
     assert "Claude Pro" in body
-    assert "۱ محصول" in body
+    assert "۱ سرویس" in body
 
 
 def test_search_miss_is_a_designed_empty_state(client, product):
@@ -691,10 +691,10 @@ def test_the_words_around_a_product_name_do_not_sink_the_search(client, category
 def test_a_search_miss_names_the_query_and_offers_the_catalogue(client, product):
     body = client.get(reverse("search"), {"q": "xbox"}).content.decode()
 
-    assert "محصولی پیدا نکردیم" in body
+    assert "سرویسی پیدا نکردیم" in body
     assert '<bdi class="v-query">xbox</bdi>' in body
     assert "دنبال سرویس دیگری هستید؟ در تلگرام از ما بپرسید." in body
-    assert "این محصولات را هم ببینید:" in body
+    assert "این سرویس‌ها را هم ببینید:" in body
     assert f'href="{product.get_absolute_url()}"' in body
 
 

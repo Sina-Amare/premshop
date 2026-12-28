@@ -241,7 +241,7 @@ def open_home(browser, live_server, viewport):
     context = browser.new_context(viewport=viewport)
     page = context.new_page()
     page.goto(f"{live_server.url}/")
-    return context, page, page.get_by_role("combobox", name="جستجو در محصولات")
+    return context, page, page.get_by_role("combobox", name="جستجو در سرویس‌ها")
 
 
 @pytest.mark.browser
@@ -455,7 +455,7 @@ def test_without_javascript_the_search_is_as_it_was(browser, live_server, shelf)
     page = context.new_page()
     try:
         page.goto(f"{live_server.url}/")
-        field = page.get_by_role("searchbox", name="جستجو در محصولات")
+        field = page.get_by_role("searchbox", name="جستجو در سرویس‌ها")
         field.fill("spot")
         page.wait_for_timeout(400)
         expect(page.locator("#search-suggest")).to_be_hidden()

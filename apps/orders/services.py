@@ -420,12 +420,16 @@ def open_customer_claim(
         raise PermissionDenied
     item = _locked_item(Order.objects.filter(pk=order_id, user_id=account.pk), item_id)
     if _input_replay(
-        item, expected_event_id, OrderItem.Status.DELIVERED, OrderItem.Status.REPLACEMENT_REQUESTED
+        item,
+        expected_event_id,
+        OrderItem.Status.DELIVERED,
+        OrderItem.Status.REPLACEMENT_REQUESTED,
+        customer=True,
     ):
         latest = item.events.latest("pk")
         if latest.actor == OrderItemEvent.Actor.CUSTOMER and latest.actor_user_id == account.pk:
             return item
-        raise ValidationError(gettext_lazy("وضعیت محصول تغییر کرده است. صفحه را دوباره باز کنید."))
+        raise ValidationError("وضعیت این خرید تغییر کرده است. صفحه را دوباره باز کنید.")
     if reason not in OrderItemEvent.ClaimReason.values:
         raise ValidationError(gettext_lazy("یکی از دلیل‌ها را انتخاب کنید."))
     if reason not in available_claim_reasons(item):
@@ -1222,7 +1226,7 @@ def _discount(
         Decimal(0),
     )
     if eligible <= 0:
-        raise ValidationError("این کد تخفیف شامل محصولات این سفارش نمی‌شود.")
+        raise ValidationError("این کد تخفیف شامل این سفارش نمی‌شود.")
     amount = (
         (eligible * code.value / 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)
         if code.kind == DiscountCode.Kind.PERCENT
@@ -1273,18 +1277,18 @@ def _price(
     for line in sorted(lines, key=lambda line: line.plan.pk or 0):
         plan = plans.get(line.plan.pk or 0)
         if plan is None or not plan.is_available or not plan.product.is_public:
-            raise ValidationError("این محصول فعلاً موجود نیست.")
+            raise ValidationError("این سرویس فعلاً موجود نیست.")
         plan.validate_input_configuration()
         if type(line.quantity) is not int or not 1 <= line.quantity <= plan.max_quantity:
-            raise ValidationError("تعداد این محصول را در سبد خرید درست کنید.")
+            raise ValidationError("تعداد انتخابی را در سبد خرید اصلاح کنید.")
         if plan.stock_left == 0:
             raise ValidationError(
-                "محصول «%(plan)s» فعلاً موجود نیست. برای ادامه‌ی خرید، آن را از سبد خرید حذف کنید.",
+                "«%(plan)s» فعلاً موجود نیست. برای ادامه‌ی خرید، آن را از سبد خرید حذف کنید.",
                 params={"plan": plan.name_in_shop},
             )
         if plan.stock_left is not None and plan.stock_left < line.quantity:
             raise ValidationError(
-                "تعداد انتخابی بیشتر از موجودی این محصول است. تعداد را در سبد خرید کمتر کنید."
+                "تعداد انتخابی بیشتر از موجودی است. تعداد را در سبد خرید کمتر کنید."
             )
         value = "" if line.customer_input is None else line.customer_input
         if not isinstance(value, str) or len(value) > 2000:
@@ -1317,7 +1321,7 @@ def _plans(ids: Sequence[int], *, lock: bool) -> dict[int, Plan]:
     )
     if any(plan.product_id not in product_ids for plan in plans):
         raise ValidationError(
-            "مشخصات این محصول تغییر کرده است. صفحه را دوباره باز کنید تا اطلاعات جدید را ببینید."
+            "مشخصات این سرویس تغییر کرده است. صفحه را دوباره باز کنید تا اطلاعات جدید را ببینید."
         )
     return {plan.pk: plan for plan in plans}
 
@@ -1927,7 +1931,9 @@ def _locked_item(
     return item
 
 
-def _input_replay(item: OrderItem, expected_event_id: int, before: str, after: str) -> bool:
+def _input_replay(
+    item: OrderItem, expected_event_id: int, before: str, after: str, *, customer: bool = False
+) -> bool:
     latest = item.events.order_by("-pk").first()
     if latest is not None and latest.pk == expected_event_id:
         return False
@@ -1935,6 +1941,8 @@ def _input_replay(item: OrderItem, expected_event_id: int, before: str, after: s
         previous = item.events.filter(pk__lt=latest.pk).order_by("-pk").first()
         if previous is not None and previous.pk == expected_event_id:
             return True
+    if customer:
+        raise ValidationError("وضعیت این خرید تغییر کرده است. صفحه را دوباره باز کنید.")
     raise ValidationError(gettext_lazy("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
 
 
@@ -2022,7 +2030,11 @@ def _receive_input(
         then=lambda _order: holiday.lock(),
     )
     if _input_replay(
-        item, expected_event_id, OrderItem.Status.AWAITING_INPUT, OrderItem.Status.QUEUED
+        item,
+        expected_event_id,
+        OrderItem.Status.AWAITING_INPUT,
+        OrderItem.Status.QUEUED,
+        customer=customer_input is not None,
     ):
         # Only the customer's own repeat; after the operator's receipt their input went nowhere.
         receipt = item.events.latest("pk")
@@ -2030,20 +2042,20 @@ def _receive_input(
             OrderItemEvent.Actor.CUSTOMER,
             account.pk,
         ):
-            raise ValidationError(gettext_lazy("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
+            raise ValidationError("وضعیت این خرید تغییر کرده است. صفحه را دوباره باز کنید.")
         return item
     if (
         item.status != OrderItem.Status.AWAITING_INPUT
         or item.paid_at is None
         or (item.due_at is None) != first
     ):
+        if customer_input is not None:
+            raise ValidationError("الان برای این خرید اطلاعاتی نخواسته‌ایم.")
         raise ValidationError(gettext_lazy("الان برای این محصول از مشتری اطلاعاتی نخواسته‌ایم."))
     fields = ["status", "due_at", "input_received_at", "sla_paused_at"]
     if customer_input is not None:
         if not can_submit_customer_input(item):
-            raise ValidationError(
-                gettext_lazy("الان برای این محصول از مشتری اطلاعاتی نخواسته‌ایم.")
-            )
+            raise ValidationError("الان برای این خرید اطلاعاتی نخواسته‌ایم.")
         item.customer_input = normalize_customer_input(
             item.product_snapshot["input_type"], customer_input
         )

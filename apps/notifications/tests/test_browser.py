@@ -73,7 +73,7 @@ def test_order_email_previews(browser, live_server, settings, monkeypatch, width
         "payment_confirmed": "پرداخت تأیید شد",
         "payment_undone": "پرداخت این سفارش را اشتباهی ثبت کرده بودیم",
         "input_requested": "برای فعال‌سازی به اطلاعات شما نیاز داریم",
-        "delivery_completed": "محصول تحویل شد",
+        "delivery_completed": "{product_name} تحویل شد",
         "replacement_rejected": "درخواست تعویض رد شد",
         "supply_delayed": "زمان تحویل تغییر کرد",
         "item_cancelled": "خرید لغو شد",
@@ -92,7 +92,12 @@ def test_order_email_previews(browser, live_server, settings, monkeypatch, width
                 url = f"{live_server.url}/dev/emails/{name}/"
                 page.goto(url)
                 expect(page).to_have_url(url)
-                expect(page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
+                expected = (
+                    heading.format(product_name=str(data["product_name"]).strip())
+                    if "{product_name}" in heading
+                    else heading
+                )
+                expect(page.get_by_role("heading", name=expected, exact=True)).to_be_visible()
                 expect(page.get_by_role("link", name="مشاهده‌ی سفارش")).to_have_attribute(
                     "href", str(data["order_url"])
                 )

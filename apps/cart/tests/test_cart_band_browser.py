@@ -57,7 +57,7 @@ def test_on_a_desktop_the_back_link_sits_under_the_items(browser, live_server, s
         expect(page.locator(".v-cart__count")).to_be_visible()
         page.goto(live_server.url + "/cart/")
         expect(page.locator(".cart-back")).to_have_count(1)
-        expect(page.locator(".cart-lines .cart-back")).to_have_text("بازگشت به محصولات")
+        expect(page.locator(".cart-lines .cart-back")).to_have_text("بازگشت به سرویس‌ها")
         expect(page.locator(".cart-hero .cart-art")).to_be_visible()
     finally:
         context.close()

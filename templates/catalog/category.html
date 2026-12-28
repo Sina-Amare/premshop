@@ -14,7 +14,7 @@
   <span class="v-category-icon">{% include 'storefront/category-icon.html' with department=category only %}</span>
   <div class="v-dept-hero__text">
     <h1 data-preview-field="name" class="page-head__title">{{ category.name }}</h1>
-    {% if products %}<p class="v-dept-hero__count">{{ products|length|fa_digits }} محصول</p>{% endif %}
+    {% if products %}<p class="v-dept-hero__count">{{ products|length|fa_digits }} سرویس</p>{% endif %}
   </div>
   <span class="v-dept-art">{% include 'storefront/dept-art.html' with department=category only %}</span>
 </header>
@@ -30,15 +30,15 @@
 
 {% if products %}
   {# Each card's name is an h3; without this the outline jumps from the h1. #}
-  <h2 class="sr-only">محصولات {{ category.name }}</h2>
+  <h2 class="sr-only">سرویس‌های {{ category.name }}</h2>
   <div class="grid">
     {% for product in products %}{% include "catalog/_card.html" with product=product first=forloop.first in_category=True %}{% endfor %}
     {% include "catalog/_request_product.html" %}
   </div>
 {% else %}
   <div class="card empty">
-    <p class="prose flush">فعلاً محصولی در این دسته نداریم.</p>
-    <a class="btn btn--secondary" href="{% url 'home' %}">دیدن محصولات</a>
+    <p class="prose flush">فعلاً سرویسی در این دسته نداریم.</p>
+    <a class="btn btn--secondary" href="{% url 'home' %}">دیدن سرویس‌ها</a>
   </div>
 {% endif %}
 

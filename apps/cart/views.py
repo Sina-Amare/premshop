@@ -99,7 +99,7 @@ def _change(request: HttpRequest, operation: Callable[..., object]) -> HttpRespo
         )
         data = _state(request, plans)
         plan = next((plan for plan in plans if plan.pk == kwargs["plan_id"]), None)
-        name = f"{plan.product.name}، {plan.title}" if plan else "محصول"
+        name = f"{plan.product.name}، {plan.title}" if plan else "این مورد"
         removed = operation is services.remove_from_cart or kwargs.get("quantity") == 0
         if removed:
             data["message"] = f"{name} از سبد خرید حذف شد."
@@ -110,7 +110,7 @@ def _change(request: HttpRequest, operation: Callable[..., object]) -> HttpRespo
             # Worded as the cart page's summary; where that shows a dash, the toast states no total.
             cart = services.cart_summary(services.get_cart(request))
             if cart.has_purchasable_items:
-                label = "جمع سبد خرید" if cart.ready else "جمع محصولات آماده‌ی خرید"
+                label = "جمع سبد خرید" if cart.ready else "جمع موارد آماده‌ی خرید"
                 # A no-break space keeps «تومان» on the figure's line in every browser.
                 total = format_toman(cart.total).replace(" ", "\u00a0")
                 data["total"] = f"{label}: {total}"

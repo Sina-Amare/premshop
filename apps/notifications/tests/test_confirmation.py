@@ -520,9 +520,9 @@ def test_a_discounted_receipt_lists_the_subtotal_and_names_the_code(buyer, plan)
     DiscountCode.objects.create(code="SAVE10", kind="fixed", value=10000)
     order = place_order(user=buyer, lines=[OrderLine(plan, 1)], discount_code="SAVE10")
     _subject, text, html = services.render_confirmation(order)
-    assert "جمع محصولات: " in text and "تومان، با کد SAVE10" in text
-    assert "جمع محصولات: " in html and "SAVE10" in html
+    assert "جمع کل: " in text and "تومان، با کد SAVE10" in text
+    assert "جمع کل: " in html and "SAVE10" in html
     plain = place_order(
         user=User.objects.create_user("plain@example.test"), lines=[OrderLine(plan, 1)]
     )
-    assert "جمع محصولات" not in services.render_confirmation(plain)[1]
+    assert "جمع کل" not in services.render_confirmation(plain)[1]

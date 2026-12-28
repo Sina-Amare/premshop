@@ -49,7 +49,7 @@ def test_code_login_combines_existing_cart_and_shows_reduction(client, buyer, pl
     client.post("/cart/add/", {"plan": plan.pk, "quantity": 2})
     response = sign_in_by_code(client, buyer.phone, follow=True, next="/cart/")
     assert (
-        "تعداد بعضی محصولات سبد خریدتان را تا سقف خرید هر سفارش کم کردیم."
+        "تعداد بعضی موارد سبد خریدتان را تا سقف خرید هر سفارش کم کردیم."
         in response.content.decode()
     )
     assert account.items.get().quantity == 3
@@ -66,7 +66,7 @@ def test_the_reduction_notice_shows_on_the_storefront_page_a_guest_signed_in_fro
     here = "/" if target == "home" else plan.product.get_absolute_url()
     response = sign_in_by_code(client, buyer.phone, follow=True, next=here)
     assert response.redirect_chain[-1][0] == here
-    assert response.content.decode().count("تعداد بعضی محصولات سبد خریدتان") == 1
+    assert response.content.decode().count("تعداد بعضی موارد سبد خریدتان") == 1
 
 
 def test_browser_restart_restores_guest_cart_but_other_browser_cannot_read_it(client, plan):

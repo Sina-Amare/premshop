@@ -100,7 +100,7 @@ def test_the_centre_shows_the_first_service_without_a_script(client, shop):
 
     assert shop.category.name in core and f"<bdi>{shop.name}</bdi>" in core
     assert "۱,۳۹۰,۰۰۰" in core and "تحویل تا ۱۲ ساعت" in core
-    assert f'href="{shop.get_absolute_url()}"' in core and "دیدن محصول" in core
+    assert f'href="{shop.get_absolute_url()}"' in core and "دیدن سرویس" in core
 
 
 def test_a_logo_carries_the_price_its_discount_ends_into(client, shop):
@@ -282,7 +282,7 @@ def test_every_faq_answer_is_short(client, shop):
 def test_the_faq_says_a_refund_after_delivery_pays_for_the_days_left_of_the_warranty(client, shop):
     body = client.get(reverse("faq")).content.decode()
     assert "اگر اشتراکم وسط دوره قطع بشه، چی می‌شه؟" in body
-    assert "مبلغ روزهای باقی‌مونده از گارانتی رو برمی‌گردونیم؛ به‌جز محصولاتی که فقط" in body
+    assert "مبلغ روزهای باقی‌مونده از گارانتی رو برمی‌گردونیم؛ به‌جز سرویس‌هایی که فقط" in body
 
 
 def test_the_home_page_and_the_faq_share_one_card_and_one_answer_per_question(client, shop):
