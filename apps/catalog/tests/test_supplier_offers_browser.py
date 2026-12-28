@@ -770,7 +770,7 @@ def test_the_head_keeps_its_height_while_a_refresh_waits_and_runs(
     waiting = head.bounding_box()
     jobs.filter(supplier__key="primary").update(status=status.SUCCEEDED)
     jobs.filter(supplier__key="second").update(status=status.RUNNING)
-    expect(progress).to_have_text("در حال به‌روزرسانی · ۱ از ۲ انجام شد", timeout=15_000)
+    expect(progress).to_have_text("در حال به‌روزرسانی، ۱ از ۲ انجام شد", timeout=15_000)
     expect(page.locator("[data-supplier-progress]")).to_be_visible()
     assert head.bounding_box() == waiting
     jobs.all().delete()
@@ -795,7 +795,7 @@ def test_the_result_of_a_refresh_is_read_out_and_told_once(
     here = offers_url() if place == "offers" else reverse("admin:catalog_product_supplier")
     page = open_panel(f"{here}?batch={batch}")
     expect(page.locator("[data-supplier-job-banner]")).to_have_text(
-        "در حال به‌روزرسانی · ۰ از ۲ انجام شد"
+        "در حال به‌روزرسانی، ۰ از ۲ انجام شد"
     )
     stay_here(page)
     jobs = SupplierRefreshJob.objects
@@ -832,8 +832,8 @@ def _next_look(page: Page) -> None:
 @pytest.mark.parametrize(
     "place,waits,moves",
     [
-        ("offers", "۱ فهرست در صف", "در حال به‌روزرسانی · ۰ از ۱ انجام شد"),
-        ("directory", "۱ فهرست در صف", "در حال به‌روزرسانی · ۰ از ۱ انجام شد"),
+        ("offers", "۱ فهرست در صف", "در حال به‌روزرسانی، ۰ از ۱ انجام شد"),
+        ("directory", "۱ فهرست در صف", "در حال به‌روزرسانی، ۰ از ۱ انجام شد"),
         # One supplier's page follows its own list, so there is nothing to count.
         ("supplier", "", "در حال دریافت"),
     ],

@@ -80,7 +80,8 @@ def _item_label(item: OrderItem) -> str:
     product = str(item.product_snapshot.get("name") or "")
     plan_title = str(item.product_snapshot.get("plan_title") or "")
     if product and plan_title:
-        return f"{isolate_name(product)} · {isolate_name(plan_title)}"
+        # Never a middle dot before a number: «· ۱ ماهه» reads as «۱۰ ماهه».
+        return f"{isolate_name(product)}، {isolate_name(plan_title)}"
     return isolate_name(product or plan_title)
 
 
@@ -110,7 +111,7 @@ def _summarize_items(items: Sequence[OrderItem], *, max_groups: int = 4) -> str:
         parts.append(
             f"و {to_persian_digits(len(rest))} محصول دیگر ({to_persian_digits(units)} عدد)"
         )
-    return "، ".join(parts)
+    return "؛ ".join(parts)
 
 
 def _moment(dt: datetime) -> str:
@@ -1151,13 +1152,13 @@ def build_daily_report(
     unread_urgent = unread_alerts.filter(severity=SupplierAlert.Severity.URGENT).count()
 
     # Format clean sections
-    title = f"گزارش روزانه‌ی پرم‌شاپ · {format_jalali(report_day)}"
+    title = f"گزارش روزانه‌ی پرم‌شاپ، {format_jalali(report_day)}"
     parts = [f"<b>{emoji.REPORT} {escape(title)}</b>"]
 
     # Section 1: Day's activity
     sales_lines: list[str] = []
     if paid_orders_count:
-        line = f"سفارش پرداخت‌شده: {to_persian_digits(paid_orders_count)} · {_toman(revenue_today)}"
+        line = f"سفارش پرداخت‌شده: {to_persian_digits(paid_orders_count)} مورد، {_toman(revenue_today)}"
         if discount_today:
             line += f" (تخفیف: {_toman(discount_today)})"
         sales_lines.append(line)
@@ -1166,13 +1167,13 @@ def build_daily_report(
 
     if undone_count:
         sales_lines.append(
-            f"پرداخت لغوشده: {to_persian_digits(undone_count)} · {_toman(undone_amount)}"
+            f"پرداخت لغوشده: {to_persian_digits(undone_count)} مورد، {_toman(undone_amount)}"
         )
 
     if delivered_count or replaced_count:
         deliv = f"تحویل‌شده: {to_persian_digits(delivered_count)} مورد"
         if replaced_count:
-            deliv += f" · تعویض: {to_persian_digits(replaced_count)} مورد"
+            deliv += f"، تعویض: {to_persian_digits(replaced_count)} مورد"
         sales_lines.append(deliv)
     else:
         sales_lines.append("تحویل‌شده: ۰")
@@ -1195,22 +1196,22 @@ def build_daily_report(
         sales_lines.append(f"لغو پس از پرداخت: {to_persian_digits(cancelled_today)} مورد")
     if refunds_sent_count:
         sales_lines.append(
-            f"بازپرداخت واریزشده: {to_persian_digits(refunds_sent_count)} مورد · "
+            f"بازپرداخت واریزشده: {to_persian_digits(refunds_sent_count)} مورد، "
             f"{_toman(refunds_sent_amount)}"
         )
     if backdated_count:
         sales_lines.append(
-            f"بازپرداخت ثبت‌شده برای روزهای قبل: {to_persian_digits(backdated_count)} مورد · "
+            f"بازپرداخت ثبت‌شده برای روزهای قبل: {to_persian_digits(backdated_count)} مورد، "
             f"{_toman(backdated_amount)}"
         )
     if refunds_returned_count:
         sales_lines.append(
-            f"بازپرداخت برگشت‌خورده: {to_persian_digits(refunds_returned_count)} مورد · "
+            f"بازپرداخت برگشت‌خورده: {to_persian_digits(refunds_returned_count)} مورد، "
             f"{_toman(refunds_returned_amount)}"
         )
     if late_return_count:
         sales_lines.append(
-            f"برگشت ثبت‌شده برای روزهای قبل: {to_persian_digits(late_return_count)} مورد · "
+            f"برگشت ثبت‌شده برای روزهای قبل: {to_persian_digits(late_return_count)} مورد، "
             f"{_toman(late_return_amount)}"
         )
     parts.append(

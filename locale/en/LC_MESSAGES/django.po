@@ -1840,8 +1840,8 @@ msgstr "Destination's last four digits"
 msgid "کارت"
 msgstr "Card"
 
-msgid "محصول %(item)s · %(amount)s · %(status)s"
-msgstr "Item %(item)s · %(amount)s · %(status)s"
+msgid "محصول %(item)s، %(amount)s، %(status)s"
+msgstr "Item %(item)s, %(amount)s, %(status)s"
 
 msgid "این سفارش پرداخت تأییدشده ندارد."
 msgstr "This order has no confirmed payment."
@@ -4800,7 +4800,7 @@ msgid "خلاصه‌ی وضعیت تأمین‌کننده‌ها"
 msgstr "Supplier status overview"
 
 #, python-format
-msgid "در حال به‌روزرسانی · %(done)s از %(total)s انجام شد"
+msgid "در حال به‌روزرسانی، %(done)s از %(total)s انجام شد"
 msgstr "Refreshing · %(done)s of %(total)s done"
 
 msgid "صفحه را دوباره باز کنید تا وضعیت جدید را ببینید."

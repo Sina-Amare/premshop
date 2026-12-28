@@ -133,9 +133,9 @@ class RefundTransferForm(DestinationForm, ManualPaymentForm):
         transfers = [
             (
                 row.pk,
-                _("محصول %(item)s · %(amount)s · %(status)s")
+                _("محصول %(item)s، %(amount)s، %(status)s")
                 % {
-                    "item": f"{to_panel_digits(places[row.order_item_id])} · \u2068{row.order_item.product_snapshot.get('name', '')}\u2069{_('،')} \u2068{row.order_item.product_snapshot.get('plan_title', '')}\u2069",
+                    "item": f"{to_panel_digits(places[row.order_item_id])}{_('،')} \u2068{row.order_item.product_snapshot.get('name', '')}\u2069{_('،')} \u2068{row.order_item.product_snapshot.get('plan_title', '')}\u2069",
                     "amount": panel_toman(row.amount),
                     "status": row.get_status_display(),
                 },

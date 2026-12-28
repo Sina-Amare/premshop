@@ -825,7 +825,7 @@ def test_the_supply_pages_say_that_no_list_is_read_in_place_of_a_progress(
     assert not any(notice(page) for page in waiting)
     for page in (DIRECTORY, OFFERS):
         assert not notice(page)
-        assert progress(page) == "در حال به‌روزرسانی · ۰ از ۱ انجام شد"
+        assert progress(page) == "در حال به‌روزرسانی، ۰ از ۱ انجام شد"
     assert not notice(own_page) and progress(own_page) == "در حال دریافت"
     assert flag() is False
     cache.clear()

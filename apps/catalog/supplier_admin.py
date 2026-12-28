@@ -272,7 +272,7 @@ def _rate_i18n_payload() -> dict[str, Any]:
         "currency": gettext("تومان"),
         "invalidRate": gettext("نرخ تتر را به تومان و بدون اعشار وارد کنید، مثل ۹۵,۰۰۰."),
         "dirShowingPattern": gettext("نمایش %(shown)s از %(total)s تأمین‌کننده"),
-        "batchProgressPattern": gettext("در حال به‌روزرسانی · %(done)s از %(total)s انجام شد"),
+        "batchProgressPattern": gettext("در حال به‌روزرسانی، %(done)s از %(total)s انجام شد"),
         "batchWaitingPattern": gettext("%(count)s فهرست در صف"),
         "refreshDoneMessage": gettext("به‌روزرسانی تمام شد."),
         "pollErrorText": gettext("صفحه را دوباره باز کنید تا وضعیت جدید را ببینید."),
