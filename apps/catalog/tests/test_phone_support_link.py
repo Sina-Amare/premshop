@@ -124,7 +124,7 @@ def test_on_a_phone_the_faq_moves_into_the_categories_list(browser, live_server,
         page.goto(url)
         expect(page.locator(".v-navline a[href='/faq/']:visible")).to_have_count(0)
         page.locator(".v-mobile-cats summary").click()
-        menu = page.get_by_role("navigation", name="دسته‌بندی محصولات در موبایل")
+        menu = page.get_by_role("navigation", name="دسته‌بندی سرویس‌ها در موبایل")
         last = menu.get_by_role("link").last
         expect(last).to_have_text("سؤال‌های پرتکرار")
         expect(last).to_be_in_viewport(ratio=1)
