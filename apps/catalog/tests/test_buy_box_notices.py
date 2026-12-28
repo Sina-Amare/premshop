@@ -18,7 +18,7 @@ from apps.catalog.models import Category, Plan, Product
 from apps.orders import holiday
 from apps.orders.holiday import CHECKOUT_CLOSED, CHECKOUT_CLOSED_WITH_CART
 
-TELEGRAM = "پس از پرداخت، برای فعال‌سازی این محصول باید در تلگرام با پشتیبانی هماهنگ کنید."
+TELEGRAM = "پس از پرداخت، برای فعال‌سازی باید در تلگرام با پشتیبانی هماهنگ کنید."
 WIDTHS = pytest.mark.parametrize("width", [390, 1440])
 
 

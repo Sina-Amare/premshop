@@ -48,7 +48,7 @@ CASES = [
     ("refunded", "بازگشت وجه انجام شد", "neutral", "به حسابتان واریز شد", False),
     ("mixed", "در انتظار اطلاعات شما", "time", "به اطلاعات شما نیاز داریم", True),
     ("mixed_refund", "در انتظار بازگشت وجه", "time", "به شما برمی‌گردانیم", True),
-    ("empty", "لغوشده", "danger", "این سفارش محصولی ندارد", False),
+    ("empty", "لغوشده", "danger", "موردی در این سفارش نیست", False),
 ]
 
 
@@ -238,7 +238,7 @@ def test_page_headings_match_status_delivery_and_purchase_sections(
     assert fragment in titles[0]
     delivered = any(item.delivered_at for item in order.items.all())
     delivery, review = (["اطلاعات تحویل"], ["نظر شما"]) if delivered else ([], [])
-    assert titles[1:] == [*delivery, "محصولات و مبلغ سفارش", *review]
+    assert titles[1:] == [*delivery, "جزئیات و مبلغ سفارش", *review]
 
 
 def test_a_cancelled_unpaid_order_says_where_to_turn_with_money_already_sent(
@@ -247,7 +247,7 @@ def test_a_cancelled_unpaid_order_says_where_to_turn_with_money_already_sent(
     card = card_of(page(client, buyer, order_for_state(buyer, plan, operator, "cancelled")))
     assert "پرداختی برای آن ثبت نشده بود." in card
     assert "اگر مبلغی واریز کرده‌اید" in card and support.details()["telegram_url"] in card
-    assert "دیدن محصولات" in card
+    assert "دیدن سرویس‌ها" in card
 
 
 def test_cancelling_warns_a_customer_who_has_already_sent_the_money(client, buyer, plan, operator):
@@ -290,7 +290,7 @@ def test_supply_failure_shows_the_net_paid_amount_and_asks_for_a_card_in_the_cus
     figure = format_toman(refund.amount, with_unit=False)
     assert (
         figure in card
-        and "خرید سرویس نمونه را لغو کردیم چون نتوانستیم محصول را تهیه کنیم." in text(card)
+        and "خرید سرویس نمونه را لغو کردیم چون نتوانستیم آن را تهیه کنیم." in text(card)
     )
     assert "شماره‌ی کارت یا شبای حسابی به نام خودتان" in card and "تا یک روز کاری" in card
     assert "هیچ‌وقت رمز کارت یا رمز پویا را از شما نمی‌خواهد." in card
@@ -429,7 +429,7 @@ def test_a_paused_unit_and_running_units_of_one_plan_each_keep_their_own_line(
     assert when(second) in purchase and when(third) in purchase and when(frozen) not in purchase
     # Where no line prints a date, the three units stay one row.
     assert listed.count('class="order-line__facts"') == 1 and "تعداد: ۳" in listed
-    assert screen.count("محصول</th>") == 1 and "تعداد: ۳" in screen
+    assert screen.count("سرویس</th>") == 1 and "تعداد: ۳" in screen
     lines = invoice.context["invoice_data"]["lines"]
     assert len(lines) == 1 and lines[0]["quantity"] == "۳"
     assert body.count('class="order-terms__item"') == 1
@@ -503,7 +503,7 @@ def test_late_items_promised_at_different_times_each_keep_their_own_time(
         body = page(client, buyer, late_pair(buyer, plan, operator, earlier, later))
     said = text(card_of(body))
     assert "تأخیر در تحویل" in said and "زمان تحویل سرویس نمونه، سرویس دوم گذشته است" in said
-    assert "زمان تحویل هر محصول را در بخش «محصولات و مبلغ سفارش» ببینید." in said
+    assert "زمان تحویل هر مورد را در بخش «جزئیات و مبلغ سفارش» ببینید." in said
     # One date would promise the later product the earlier time.
     assert when(earlier) not in said and when(later) not in said
     purchase = text(purchase_of(body))
@@ -525,7 +525,7 @@ def test_late_units_of_one_plan_promised_at_different_times_get_a_line_each(
     assert when(earlier) not in said
     # One product name, two purchases: the sentence must not say "each of them" of one name.
     assert "زمان تحویل سرویس نمونه گذشته است" in said
-    assert "بابت تأخیر عذرخواهی می‌کنیم. زمان تحویل هر محصول" in said
+    assert "بابت تأخیر عذرخواهی می‌کنیم. زمان تحویل هر مورد" in said
     purchase = purchase_of(body)
     assert purchase.count('class="order-line__facts"') == 2
     for due in (earlier, later):
@@ -542,7 +542,7 @@ def test_late_items_promised_at_the_same_time_keep_the_dated_apology(client, buy
     said = text(card_of(body))
     assert "زمان تحویل سرویس نمونه، سرویس دوم گذشته است" in said
     assert f"قرار بود تا {when(due)} تحویل بدهیم." in said
-    assert "زمان تحویل هر محصول" not in said
+    assert "زمان تحویل هر مورد" not in said
 
 
 def test_the_website_form_is_the_only_primary_action_while_every_awaited_item_takes_it(
@@ -694,7 +694,7 @@ def test_two_refunds_owed_name_each_product_with_its_own_reason_and_amount(
     body = page(client, buyer, items[0].order)
     card = text(card_of(body))
     assert format_toman(Decimal(500000), with_unit=False) in card
-    assert "خرید سرویس نمونه را لغو کردیم چون نتوانستیم محصول را تهیه کنیم." in card
+    assert "خرید سرویس نمونه را لغو کردیم چون نتوانستیم آن را تهیه کنیم." in card
     assert (
         "خرید سرویس دوم را لغو کردیم چون اطلاعات فعال‌سازی تا پایان مهلت به دستمان نرسید." in card
     )
@@ -859,7 +859,7 @@ def test_order_detail_keeps_purchase_and_quiet_records_in_reading_order(
 def test_subtotal_row_appears_only_beside_a_discount(client, buyer, plan, operator):
     order = order_for_state(buyer, plan, operator, "unpaid")
     body = page(client, buyer, order)
-    assert "جمع محصولات" not in body
+    assert "جمع کل" not in body
     assert body.count("data-order-total") == 1
     Order.objects.filter(pk=order.pk).update(
         discount_amount=Decimal("10000"),
@@ -867,7 +867,7 @@ def test_subtotal_row_appears_only_beside_a_discount(client, buyer, plan, operat
         discount_snapshot={"code": "SAVE"},
     )
     body = page(client, buyer, order)
-    assert "جمع محصولات" in body and "تخفیف" in body and "SAVE" in body
+    assert "جمع کل" in body and "تخفیف" in body and "SAVE" in body
     assert body.count("data-order-total") == 1
 
 

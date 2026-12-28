@@ -27,6 +27,15 @@ PERSIAN_LABELS = (
     "<h4>شرایط لغو و بازگشت وجه</h4>",
     "<h4>توضیحات محصول</h4>",
 )
+CUSTOMER_PERSIAN_LABELS = (
+    "روش تحویل:",
+    "گارانتی:",
+    "تحویل تا ۱۲ ساعت پس از تأیید پرداخت",
+    "پس از پرداخت، برای فعال‌سازی باید در تلگرام با پشتیبانی هماهنگ کنید.",
+    "<h4>نکات استفاده</h4>",
+    "<h4>شرایط لغو و بازگشت وجه</h4>",
+    "<h4>توضیحات سرویس</h4>",
+)
 ENGLISH_LABELS = (
     "Conditions at purchase",
     "Delivery method:",
@@ -95,8 +104,7 @@ def test_the_customers_copy_of_the_conditions_is_persian_whatever_language_is_ac
             "orders/_saved_terms.html",
             {"groups": grouped_items(order.items.all()), "policies": {}},
         )
-    # The first label heads the panel's copy; the order page names its own disclosure.
-    for label in PERSIAN_LABELS[1:]:
+    for label in CUSTOMER_PERSIAN_LABELS:
         assert label in rendered, label
     for label in ENGLISH_LABELS:
         assert label not in rendered, label

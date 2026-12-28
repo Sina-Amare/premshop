@@ -427,7 +427,7 @@ def test_a_plan_deleted_in_the_same_moment_is_not_available(plan, buyer, change)
 
     with (
         patch.object(services, "_locked_cart", deleted_meanwhile),
-        pytest.raises(ValidationError, match="این محصول فعلاً موجود نیست"),
+        pytest.raises(ValidationError, match="این سرویس فعلاً موجود نیست"),
     ):
         if change == "add":
             add_to_cart(request, plan_id=plan_id)

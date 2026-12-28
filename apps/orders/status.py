@@ -189,7 +189,7 @@ def claim_pill(state: str) -> dict[str, Any]:
     base, label = {
         "open": ("replacement", STATES["replacement"][0]),
         "rejected": ("refunded", "درخواست تعویض رد شد"),
-        "replaced": ("delivered", "محصول تعویض شد"),
+        "replaced": ("delivered", "تعویض انجام شد"),
     }[state]
     return {**pill(base), "state": f"claim_{state}", "label": label}
 

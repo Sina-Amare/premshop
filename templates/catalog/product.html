@@ -108,7 +108,7 @@
       <h2 class="pdp__h2" id="questions-title">سؤال‌های پرتکرار</h2>
       <dl class="faq">
         {% for question in questions %}<div data-preview-row="{{ question.preview_key }}" data-preview-field="sort_order"><dt data-preview-field="question">{{ question.question|bdi }}</dt><dd data-preview-field="answer" class="rich">{{ question.answer|markdown:"" }}</dd></div>{% endfor %}
-        <div><dt id="delivery">چقدر طول می‌کشه تا محصول رو تحویل بگیرم؟</dt><dd class="faq__answer" data-preview-field="delivery_note">{% if product.delivery_note %}{{ product.delivery_note }}{% else %}تا {{ product.delivery_hours|fa_digits }} ساعت پس از تأیید پرداخت. {{ support.hours }} تحویل می‌دهیم.{% endif %}</dd></div>
+        <div><dt id="delivery">چقدر طول می‌کشه تا سفارشم رو تحویل بگیرم؟</dt><dd class="faq__answer" data-preview-field="delivery_note">{% if product.delivery_note %}{{ product.delivery_note }}{% else %}تا {{ product.delivery_hours|fa_digits }} ساعت پس از تأیید پرداخت. {{ support.hours }} تحویل می‌دهیم.{% endif %}</dd></div>
         {% if product.delivery_type == "on_customer_account" %}<div><dt>برای فعال‌سازی باید رمز اکانتم رو بدم؟</dt><dd class="faq__answer">{% include 'catalog/_activation_answer.html' %}</dd></div>{% endif %}
       </dl>
     </section>
@@ -163,7 +163,7 @@
         {# What this plan needs from the buyer; the first line is in the operator's own words. #}
         <div data-preview-target="customer-input" class="buybox__needs">
           <p data-preview-field="input_type customer_input_label" class="micro buybox__hint" id="asks-hint" hidden></p>
-          <p data-preview-field="telegram_required" class="notice" data-notice="info" id="telegram-note"{% if not purchase.chosen.plan.telegram_required %} hidden{% endif %}>{% include 'storefront/notice_cue.html' with tone='info' only %}<span data-notice-body>پس از پرداخت، برای فعال‌سازی این محصول باید در تلگرام با پشتیبانی هماهنگ کنید.</span></p>
+          <p data-preview-field="telegram_required" class="notice" data-notice="info" id="telegram-note"{% if not purchase.chosen.plan.telegram_required %} hidden{% endif %}>{% include 'storefront/notice_cue.html' with tone='info' only %}<span data-notice-body>پس از پرداخت، برای فعال‌سازی باید در تلگرام با پشتیبانی هماهنگ کنید.</span></p>
         </div>
         {% include 'catalog/_buybox_selection.html' %}
         {% if available_plans %}{% checkout_closed as closed %}{% endif %}
@@ -196,13 +196,13 @@
   friendly voice.
   {% endcomment %}
   <div class="v-dept-head v-dept-banner v-more-banner">
-    <div class="v-category-heading"><span class="v-category-icon">{% include 'storefront/icon.html' with name='grid' %}</span><div><h2>محصولات دیگر</h2></div></div>
+    <div class="v-category-heading"><span class="v-category-icon">{% include 'storefront/icon.html' with name='grid' %}</span><div><h2>سرویس‌های دیگر</h2></div></div>
     <span class="v-dept-art"><span class="v-shuffle" aria-hidden="true">{% for other in related|slice:":4" %}<span class="v-shuffle__card">{% if other.image %}<img src="{{ other.image.url }}" alt="" width="34" height="34" loading="lazy" decoding="async">{% else %}<b>{{ other.name|slice:":1" }}</b>{% endif %}</span>{% endfor %}</span></span>
-    <a class="v-dept-more" href="{% url 'home' %}#products">همه‌ی محصولات{% include 'storefront/icon.html' with name='arrow' %}</a>
+    <a class="v-dept-more" href="{% url 'home' %}#products">همه‌ی سرویس‌ها{% include 'storefront/icon.html' with name='arrow' %}</a>
   </div>
-  <div class="v-related" data-rail aria-label="محصولات دیگر">
+  <div class="v-related" data-rail aria-label="سرویس‌های دیگر">
     {% include 'storefront/controls.html' %}
-    <div class="v-track" data-rail-track tabindex="0" aria-label="محصولات دیگر">
+    <div class="v-track" data-rail-track tabindex="0" aria-label="سرویس‌های دیگر">
       {% for other in related %}{% include "catalog/_card.html" with product=other first=True %}{% endfor %}
     </div>{% include 'storefront/meter.html' %}
   </div>

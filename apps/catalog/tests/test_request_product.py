@@ -2,7 +2,7 @@
 
 Telegram used to appear only on an empty search. The home page's category
 list and every category grid now end with a quiet row that asks, the footer's
-«راهنما» list carries «درخواست محصول», and an empty search hands the query to
+«راهنما» list carries «درخواست سرویس», and an empty search hands the query to
 Telegram as a draft. Telegram documents that draft for username links,
 `t.me/<username>?text=<draft_text>`: "UTF-8 text to pre-enter into the text
 input bar, if the user can write in the chat" (core.telegram.org/api/links).
@@ -109,13 +109,13 @@ def test_a_category_grid_ends_with_the_request_row(client, shop):
 def test_the_footer_guide_links_a_product_request_to_support(client, shop):
     guide = footer_guide(client.get(reverse("home")).content.decode())
 
-    assert guide_links(guide).get("درخواست محصول") == support.details()["telegram_url"]
+    assert guide_links(guide).get("درخواست سرویس") == support.details()["telegram_url"]
 
 
 @pytest.mark.parametrize("query", ["chatgpt team", "Disney+", 'AT&T "x" <b>', "اسپاتیفای"])
 def test_an_empty_search_asks_on_telegram_with_the_query_as_a_draft(client, shop, query):
     body = client.get(reverse("search"), {"q": query}).content.decode()
-    assert "محصولی پیدا نکردیم" in body, "the search found something"
+    assert "سرویسی پیدا نکردیم" in body, "the search found something"
 
     href = recovery_href(body)
     url = urlsplit(href)

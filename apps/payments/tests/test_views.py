@@ -119,7 +119,7 @@ def test_checkout_opened_before_a_holiday_keeps_its_cart_and_can_be_retried(
     response = client.post(url, submission)
     assert response.status_code == 409
     assert (
-        "تا پایان تعطیلی سفارش جدید نمی‌گیریم و محصولاتی که انتخاب کرده‌اید، در سبد خریدتان می‌مانند."
+        "تا پایان تعطیلی سفارش جدید نمی‌گیریم و سبد خریدتان تا آن زمان حفظ می‌شود."
         in response.content.decode()
     )
     assert cart.items.filter(plan=plan, quantity=1).exists() and not Order.objects.exists()
@@ -420,7 +420,7 @@ def test_unpaid_order_message_explains_the_block_without_a_false_action(client, 
     assert explanation in response.content.decode()
     assert "منتظر تأیید پرداخت بمانید." in response.content.decode()
     assert reverse("order-detail", args=[order.order_number]) in response.content.decode()
-    kept = "محصولات تا آن زمان در سبد خریدتان می‌مانند."
+    kept = "سبد خریدتان تا آن زمان حفظ می‌شود."
     assert kept in response.content.decode()
     # Placing an order empties the cart: there is nothing left to keep.
     cart.items.all().delete()
@@ -546,7 +546,7 @@ def test_a_sold_out_line_is_to_be_removed_not_reduced(client, buyer, plan, cart)
 def test_a_signed_in_empty_cart_offers_the_products_not_a_retry(client, buyer):
     client.force_login(buyer)
     body = client.get(reverse("checkout")).content.decode()
-    assert "سبد خرید شما خالی است" in body and "دیدن محصولات" in body
+    assert "سبد خرید شما خالی است" in body and "دیدن سرویس‌ها" in body
     assert "تلاش دوباره" not in body and "سبد خرید را بررسی کنید" not in body
 
 

@@ -74,7 +74,7 @@ def _available_plan(plan_id: int) -> Plan:
         pk=plan_id, is_available=True, product__in=Product.objects.public()
     ).first()
     if plan is None:
-        raise ValidationError("این محصول فعلاً موجود نیست.")
+        raise ValidationError("این سرویس فعلاً موجود نیست.")
     return plan
 
 
@@ -84,7 +84,7 @@ def _validate_quantity(plan: Plan, quantity: int, *, renewing: bool = False) -> 
     if type(quantity) is not int or quantity < 1:
         raise ValidationError("تعداد خرید باید دست‌کم یک باشد.")
     if quantity > limit:
-        raise ValidationError(f"از این محصول تا {to_persian_digits(limit)} عدد می‌توانید بخرید.")
+        raise ValidationError(f"تا {to_persian_digits(limit)} عدد می‌توانید بخرید.")
 
 
 def _capacity(plan: Plan) -> int:
@@ -99,8 +99,8 @@ def _check_stock(plan: Plan, quantity: int, *, renewing: bool = False) -> None:
     available = _capacity(plan)
     if quantity > available:
         if not available:
-            raise ValidationError("این محصول فعلاً موجود نیست.")
-        raise ValidationError(f"از این محصول فقط {to_persian_digits(available)} عدد موجود است.")
+            raise ValidationError("این سرویس فعلاً موجود نیست.")
+        raise ValidationError(f"فقط {to_persian_digits(available)} عدد موجود است.")
 
 
 def _line(cart: Cart, plan_id: int) -> CartItem | None:
@@ -126,7 +126,7 @@ def add_to_cart(request: HttpRequest, *, plan_id: int, quantity: int = 1) -> Car
         plan.validate_input_configuration()
     except ValidationError:
         raise ValidationError(
-            "محصول «%(plan)s» را فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید.",
+            "«%(plan)s» را فعلاً فقط از پشتیبانی تلگرام می‌توانید بخرید.",
             params={"plan": plan.name_in_shop},
         ) from None
     _validate_quantity(plan, quantity)

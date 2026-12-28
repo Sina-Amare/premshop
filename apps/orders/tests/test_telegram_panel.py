@@ -234,7 +234,7 @@ def test_an_order_screen_shows_its_facts_and_returns_to_its_list(buyer, plan, se
     assert rows[f"{emoji.STATUS} وضعیت"] == "<mark><b>در انتظار پرداخت</b></mark>"
     assert f"{emoji.DEADLINE} مهلت پرداخت" in rows
     assert "<tg-time " in rows[f"{emoji.DEADLINE} مهلت پرداخت"]
-    assert rows[f"{emoji.PRODUCT} محصول"] == "سرویس نمونه، یک ماهه"
+    assert rows[f"{emoji.PRODUCT} سرویس"] == "سرویس نمونه، یک ماهه"
     assert rows[f"{emoji.AMOUNT} مبلغ"] == "<b>۲۰۰,۰۰۰ تومان</b>"
     assert rows[f"{emoji.DATE} تاریخ ثبت"].startswith(f"{jalali(order.created_at)}، ساعت ")
     order_url = settings.SITE_URL + reverse("order-detail", args=[order.order_number])

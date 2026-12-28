@@ -21,9 +21,7 @@ VOICE_DOC = ROOT / "docs" / "persian-voice.md"
 # is queued and the site cannot yet know the code reached the bot (the table's row says so).
 SHIPPED_AS = {
     "۴ از ۵ · ۱ نظر": "{{ review_average|fa_digits }} از ۵ · {{ product_reviews|length|fa_digits }} نظر",
-    "از این محصول تا ۳ عدد می‌توانید بخرید.": (
-        "از این محصول تا {{ line.max_quantity|fa_digits }} عدد می‌توانید بخرید."
-    ),
+    "تا ۳ عدد می‌توانید بخرید.": "تا {{ line.max_quantity|fa_digits }} عدد می‌توانید بخرید.",
     "کد به ربات پرم‌شاپ در حساب تلگرام شما فرستاده شد.": (
         "اگر حساب تلگرامتان به حساب کاربری متصل باشد، کد ورود را در ربات پرم‌شاپ می‌بینید."
     ),
