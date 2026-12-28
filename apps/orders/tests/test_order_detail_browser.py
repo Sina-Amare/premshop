@@ -142,7 +142,7 @@ def test_customer_order_states_keep_the_reading_order_and_keyboard_access(
         page.locator("#order-conditions > summary").focus()
         page.keyboard.press("Enter")
         if state == "long":
-            expect(page.get_by_text("توضیحات محصول", exact=True)).to_be_visible()
+            expect(page.get_by_text("توضیحات سرویس", exact=True)).to_be_visible()
         page.locator(".saved-policy > summary").focus()
         page.keyboard.press("Enter")
         expect(page.get_by_text("متن زمان ثبت سفارش", exact=True)).to_be_visible()
@@ -177,7 +177,7 @@ def test_a_discounted_order_in_two_categories_shows_its_subtotal_and_names(
         page.goto(live_server.url + reverse("order-detail", args=[order.order_number]))
         expect(page.locator(".order-category__name")).to_have_text(["نمونه", "دسته‌ی دوم"])
         expect(page.locator(".order-totals dt")).to_have_text(
-            ["جمع محصولات", "تخفیف SAVE", "مبلغ نهایی سفارش"]
+            ["جمع کل", "تخفیف SAVE", "مبلغ نهایی سفارش"]
         )
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         capture(page, "order-discounted", width, tmp_path)

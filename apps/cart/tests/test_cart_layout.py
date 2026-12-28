@@ -49,13 +49,13 @@ def test_summary_shows_its_arithmetic_and_confirmed_help(client, plan, discount)
     body = client.get("/cart/").content.decode()
     if discount:
         assert (
-            body.index("جمع محصولات")
+            body.index("جمع کل")
             < body.index("cart-summary__saving")
             < body.index("cart-summary__total")
         )
         assert "۲۰۰,۰۰۰" in body and "۵۰,۰۰۰" in body and "۱۵۰,۰۰۰" in body
     else:
-        assert "جمع محصولات" not in body and "cart-summary__saving" not in body
+        assert "جمع کل" not in body and "cart-summary__saving" not in body
     # The summary states the cart's own longest time, not the site-wide cap.
     assert plan.product.delivery_sentence in body and PROMISES[0].text not in body
     assert details()["hours"] in body and details()["telegram_url"] in body
@@ -68,7 +68,7 @@ def test_summary_shows_its_arithmetic_and_confirmed_help(client, plan, discount)
 
 def test_empty_cart_explains_sign_in_only_to_visitors(client, buyer):
     body = client.get("/cart/").content.decode()
-    assert body.index("برای شروع، یک محصول را انتخاب کنید.") < body.index("دیدن محصولات")
+    assert body.index("برای شروع، یک سرویس را انتخاب کنید.") < body.index("دیدن سرویس‌ها")
     # The paragraph's own link, not the header's, which goes to the same page.
     signin = body[body.index('class="cart-empty__signin"') :]
     assert signin.split("</p>")[0].count(f'href="{reverse("login-code")}?next=/cart/"') == 1
@@ -87,7 +87,7 @@ def test_cart_controls_and_total_fit_the_new_layout(browser, live_server, plan, 
         expect(page.locator("#cart-toast")).to_be_visible()
         page.goto(live_server.url + "/cart/")
         expect(page.locator("h1")).to_contain_text("سبد خرید")
-        expect(page.locator(".cart-back")).to_have_text("بازگشت به محصولات")
+        expect(page.locator(".cart-back")).to_have_text("بازگشت به سرویس‌ها")
         assert page.locator(".cart-back").get_attribute("href") == "/#products"
         assert (
             page.locator(".cart-summary__total .price__num").evaluate(

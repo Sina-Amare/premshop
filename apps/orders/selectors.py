@@ -198,7 +198,7 @@ def grouped_items(
         state = states.get(item.pk) if states is not None else None
         dated = by_deadline and state in ("queued", "late")
         key = _line_key(item, dated) if states is not None else None
-        category = (facts.get("category_id"), facts.get("category_name") or "محصولات سفارش")
+        category = (facts.get("category_id"), facts.get("category_name") or "موارد سفارش")
         group = categories.setdefault(category, {"name": category[1], "lines": []})
         line = next(
             (

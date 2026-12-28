@@ -12,11 +12,11 @@
       {% if checkout_holiday %}<p class="notice" data-notice="warning" data-checkout-holiday {% if request.method == 'POST' %}role="alert" tabindex="-1" data-checkout-error{% else %}role="status"{% endif %}>{% include 'storefront/notice_cue.html' with tone='warning' only %}<span data-notice-body>{{ checkout_holiday }}</span></p>{% endif %}
       {% if existing %}
         <h2>یک سفارش در انتظار پرداخت دارید</h2>
-        {% if not checkout_holiday %}{% with body='اول سفارش فعلی را پرداخت یا لغو کنید. اگر مبلغش را واریز کرده‌اید، منتظر تأیید پرداخت بمانید.' %}{% if cart.lines %}{% include 'storefront/notice.html' with tone='warning' body=body|add:' محصولات تا آن زمان در سبد خریدتان می‌مانند.' only %}{% else %}{% include 'storefront/notice.html' with tone='warning' body=body only %}{% endif %}{% endwith %}{% endif %}
+        {% if not checkout_holiday %}{% with body='اول سفارش فعلی را پرداخت یا لغو کنید. اگر مبلغش را واریز کرده‌اید، منتظر تأیید پرداخت بمانید.' %}{% if cart.lines %}{% include 'storefront/notice.html' with tone='warning' body=body|add:' سبد خریدتان تا آن زمان حفظ می‌شود.' only %}{% else %}{% include 'storefront/notice.html' with tone='warning' body=body only %}{% endif %}{% endwith %}{% endif %}
         <a class="btn btn--primary" href="{% url 'order-detail' existing.order_number %}">مشاهده‌ی سفارش {{ existing.order_number|fa_digits }}</a>
       {% else %}
         {% if order_limit %}<h2>فعلاً نمی‌توانید سفارش جدید ثبت کنید</h2>
-        <p class="notice" data-notice="warning"{% if request.method == 'POST' %} role="alert" tabindex="-1" data-checkout-error{% endif %}>{% include 'storefront/notice_cue.html' with tone='warning' only %}<span data-notice-body>{{ order_limit }} محصولات تا آن زمان در سبد خریدتان می‌مانند.</span></p>
+        <p class="notice" data-notice="warning"{% if request.method == 'POST' %} role="alert" tabindex="-1" data-checkout-error{% endif %}>{% include 'storefront/notice_cue.html' with tone='warning' only %}<span data-notice-body>{{ order_limit }} سبد خریدتان تا آن زمان حفظ می‌شود.</span></p>
         <p>اگر سؤالی دارید، <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">در تلگرام</a> به پشتیبانی پیام بدهید.</p>{% endif %}
         <a class="btn btn--secondary" href="{% url 'cart' %}">بازگشت به سبد خرید</a>
       {% endif %}
@@ -52,16 +52,16 @@
         <article class="checkout-preview__item">
           <div class="checkout-preview__art" style="--brand: {{ line.plan.product.card_colour|default:'#737373' }}" aria-hidden="true">{% if line.plan %}{% include 'catalog/_card_art.html' with product=line.plan.product %}{% endif %}</div>
           <div class="checkout-preview__facts">
-            {% if line.plan %}<h3><a href="{{ line.plan.product.get_absolute_url }}"><bdi>{{ line.plan.product.name }}</bdi></a></h3><p><bdi>{{ line.plan.title }}</bdi></p>{% else %}<h3>محصول ناموجود</h3>{% endif %}
+            {% if line.plan %}<h3><a href="{{ line.plan.product.get_absolute_url }}"><bdi>{{ line.plan.product.name }}</bdi></a></h3><p><bdi>{{ line.plan.title }}</bdi></p>{% else %}<h3>سرویس ناموجود</h3>{% endif %}
           </div>
           <div class="checkout-preview__purchase">
             {% if line.quantity > 1 %}<span>تعداد: {{ line.quantity|fa_digits }}</span>{% endif %}
             {% if line.purchasable %}<div class="checkout-preview__amount">{{ line.line_total|price_html }}</div>{% elif line.unavailable %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body='ناموجود' only %}{% elif line.renewal_refusal %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body=line.renewal_refusal only %}{% else %}{% include 'storefront/notice.html' with tone='warning' css='checkout-preview__warning' body='تعداد را کم کنید.' only %}{% endif %}
           </div>
         </article>
-        {% empty %}<p>سبد خرید شما خالی است.</p><a class="cart-back" href="{% url 'home' %}#products">دیدن محصولات</a>{% endfor %}
+        {% empty %}<p>سبد خرید شما خالی است.</p><a class="cart-back" href="{% url 'home' %}#products">دیدن سرویس‌ها</a>{% endfor %}
         {% if cart.lines %}
-        <div class="checkout-preview__total"><span>{% if cart.ready %}جمع سبد خرید{% else %}جمع محصولات آماده‌ی خرید{% endif %}</span><div class="cart-money">{% if cart.has_purchasable_items %}{{ cart.total|price_html }}{% else %}—{% endif %}</div></div>
+        <div class="checkout-preview__total"><span>{% if cart.ready %}جمع سبد خرید{% else %}جمع موارد آماده‌ی خرید{% endif %}</span><div class="cart-money">{% if cart.has_purchasable_items %}{{ cart.total|price_html }}{% else %}—{% endif %}</div></div>
         {% endif %}
       </aside>
     </div>
@@ -70,7 +70,7 @@
       {% csrf_token %}{{ form.quote }}{{ form.checkout_id }}<button type="submit" name="action" value="review" formnovalidate hidden tabindex="-1"></button>
       <div class="checkout-fields">
         {% if purchase %}
-        <section class="checkout-box" aria-labelledby="checkout-products"><h2 id="checkout-products">محصولات سفارش</h2>
+        <section class="checkout-box" aria-labelledby="checkout-products"><h2 id="checkout-products">جزئیات سفارش</h2>
           {% for line in purchase.lines %}
           <article class="checkout-item">
             <div class="checkout-item__head">
@@ -85,7 +85,7 @@
             </ul>
             {% if line.plan.product.usage_notes_shown %}<details><summary>نکات استفاده</summary><div>{{ line.plan.product.usage_notes_shown|markdown:"" }}</div></details>{% endif %}
             {% if line.snapshot.refund_note %}<details><summary>شرایط لغو و بازگشت وجه</summary><div>{{ line.snapshot.refund_note|markdown:"" }}</div></details>{% endif %}
-            {% if line.snapshot.telegram_required %}{% include 'storefront/notice.html' with tone='info' css='checkout-telegram' body='پس از پرداخت، برای فعال‌سازی این محصول باید در تلگرام با پشتیبانی هماهنگ کنید.' only %}{% endif %}
+            {% if line.snapshot.telegram_required %}{% include 'storefront/notice.html' with tone='info' css='checkout-telegram' body='پس از پرداخت، برای فعال‌سازی باید در تلگرام با پشتیبانی هماهنگ کنید.' only %}{% endif %}
           </article>
           {% endfor %}
         </section>
@@ -93,7 +93,7 @@
           {% for line, field in form.input_fields %}<div class="checkout-input"><div class="checkout-input__head"><div class="checkout-preview__art" style="--brand: {{ line.plan.product.card_colour|default:'#737373' }}" aria-hidden="true">{% include 'catalog/_card_art.html' with product=line.plan.product %}</div><p id="customer_input_{{ line.plan.pk }}_product"><bdi>{{ line.snapshot.name }}</bdi>، <bdi>{{ line.snapshot.plan_title }}</bdi></p></div>{% include 'accounts/_field.html' %}</div>{% endfor %}
         </section>{% endif %}
         <section class="checkout-box"><h2>اطلاعات تماس</h2>{% if request.user.phone %}<p>سفارش با شماره‌ی <bdi dir="ltr">{{ request.user.phone|fa_digits }}</bdi> ثبت می‌شود.</p>{% endif %}{% include 'accounts/_field.html' with field=form.email %}</section>
-        {% elif not cart.lines %}<section class="checkout-box"><h2>سبد خرید شما خالی است</h2><a class="cart-back" href="{% url 'home' %}#products">دیدن محصولات</a></section>
+        {% elif not cart.lines %}<section class="checkout-box"><h2>سبد خرید شما خالی است</h2><a class="cart-back" href="{% url 'home' %}#products">دیدن سرویس‌ها</a></section>
         {% else %}<section class="checkout-box"><h2>سبد خرید را بررسی کنید</h2><p>پیش از ثبت سفارش، مشکلی را که بالای صفحه آمده در سبد خرید برطرف کنید.</p><button class="btn btn--secondary" type="submit" name="action" value="review" formnovalidate>تلاش دوباره</button><p><a href="{% url 'cart' %}">بازگشت به سبد خرید</a></p></section>{% endif %}
       </div>
       {% if purchase %}<aside class="cart-summary" aria-label="خلاصه‌ی سفارش">
@@ -101,7 +101,7 @@
         <div class="checkout-code">{% include 'accounts/_field.html' with field=form.discount_code %}<button class="btn btn--secondary" type="submit" name="action" value="apply_discount" formnovalidate>اعمال کد تخفیف</button></div>
         {% if form.discount_code.value %}<button class="btn btn--ghost" type="submit" name="action" value="remove_discount" formnovalidate>حذف کد تخفیف</button>{% endif %}
         {% if quote %}
-          <dl class="checkout-totals"><div><dt>جمع محصولات</dt><dd>{{ quote.purchase.subtotal|price_html }}</dd></div>{% if quote.purchase.code %}<div><dt>تخفیف <bdi>{{ quote.purchase.code.code }}</bdi></dt><dd>{{ quote.purchase.discount|price_html }}</dd></div>{% endif %}</dl>
+          <dl class="checkout-totals"><div><dt>جمع کل</dt><dd>{{ quote.purchase.subtotal|price_html }}</dd></div>{% if quote.purchase.code %}<div><dt>تخفیف <bdi>{{ quote.purchase.code.code }}</bdi></dt><dd>{{ quote.purchase.discount|price_html }}</dd></div>{% endif %}</dl>
           <div class="cart-cta{% if purchase.lines|length > 2 %} cart-cta--bar{% endif %}"><div class="cart-summary__grand"><div class="cart-summary__label">مبلغ نهایی سفارش</div><div class="cart-summary__total cart-money">{{ quote.purchase.total|price_html }}</div></div>
           <button class="btn btn--primary" type="submit" name="action" value="checkout">ثبت سفارش</button></div>
           {% include 'storefront/notice.html' with tone='info' css='small' body='در این مرحله چیزی پرداخت نمی‌کنید. پس از ثبت سفارش، تا ۲۴ ساعت فرصت دارید مبلغ را با هماهنگی پشتیبانی در تلگرام بپردازید. از ساعت '|add:support.hours_range|add:' تحویل می‌دهیم.' only %}

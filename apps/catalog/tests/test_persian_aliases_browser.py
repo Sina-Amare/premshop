@@ -25,12 +25,12 @@ def test_search_results_show_category_alias_and_empty_states(
         response = page.goto(url)
         assert response.status == 200
         assert page.url == url
-        expect(page.locator("h1")).to_contain_text("نتایج جستجو" if count else "محصولی پیدا نکردیم")
+        expect(page.locator("h1")).to_contain_text("نتایج جستجو" if count else "سرویسی پیدا نکردیم")
         expect(page.locator(".v-query")).to_have_text(query)
         if count:
             expect(page.locator(".grid .pcard")).to_have_count(count)
         else:
-            expect(page.get_by_role("heading", name="همه‌ی محصولات")).to_have_count(1)
+            expect(page.get_by_role("heading", name="همه‌ی سرویس‌ها")).to_have_count(1)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.screenshot(path=str(tmp_path / f"search-{width}-{count}.png"), full_page=True)
     finally:

@@ -39,7 +39,7 @@ Checking a line against code proves it true, not natural. Put the draft away, sa
 | English heading shape | «چه چیزهایی می‌گیرید» | «امکانات» | One noun beats an English question. |
 | Noun for verb | «این کد تخفیف به تعداد مجاز استفاده رسیده است.» | «ظرفیت این کد تخفیف تمام شده است.» / «از این کد تخفیف قبلاً استفاده کرده‌اید.» | Say it ran out. |
 | Subjectless passive | «تعداد ایمیل‌های ارسالی خوانده نشد.» | «تعداد ایمیل‌های فرستاده‌شده در دسترس نیست، پس فعلاً فقط ایمیل‌های امنیتی را می‌فرستیم.» | Name the consequence; idioms like «ارسال کد ناموفق بود» stay. |
-| Manual clause order | «اگر قبلاً با حساب کاربری‌تان محصولی به سبد خرید اضافه کرده‌اید، پس از ورود به حساب آن را همین‌جا می‌بینید.» | «قبلاً با حسابتان محصولی به سبد اضافه کرده بودید؟ وارد شوید تا آن را اینجا ببینید.» | Ask first, then give the action. |
+| Manual clause order | «اگر قبلاً با حساب کاربری‌تان محصولی به سبد خرید اضافه کرده‌اید، پس از ورود به حساب آن را همین‌جا می‌بینید.» | «قبلاً با حسابتان سرویسی به سبد اضافه کرده بودید؟ وارد شوید تا آن را اینجا ببینید.» | Ask first, then give the action. |
 | Status as report | «پیش‌نمایش نشان می‌دهد تغییرات فرم چگونه دیده می‌شوند.» | «اینجا تغییرات را پیش از ذخیره می‌بینید.» | Say what shows. |
 | Not until | «تا برنامه روشن نشود، قیمت‌ها عوض نمی‌شود.» | «برای به‌روز شدن قیمت‌ها، برنامه را روشن کنید.» | Two negatives. |
 | Two words, one concept | «ظرفیت» then «سقف» for mail quota | «سهمیه» everywhere | One word per concept. |
@@ -59,22 +59,22 @@ Every line the owner rewrites joins this table beside what it replaced. `apps/co
 | «نظر می‌تواند تا ۱۰۰۰ نویسه باشد.» | «تا ۱۰۰۰ کاراکتر می‌توانید بنویسید.» | Everyday «کاراکتر», buyer-addressed. |
 | «۴ از ۵، بر اساس ۱ نظر» | «۴ از ۵ · ۱ نظر» | Drops filler preposition. |
 | «خریدار تأییدشده» | «خریدار» | Purchase already gates reviews. |
-| «نظرتان در انتظار بررسی است.» | «اگر نظرتان تأیید شود، در صفحه‌ی محصول دیده می‌شود.» | States outcome, not queue state. |
+| «نظرتان در انتظار بررسی است.» | «اگر نظرتان تأیید شود، در صفحه‌ی سرویس دیده می‌شود.» | States outcome, not queue state. |
 | «با این حساب تلگرام در هر ۲۴ ساعت بیشتر از ۵ بار نمی‌توانید اتصال را تأیید کنید. پس از پایان این بازه دوباره امتحان کنید.» | «با این حساب تلگرام در هر ۲۴ ساعت بیشتر از ۵ بار نمی‌توانید اتصال را تأیید کنید.» | Window implies retry. |
 | «برای ادامه‌ی اتصال، از صفحه‌ی حساب کاربری لینک جدیدی بگیرید.» | «از صفحه‌ی حساب کاربری لینک جدیدی بگیرید.» | Heading already states expiry. |
 | «اگر درباره‌ی خرید یا سفارشتان سؤالی دارید، از دکمه‌ی «پشتیبانی» پیام بدهید تا پیام به دست ما برسد.» | «به پشتیبانی پیام بدهید.» | «پشتیبانی» is the link. |
 | «می‌توانید جزئیات و اقدامات موردنیاز برای تحویل سفارش را در صفحه‌ی سفارش ببینید.» | «مراحل تحویل را در صفحه‌ی سفارش ببینید.» | Cuts heavy noun stack. |
 | «رسید و خبرهای سفارش‌های بعدی به این نشانی می‌رسد. ایمیل سفارش‌هایی که قبلاً ثبت کرده‌اید، عوض نمی‌شود.» | «رسید و اطلاعات سفارش‌های بعدی به ایمیل شما ارسال می‌شود.» | Direct address purpose. |
 | «ایمیل Gmail خود را وارد کنید. برای دیدن اطلاعات تحویل، کد را به همین ایمیل می‌فرستیم.» | «ایمیل Gmail خود را وارد کنید.» | Hint above already explains delivery. |
-| «اگر از لینک یک محصول به این صفحه رسیده‌اید، نامش را جستجو کنید یا از فهرست محصولات به خرید ادامه دهید.» | «شاید آدرس اشتباه است، یا این محصول را دیگر نمی‌فروشیم.» | Plain 404 cause. |
+| «اگر از لینک یک محصول به این صفحه رسیده‌اید، نامش را جستجو کنید یا از فهرست محصولات به خرید ادامه دهید.» | «شاید آدرس اشتباه است، یا این سرویس را دیگر نمی‌فروشیم.» | Plain 404 cause. |
 | «اگر می‌خواهید خرید بقیه‌ی محصولات را ادامه دهید، این مورد را از سبد خرید حذف کنید.» | «برای ادامه‌ی خرید، لطفاً این مورد را از سبد خرید خود حذف کنید.» | Direct action on marked item. |
-| «برای خرید، محصولتان را از فهرست پیدا کنید و به سبد اضافه کنید.» | «برای شروع، یک محصول را انتخاب کنید.» | One empty-cart step. |
+| «برای خرید، محصولتان را از فهرست پیدا کنید و به سبد اضافه کنید.» | «برای شروع، یک سرویس را انتخاب کنید.» | One empty-cart step. |
 | «با ساخت شناسه‌ی جدید، شناسه‌ی قبلی همان لحظه از اعتبار می‌افتد.» | «با ساخت شناسه‌ی جدید، شناسه‌ی قبلی باطل می‌شود.» | «باطل می‌شود». |
 | «برای تحویل فعلاً کاری لازم نیست.» | «فعلاً نیازی نیست کاری انجام دهید.» | Stands alone under deadline heading. |
 | «این سفارش ایمیل ندارد.» | «برای این سفارش ایمیلی ثبت نشده است.» | States what was recorded. |
 | «اطلاعات فعال‌سازی لازم است» | «برای فعال‌سازی به اطلاعات شما نیاز داریم» | Active shop voice. |
 | «روزی که توضیحات محصول را با منابع بررسی کردید.» | «تاریخ آخرین بررسی صحت اطلاعات محصول» | Noun-phrase field hint. |
-| «از این گزینه تا ۳ مورد می‌توانید بخرید.» | «از این محصول تا ۳ عدد می‌توانید بخرید.» | «محصول» and «عدد», not «گزینه» / «مورد». |
+| «از این گزینه تا ۳ مورد می‌توانید بخرید.» | «تا ۳ عدد می‌توانید بخرید.» | «عدد» without «گزینه» / «مورد» or «محصول». |
 | «وضعیت تعطیلی تغییر کرد. صفحه را دوباره باز کنید.» | «تعطیلات تمام شد و برگشتیم.» | Natural reopening notice. |
 | «نتوانستیم کد را به ایمیل سفارش بفرستیم. چند دقیقه دیگر دوباره کد بگیرید.» | «ارسال کد ناموفق بود. چند دقیقه دیگر دوباره امتحان کنید.» | Standard failure and retry; SMS says «ارسال پیامک ناموفق بود». |
 
@@ -102,7 +102,7 @@ Model sentence: «تأیید پرداخت، پشتیبانی، تحویل و گ�
 - **No bureaucratic markers:** «می‌باشد», «می‌گردد», «صورت می‌گیرد», «جهت», «لذا», «نمایید», «مذکور», or passive «توسط».
 - **Orthography and bidi:** Half-space in «می‌» and «ها»; ezafe «ـه‌ی» after silent ه («مشاهده‌ی همه»), never «ـهٔ»; clitics joined except after ه («شماره‌تان»); «تأیید», Persian «ی» and «ک». Never open a Persian line with a Latin word («سرویس Netflix …»), because Telegram and plain-text email set line direction from the first character.
 - **Commitments and promises:** Every money or time commitment names the number, the starting event («پس از تأیید پرداخت», «پس از تحویل») and the shop as actor. Site-wide promises live in `apps/catalog/promises.py` and hold for every public product (`test_promises.py`).
-- **Limits, numbers and names:** «از این محصول تا ۳ عدد می‌توانید بخرید.», never «قابل» + infinitive; «تا ۱۲ ساعت», never «سریع» or superlatives («بهترین», «سریع‌ترین»). Product names stay in English except in search aliases and page titles. Currency is «تومان» («تومن» allowed only in conversational FAQ).
+- **Limits, numbers and names:** «تا ۳ عدد می‌توانید بخرید.», never «قابل» + infinitive; «تا ۱۲ ساعت», never «سریع» or superlatives («بهترین», «سریع‌ترین»). Product names stay in English except in search aliases and page titles. Currency is «تومان» («تومن» allowed only in conversational FAQ).
 - **Formatting and market terms:** Operator text stands alone without template wrapping; punctuation uses «،», «؟» and «» with no em dash and at most one «؛» per page. FAQ answers target two sentences and 30 words without cutting money terms. Use market words («۲ کاربره», «پخش هم‌زمان: ۲ دستگاه», «نوع اکانت: اختصاصی / اشتراکی»), concrete product capabilities, and honest limitations («سرویس Netflix با آی‌پی ایران باز نمی‌شود.»).
 - **Product pages sell:** Lead with what buyers get done in warm, natural Persian. Describe the broad experience («ایده‌هایتان را به واقعیت تبدیل کنید»). Under the name, use up to 90 characters and three 20-character tags. Open selling sections briefly, then one `###` per outcome and one feature per outcome. Put purchase-changing limits in «پیش از خرید». Skip defensive caveats and familiar facts about Iran. Use «بهتر» for quality, «بیشتر» for quantity.
 - **Paid plans:** Lead with a verified paid benefit. When answering why to upgrade, start with a problem the buyer recognizes. «اگر سهمیه‌ی Codex هم وسط کدنویسی تمام شود، کارتان همان‌جا گیر می‌کند.» Then say how the paid plan helps. Keep Free brief and verify any time or quota.
@@ -122,7 +122,7 @@ Model sentence: «تأیید پرداخت، پشتیبانی، تحویل و گ�
 | Shared ready-made account | «اکانت آماده‌ی اشتراکی»; «پروفایل اختصاصی» only when sold per profile | «یک پروفایل اختصاصی» beside «نوع اکانت: اختصاصی» |
 | License and gift card codes | «کد لایسنس», «کد گیفت کارت» | «کد / لایسنس»; «گیفت کارت» as delivery type |
 | Gift card | «گیفت کارت» | «کارت‌های هدیه», «گیفت‌کارت» |
-| Option picked by buyer | Shop: «مدت اشتراک» / «مبلغ کارت»; prose: «محصول» / «اشتراک»; panel: «پلن» | «پلن» or «گزینه» to customers |
+| Option picked by buyer | Shop: «مدت اشتراک» / «مبلغ کارت»; browsing: «سرویس»; orders: «سفارش» / «خرید» / name; panel: «محصول» / «پلن» | «محصول», «پلن», «گزینه» to customers |
 | Delivery window | Customer: «زمان تحویل»; operator: «مهلت تحویل» | «مهلت هر محصول» to customers |
 | Warranty | «گارانتی» with length and start | «پشتیبانی: تا پایان دوره» |
 | Refund | Customer: «بازگشت وجه» with condition; operator: «بازپرداخت» | «ضمانت بازگشت وجه», «پول برمی‌گرده» |
@@ -146,7 +146,7 @@ Checks: `test_storefront_copy.py`, `test_persian_register.py`, `test_copy.py` an
 
 ### When text earns its place
 
-Read headings, badges, labels and buttons together; drop repeats: in `supply_delayed` the heading and deadline already say delivery moved; an empty cart's «دیدن محصولات» button covers browsing, while signing in to recover a cart earns a line.
+Read headings, badges, labels and buttons together; drop repeats: in `supply_delayed` the heading and deadline already say delivery moved; an empty cart's «دیدن سرویس‌ها» button covers browsing, while signing in to recover a cart earns a line.
 
 Keep unshown consequences or irreversible rules: the refund form states the transfer happens outside the site and cannot be edited once saved; a disabled cart or checkout button keeps its reason.
 

@@ -420,3 +420,63 @@ def test_the_scan_leaves_the_buyers_questions_and_good_persian_alone():
     text, title = said(body)
 
     assert not offences(text) and not offences(title)
+
+
+OPERATOR_ONLY_EMAILS = {"customer_claim", "sms_budget", "panel_signin", "many_openings"}
+CUSTOMER_WORD_BAN = re.compile(r"محصول")
+
+
+def _customer_templates() -> list[Path]:
+    root = Path(settings.BASE_DIR) / "templates"
+    out = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or path.suffix not in {".html", ".txt"}:
+            continue
+        rel = path.relative_to(root).as_posix()
+        if rel.startswith(("admin/", "unfold/")) or rel == "orders/_product_conditions.html":
+            continue
+        if rel.startswith("email/") and path.name.split(".")[0] in OPERATOR_ONLY_EMAILS:
+            continue
+        out.append(path)
+    return out
+
+
+def test_customers_never_read_mahsool(client, shop):
+    """Physical-goods wording stays out of every customer page, email, bot view and script."""
+    bad: list[str] = []
+    for name, body in rendered_pages(client).items():
+        parser = _Said()
+        parser.feed(body)
+        if CUSTOMER_WORD_BAN.search(" ".join([*parser.parts, parser.title, *parser.metadata])):
+            bad.append(f"page:{name}")
+    for name, context in EMAIL_PREVIEWS.items():
+        if name in OPERATOR_ONLY_EMAILS:
+            continue
+        subject, text, html = render_email(name, context)
+        if CUSTOMER_WORD_BAN.search(" ".join([subject, text, *said(html)])):
+            bad.append(f"email:{name}")
+    for path in _customer_templates():
+        source = re.sub(
+            r"\{% comment %\}.*?\{% endcomment %\}|\{#.*?#\}",
+            "",
+            path.read_text(encoding="utf-8"),
+            flags=re.S,
+        )
+        if CUSTOMER_WORD_BAN.search(source):
+            bad.append(f"template:{path.relative_to(settings.BASE_DIR).as_posix()}")
+    for where, text in script_strings():
+        if CUSTOMER_WORD_BAN.search(text):
+            bad.append(f"script:{where}:{text}")
+    assert bad == []
+
+
+@pytest.mark.parametrize(
+    ("text", "caught"),
+    [
+        ("دیدن محصولات", True),
+        ("این محصول موجود نیست", True),
+        ("دیدن سرویس‌ها", False),
+    ],
+)
+def test_customer_word_ban_catches_inflections(text, caught):
+    assert bool(CUSTOMER_WORD_BAN.search(text)) is caught

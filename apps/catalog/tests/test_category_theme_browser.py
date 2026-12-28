@@ -45,9 +45,9 @@ def test_category_themes_fit_the_existing_storefront(browser, live_server, categ
             dropdown = nav.locator("nav").bounding_box()
             assert 0 <= dropdown["x"] <= dropdown["x"] + dropdown["width"] <= width
         if width > 1150:
-            # «همه‌ی محصولات» opens every department with its products, by logo and name.
+            # «همه‌ی سرویس‌ها» opens every department with its products, by logo and name.
             menu = page.locator(".v-all-menu")
-            expect(menu.locator("summary")).to_have_text("همه‌ی محصولات")
+            expect(menu.locator("summary")).to_have_text("همه‌ی سرویس‌ها")
             menu.locator("summary").press("Enter")
             panel = menu.locator(".v-all-menu__panel").bounding_box()
             assert 0 <= panel["x"] <= panel["x"] + panel["width"] <= width

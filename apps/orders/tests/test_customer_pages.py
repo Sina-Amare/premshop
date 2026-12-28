@@ -441,7 +441,7 @@ def test_legacy_category_fallback_and_mixed_terminal_status_use_only_frozen_fact
         status=OrderItem.Status.CANCELLED,
     )
     groups = grouped_items([item, cancelled])
-    assert groups[0]["name"] == "محصولات سفارش"
+    assert groups[0]["name"] == "موارد سفارش"
     assert len(groups[0]["lines"]) == 2
     # One ranking: a delivered line leads a cancelled one, and the customer's move leads both.
     assert order_status.lead_state(["delivered", "cancelled"]) == "delivered"

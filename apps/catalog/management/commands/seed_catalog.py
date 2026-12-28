@@ -171,7 +171,7 @@ PRODUCTS: list[dict[str, Any]] = [
         delivery=T.CODE_LICENSE,
         warranty=W.FULL_PERIOD,
         hours=48,
-        short="لایسنس همه‌ی محصولات JetBrains، فعال‌سازی با کد.",
+        short="لایسنس همه‌ی ابزارهای JetBrains، فعال‌سازی با کد.",
         specs=[("شامل", "IntelliJ · PyCharm · WebStorm · و بقیه"), ("فعال‌سازی", "کد لایسنس")],
         plans=[("۱۲ ماهه", 365, 3900000, 6400000, None)],
     ),
@@ -346,9 +346,9 @@ for index, (name, slug, category, colour, aliases) in enumerate(
             delivery=T.GIFT_CARD if gift else T.READY_ACCOUNT,
             warranty=W.NONE,
             hours=24,
-            short="محصول آزمایشی فروشگاه با قیمت و شرایط نمونه.",
-            usage_notes="این محصول آزمایشی است. پیش از عرضه، شرایط سرویس را بررسی کنید.",
-            specs=[("اطلاعات محصول", "نمونه‌ی آزمایشی")],
+            short="سرویس آزمایشی فروشگاه با قیمت و شرایط نمونه.",
+            usage_notes="این سرویس آزمایشی است. پیش از عرضه، شرایط آن را بررسی کنید.",
+            specs=[("اطلاعات سرویس", "نمونه‌ی آزمایشی")],
             plans=[
                 (
                     "۱۰ دلاری" if gift else "۱ ماهه",

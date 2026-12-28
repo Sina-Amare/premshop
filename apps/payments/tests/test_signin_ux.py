@@ -25,7 +25,7 @@ def test_guest_review_hides_drafts_and_excludes_unavailable_amounts(client, plan
     client.post(reverse("cart-add"), {"plan": plan.pk})
     Product.objects.filter(pk=plan.product_id).update(status=Product.Status.DRAFT)
     body = client.get(reverse("checkout")).content.decode()
-    assert "data-checkout-cart" in body and "محصول ناموجود" in body
+    assert "data-checkout-cart" in body and "سرویس ناموجود" in body
     assert plan.product.name not in body and plan.title not in body and "۲۰۰,۰۰۰" not in body
 
 

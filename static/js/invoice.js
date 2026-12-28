@@ -61,9 +61,9 @@
         add(line.plan, 26);
         add(`وضعیت: ${line.status}`, 24);
         add(`تعداد: ${line.quantity}    قیمت واحد: ${line.price}`, 26);
-        add(`جمع این محصول: ${line.amount}`, 26, 400, 30);
+        add(`جمع این مورد: ${line.amount}`, 26, 400, 30);
       }
-      add(`جمع محصولات: ${data.subtotal}`);
+      add(`جمع کل: ${data.subtotal}`);
       if (data.discount) add(`تخفیف${data.discount_code ? ` \u2068${data.discount_code}\u2069` : ''}: ${data.discount}`);
       add(`مبلغ نهایی سفارش: ${data.total}`, 32);
       if (data.returned) add(`مبلغ برگشتی: ${data.returned}`);

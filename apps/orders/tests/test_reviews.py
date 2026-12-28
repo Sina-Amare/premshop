@@ -45,7 +45,7 @@ def test_owner_reviews_a_previously_delivered_item_once(client, buyer, plan, ope
     review = reviews().objects.get(order_item=item)
     assert (review.rating, review.text, review.status) == (4, "", "pending")
     pending = client.get(detail)
-    assert "اگر نظرتان تأیید شود، در صفحه‌ی محصول دیده می‌شود." in pending.content.decode()
+    assert "اگر نظرتان تأیید شود، در صفحه‌ی سرویس دیده می‌شود." in pending.content.decode()
     assert "no-store" in pending.headers["Cache-Control"]
     assert path not in pending.content.decode()
     assert (
@@ -182,7 +182,7 @@ def test_public_reviews_use_only_published_rows_and_escape_plain_text(
     assert "۴٫۵ از ۵ · ۲ نظر" in client.get(url).content.decode()
     client.force_login(buyer)
     detail = client.get(reverse("order-detail", args=[order.order_number])).content.decode()
-    assert "این نظر در صفحه‌ی محصول منتشر نمی‌شود." in detail
+    assert "این نظر در صفحه‌ی سرویس منتشر نمی‌شود." in detail
     assert "window.review" not in detail
     reviews().objects.filter(status="published", order_item__plan=plan).update(status="hidden")
     assert "هنوز نظری منتشر نشده است." in client.get(url).content.decode()

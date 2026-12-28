@@ -20,7 +20,7 @@
     priced[i] = now;
     const price = () => now.content.querySelector('.po-price').cloneNode(true);
     node.querySelector('a .po-price').replaceWith(price());
-    // Only the price changes, so a focused «دیدن محصول» keeps its focus.
+    // Only the price changes, so a focused «دیدن سرویس» keeps its focus.
     if (i === lit) core.querySelector('.po-price').replaceWith(price());
   });
   let lit = 0, turn = -Math.PI / 2, last = 0, frame = 0, cycle = 0, check = 0;
@@ -52,7 +52,7 @@
     aim();
   };
   const show = i => {
-    // Redrawing would delete a focused «دیدن محصول» and send its product elsewhere.
+    // Redrawing would delete a focused «دیدن سرویس» and send its product elsewhere.
     if (core.contains(document.activeElement)) return;
     sweepFrom = beamAt;
     since = performance.now();

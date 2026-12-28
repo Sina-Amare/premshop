@@ -473,7 +473,7 @@ def test_long_checkout_without_consent_and_empty_cart_remain_readable(
         cart.items.all().delete()
         page.reload()
         expect(page.get_by_role("heading", name="سبد خرید شما خالی است")).to_be_visible()
-        expect(page.get_by_role("link", name="دیدن محصولات")).to_be_visible()
+        expect(page.get_by_role("link", name="دیدن سرویس‌ها")).to_be_visible()
         assert not page.locator("[data-checkout-error]").count()
         screenshot(page, "empty", width, tmp_path)
     finally:

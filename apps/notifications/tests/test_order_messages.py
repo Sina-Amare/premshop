@@ -394,7 +394,7 @@ def test_cancellation_and_refund_messages_distinguish_unpaid_owed_sent_and_zero(
     assert owed_row.recipient == owed_order.placement_email
     for body in (owed_row.text_body, owed_row.html_body):
         assert toman_plain(owed_refund.amount) in body
-        assert "نتوانستیم این محصول را تهیه کنیم" in body
+        assert "را تهیه کنیم" in body and owed_item.product_snapshot["name"] in body
         assert "شماره‌ی کارت یا شبای حسابی به نام خودتان" in body
 
     execute_refunds(
@@ -721,7 +721,9 @@ def test_a_missing_details_notice_marks_the_reason_under_the_numbered_item_title
 
     body = rows("item_cancelled").get(channel="telegram").text_body
     assert f"لغو خرید در سفارش {to_persian_digits(order.order_number)}</h2>" in body
-    assert "اطلاعات فعال‌سازی این محصول تا پایان مهلت به دستمان نرسید." in body
+    assert (
+        f"اطلاعات فعال‌سازی {item.product_snapshot['name']} تا پایان مهلت به دستمان نرسید." in body
+    )
 
 
 def test_a_paid_cancellation_announces_its_own_refund_not_the_order_total(

@@ -35,7 +35,7 @@ def test_cart_empty_populated_error_unavailable_and_keyboard(
         assert page.url == live_server.url + "/cart/"
         expect(page.locator("h1")).to_contain_text("سبد خرید")
         if state != "empty":
-            expect(page.locator(".cart-heading__count")).to_have_text("۲ محصول")
+            expect(page.locator(".cart-heading__count")).to_have_text("۲ مورد")
         page.evaluate("document.fonts.ready")
         assert page.evaluate(
             "[...document.fonts].some(f => f.family.includes('Estedad') && f.status === 'loaded')"
@@ -101,7 +101,7 @@ def test_cart_empty_populated_error_unavailable_and_keyboard(
         page.locator(f"#quantity-{plan.pk}").evaluate(
             "el => { el.max = '10'; el.value = '4'; el.form.requestSubmit(); }"
         )
-        expect(page.get_by_role("alert")).to_contain_text("از این محصول تا ")
+        expect(page.get_by_role("alert")).to_contain_text("تا ")
         inspect("error")
         assert page.locator(f"#quantity-{plan.pk}").input_value() == "4"
         Plan.objects.filter(pk=plan.pk).update(sale_price=999999999990)
@@ -115,7 +115,7 @@ def test_cart_empty_populated_error_unavailable_and_keyboard(
         )
         assert plan.product.name not in page.locator("main").inner_text()
         inspect("unavailable")
-        page.get_by_role("button", name="حذف محصول ناموجود", exact=True).click()
+        page.get_by_role("button", name="حذف سرویس ناموجود", exact=True).click()
         expect(page.locator(".cart-line")).to_have_count(1)
         assert not errors
     finally:

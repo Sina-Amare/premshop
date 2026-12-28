@@ -183,7 +183,7 @@ def test_the_hero_states_the_deepest_running_discount_as_a_number(client, offers
     catalogue, and says nothing when nothing is discounted."""
     hero = client.get(reverse("home")).content.decode().split('class="v-hero__actions"', 1)[0]
     assert '<a class="v-hero__deal" href="#offers">' in hero
-    assert "تا ۱۰٪ تخفیف روی ۱ محصول" in hero
+    assert "تا ۱۰٪ تخفیف روی ۱ سرویس" in hero
     assert "ارزان‌تر" not in hero
     offers.plans.update(promo_price=None, promo_ends_at=None)
     hero = client.get(reverse("home")).content.decode().split('class="v-hero__actions"', 1)[0]

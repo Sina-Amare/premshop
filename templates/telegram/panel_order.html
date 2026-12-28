@@ -2,7 +2,7 @@
 <table bordered striped compact>
 <tr><th>{{ e.STATUS }} وضعیت</th><td><mark><b>{{ lead.label }}</b></mark></td></tr>{% if card.state == "unpaid" %}
 <tr><th>{{ e.DEADLINE }} مهلت پرداخت</th><td>{{ card.deadline|jalali }}، ساعت {{ card.deadline|date:"H:i"|fa_digits }}{% if deadline_unix %} (<tg-time unix="{{ deadline_unix }}" format="r">در انتظار پرداخت</tg-time>){% endif %}</td></tr>{% endif %}
-{% for group in groups %}{% for line in group.lines %}<tr><th>{{ e.PRODUCT }} محصول</th><td>{{ line.facts.name|tg_isolate }}، {{ line.facts.plan_title|tg_isolate }}{% if line.quantity > 1 %}، تعداد: {{ line.quantity|fa_digits }}{% endif %}{% if mixed_status %}، {{ line.status_label }}{% endif %}</td></tr>
+{% for group in groups %}{% for line in group.lines %}<tr><th>{{ e.PRODUCT }} سرویس</th><td>{{ line.facts.name|tg_isolate }}، {{ line.facts.plan_title|tg_isolate }}{% if line.quantity > 1 %}، تعداد: {{ line.quantity|fa_digits }}{% endif %}{% if mixed_status %}، {{ line.status_label }}{% endif %}</td></tr>
 {% endfor %}{% endfor %}<tr><th>{{ e.AMOUNT }} مبلغ</th><td><b>{{ order.total_amount|toman_plain }} تومان</b></td></tr>
 <tr><th>{{ e.DATE }} تاریخ ثبت</th><td>{{ order.created_at|jalali }}، ساعت {{ order.created_at|date:"H:i"|fa_digits }}</td></tr>
 </table>{% with state=card.state %}{% if state == 'awaiting_input' or state == 'refund_owed' or state == 'refunded' and card.refund or state == 'expired' or state == 'late' or state == 'queued' or state == 'replacement' or state == 'cancelled' or state == 'delivered' and card.contact %}

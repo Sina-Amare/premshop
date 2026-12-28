@@ -51,7 +51,7 @@ def test_selected_scope_caps_fixed_discount_and_tests_minimum_before_the_code(bu
         ({"valid_until": timezone.now() - timedelta(seconds=1)}, "تمام شده"),
         ({"max_uses": 1, "used_count": 1}, "ظرفیت این کد تخفیف تمام شده"),
         ({"min_order_amount": 300000}, "مبلغ سفارش باید بیشتر باشد"),
-        ({"scope": "selected"}, "شامل محصولات این سفارش"),
+        ({"scope": "selected"}, "شامل این سفارش"),
     ],
 )
 def test_coupon_rejection_is_specific_and_preserves_resources(buyer, plan, changes, error):

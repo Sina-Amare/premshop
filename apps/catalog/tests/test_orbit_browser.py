@@ -231,7 +231,7 @@ def test_the_centre_names_the_lit_service_with_its_price_and_delivery(
         expect(core.locator(".po-core__sla")).to_have_text("تحویل تا ۱۲ ساعت")
         go = core.locator(".po-core__go")
         expect(go).to_have_attribute("href", product.get_absolute_url())
-        expect(go).to_have_accessible_name(re.compile(f"دیدن محصول.*{product.name}"))
+        expect(go).to_have_accessible_name(re.compile(f"دیدن سرویس.*{product.name}"))
         assert lit(page) == product.name
         # The price is the cards' own face, not a weight the font files lack.
         number = core.locator(".price__num")
