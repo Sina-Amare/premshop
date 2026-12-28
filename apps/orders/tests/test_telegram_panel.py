@@ -80,7 +80,7 @@ def test_home_is_a_grid_counting_each_kind_of_order(buyer, plan, operator, setti
     assert (
         f"<th>{emoji.ACCOUNT} حساب کاربری</th><td><code>{account_label(buyer)}</code></td>" in text
     )
-    assert "<mark>۲ سفارش</mark>" in text
+    assert "<mark>۲ سفارش</mark>، ۱ در جریان، ۱ در انتظار پرداخت" in text
     framed(text, buttons)
     site = settings.SITE_URL
     assert buttons == [

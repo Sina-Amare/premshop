@@ -43,6 +43,9 @@ from apps.payments.selectors import reconciliation
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("many_orders")]
 
+# On a phone «· ۱ ماهه» reads as «۱۰ ماهه»: the middle dot looks like the Persian zero.
+DOT_BEFORE_DIGIT = re.compile(r"·[\s\u2066-\u2069]*[۰-۹]")
+
 
 @pytest.fixture
 def tg_calls(settings: Any, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
@@ -220,7 +223,8 @@ def test_order_placed_and_unpaid_cancelled_and_expired_cards(
     assert "سفارش جدید ثبت شد" in placed["text"]
     assert "مهلت پرداخت" in placed["text"]
     assert "زمان ثبت" in placed["text"]
-    assert f"{FSI}{plan.product.name}{PDI} · {FSI}{plan.title}{PDI} (۵ عدد)" in placed["text"]
+    assert f"{FSI}{plan.product.name}{PDI}، {FSI}{plan.title}{PDI} (۵ عدد)" in placed["text"]
+    assert not DOT_BEFORE_DIGIT.search(placed["text"])
     assert "مورد دیگر" not in placed["text"]
 
     # 2. Unpaid order cancelled by operator (silent, names operator).
@@ -607,9 +611,10 @@ def test_nightly_report_runs_after_0005_tehran_and_matches_panel_across_all_edge
     # Compare directly against the panel's own reconciliation & queue selectors!
     recon = reconciliation(report_day, viewable=lambda ids: set(ids))
     assert len(recon["payments"]) == 2  # o4 and o6 (including 23:45 Tehran!)
-    assert f"سفارش پرداخت‌شده: ۲ · {operator_events._toman(recon['payment_total'])}" in msg
+    assert f"سفارش پرداخت‌شده: ۲ مورد، {operator_events._toman(recon['payment_total'])}" in msg
+    assert not DOT_BEFORE_DIGIT.search(msg)
     assert "پرداخت لغوشده: ۱" in msg
-    assert "تحویل‌شده: ۲ مورد · تعویض: ۱ مورد" in msg  # rejected claim NOT counted as replacement!
+    assert "تحویل‌شده: ۲ مورد، تعویض: ۱ مورد" in msg  # rejected claim NOT counted as replacement!
     assert "هزینه‌ی تعویض‌ها: ۶۰,۰۰۰ تومان" in msg
     # i6 kept its price; i4's price went back to the buyer and only its cost stayed with the shop.
     expected_net = (
@@ -707,7 +712,8 @@ def test_bidi_helpers_supplier_price_line_and_code_html(
     assert f"قیمت تأمین‌کننده: {isolate_ltr(old_disp)} ← {isolate_ltr(new_disp)}" in alert.body_html
     assert f"{LRI}{old_disp} ← {new_disp}{PDI}" not in alert.body_html
     # Each name keeps its own direction, so a Latin plan title is not turned round either.
-    assert f"{FSI}{plan.product.name}{PDI} · {FSI}{plan.title}{PDI}" in alert.body_html
+    assert f"{FSI}{plan.product.name}{PDI}، {FSI}{plan.title}{PDI}" in alert.body_html
+    assert not DOT_BEFORE_DIGIT.search(alert.body_html)
     assert f"{LRI}{plan.product.name} · {plan.title}{PDI}" not in alert.body_html
 
 
@@ -1027,7 +1033,7 @@ def test_a_return_entered_a_day_later_is_in_that_days_report(
             expected_event_id=item.events.latest("pk").pk,
         )
         _drain_huey()
-    line = f"برگشت ثبت‌شده برای روزهای قبل: ۱ مورد · {operator_events._toman(refund.amount)}"
+    line = f"برگشت ثبت‌شده برای روزهای قبل: ۱ مورد، {operator_events._toman(refund.amount)}"
     assert line in _report(date(2026, 12, 26))
     assert "روزهای قبل" not in _report(date(2026, 12, 25))
     # The card tells the bank's day apart from the day it was entered.

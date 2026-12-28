@@ -21,7 +21,7 @@
                   <span class="plan-option plan-option--linked"><span class="material-symbols-outlined" aria-hidden="true">check</span> <bdi>{{ plan.title }}</bdi> <span class="plan-option__note">{% translate "متصل است" %}</span></span>
                 {% else %}
                   <button type="submit" name="plan_id" value="{{ plan.id }}" class="plan-option">
-                    <span>{% translate "اتصال به" %} <span class="sr-only">{{ product.name }}{% translate "،" %}</span> <strong><bdi>{{ plan.title }}</bdi></strong> <span class="plan-option__price">· {{ plan.sale_price|panel_toman }}</span></span>
+                    <span>{% translate "اتصال به" %} <span class="sr-only">{{ product.name }}{% translate "،" %}</span> <strong><bdi>{{ plan.title }}</bdi></strong><span class="plan-option__price">{% translate "،" %} {{ plan.sale_price|panel_toman }}</span></span>
                     {% if plan.same_duration %}<span class="plan-option__note plan-option__note--match">{% translate "هم‌مدت با پیشنهاد" %}</span>{% endif %}
                     {% if plan.supplier_count %}<span class="plan-option__note">{% blocktranslate with suppliers=plan.supplier_count|panel_digits %}{{ suppliers }} تأمین‌کننده دارد{% endblocktranslate %}</span>{% endif %}
                   </button>

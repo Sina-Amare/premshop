@@ -11,7 +11,7 @@
         <span class="panel-pill" data-tone="{{ lnk.status_tone }}">{{ lnk.status_label }}</span>
         {% if lnk.is_in_use %}<span class="panel-pill" data-tone="progress">{% translate "تأمین‌کننده‌ی فعلی" %}</span>{% endif %}
         <span class="plan-supply__offer" dir="auto">{{ lnk.offer_name }}</span>
-        <span class="plan-supply__price"><bdi dir="ltr">{{ lnk.price_display }}</bdi>{% if lnk.cost_display %} · {{ lnk.cost_display }}{% endif %}</span>
+        <span class="plan-supply__price"><bdi dir="ltr">{{ lnk.price_display }}</bdi>{% if lnk.cost_display %}{% translate "،" %} {{ lnk.cost_display }}{% endif %}</span>
       </li>
     {% endfor %}
   </ul>
