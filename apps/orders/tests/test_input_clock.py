@@ -140,23 +140,23 @@ def test_later_midnight_pauses_shift_stored_deadline_once_and_reject_old_episode
     item.refresh_from_db()
     assert item.due_at == original_due and item.sla_paused_at == at
     first_request = event_id(item)
-    with time_machine.travel(at + timedelta(hours=5), tick=False):
+    with time_machine.travel(at + timedelta(hours=3), tick=False):
         act(services.resume_input, item, operator, expected_event_id=first_request)
         act(services.resume_input, item, operator, expected_event_id=first_request)
     item.refresh_from_db()
-    assert item.due_at == original_due + timedelta(hours=5)
+    assert item.due_at == original_due + timedelta(hours=3)
     assert item.input_received_at == first_receipt and item.sla_paused_at is None
     assert item.events.count() == 4
     with pytest.raises(ValidationError):
         act(services.request_input, item, operator, expected_event_id=previous)
-    with time_machine.travel(at + timedelta(hours=6), tick=False):
+    with time_machine.travel(at + timedelta(hours=4), tick=False):
         act(services.request_input, item, operator)
         second_request = event_id(item)
         with pytest.raises(ValidationError):
             act(services.resume_input, item, operator, expected_event_id=first_request)
         act(services.resume_input, item, operator, expected_event_id=second_request)
     item.refresh_from_db()
-    assert item.due_at == original_due + timedelta(hours=5) and item.events.count() == 6
+    assert item.due_at == original_due + timedelta(hours=3) and item.events.count() == 6
 
 
 @pytest.mark.parametrize("operation", ["request", "receive", "resume"])

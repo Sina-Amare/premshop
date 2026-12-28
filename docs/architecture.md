@@ -94,7 +94,7 @@ All Huey crontabs run in UTC (`flush_locks` clears stale Redis locks on startup)
 | `orders.tasks.report_many_openings` | every minute | Alerts the operator when one account opens ten orders' details in an hour. |
 | `orders.tasks.deliver_operator_events` | every minute (+ on commit) | Sends due `OperatorEvent` cards to the operator's channel; reports each finished Tehran day at 00:05. |
 | `core.tasks.read_mail_cycle` | every 5 minutes | Polls SMTP2GO's cycle usage into `MailCycleReading`. |
-| `orders.tasks.climb_input_ladder` | hourly (acts 10:00–22:00 Tehran) | Sends 48h and day-14 missing-input reminders, cancels at 21:00 on day 21. |
+| `orders.tasks.climb_input_ladder` | hourly (acts 10:00–20:00 Tehran) | Sends 48h and day-14 missing-input reminders, cancels at 19:00 on day 21. |
 | `notifications.tasks.remind_renewals` | daily 06:30 (10:00 Tehran) | Queues one renewal reminder 7–3 days before expiry, one that day. |
 | `cart.tasks.clean_guest_carts` | daily 03:00 | Purges guest carts idle over 30 days. |
 | `core.tasks.clean_expired_sessions` / `clean_mail_attempts` | daily 03:10 / 03:15 | Purges expired sessions and >90-day mail rows. |

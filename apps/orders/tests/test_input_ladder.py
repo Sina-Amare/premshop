@@ -76,7 +76,7 @@ def test_the_reminder_goes_48_hours_after_the_request_and_only_once(buyer, plan,
 def test_the_final_warning_names_the_last_day_from_the_14th_tehran_day(buyer, plan, operator):
     item = waiting(buyer, plan, operator)
     run(REQUESTED + timedelta(hours=48))
-    assert run(tehran(2026, 11, 22, 21, 59)) == 0
+    assert run(tehran(2026, 11, 22, 19, 59)) == 0
     assert run(tehran(2026, 11, 23, 10)) == 1
     assert run(tehran(2026, 11, 23, 11)) == 0
     [warning] = notices(item, "input_final_warning")
@@ -99,7 +99,7 @@ def test_a_late_sweep_sends_only_the_notice_now_due(buyer, plan, operator):
     [
         # The 14th day is the last on which the warning leaves the 21st in place.
         (WARNED, LAST_DAY, CANCEL_DAY),
-        (tehran(2026, 11, 30, 21, 30), "۱۵ آذر ۱۴۰۵", "۱۶ آذر ۱۴۰۵"),
+        (tehran(2026, 11, 30, 19, 30), "۱۵ آذر ۱۴۰۵", "۱۶ آذر ۱۴۰۵"),
         (tehran(2026, 12, 20, 10), "۵ دی ۱۴۰۵", "۶ دی ۱۴۰۵"),
     ],
 )
@@ -127,7 +127,7 @@ def test_the_final_warning_goes_first_and_leaves_seven_days(
     assert item.status == "AWAITING_INPUT"
     [warning] = notices(item, "input_final_warning")
     assert f"تا پایان {last_day}" in warning.text_body
-    end = back.replace(hour=20, minute=59) + timedelta(days=7)
+    end = back.replace(hour=18, minute=59) + timedelta(days=7)
     with time_machine.travel(end, tick=False):
         shown()
     assert run(end) == 0
@@ -141,7 +141,7 @@ def test_a_warning_sent_before_the_day_was_stored_keeps_the_day_it_named(buyer, 
     item = waiting(buyer, plan, operator)
     run(WARNED)
     OrderItem.objects.filter(pk=item.pk).update(input_cancel_on=None)
-    assert run(tehran(2026, 11, 30, 21)) == 1
+    assert run(tehran(2026, 11, 30, 19)) == 1
     item.refresh_from_db()
     assert item.status == "CANCELLED"
 
@@ -207,10 +207,10 @@ def test_the_21st_tehran_day_cancels_with_an_owed_refund_and_claims_no_transfer(
     plan.stock_quantity = 5
     item = waiting(buyer, plan, operator)
     run(tehran(2026, 11, 23, 10))
-    assert run(tehran(2026, 11, 29, 21, 59)) == 0
-    assert run(tehran(2026, 11, 30, 21)) == 1
+    assert run(tehran(2026, 11, 29, 19, 59)) == 0
+    assert run(tehran(2026, 11, 30, 19)) == 1
     events = item.events.count()
-    assert run(tehran(2026, 11, 30, 21, 30)) == 0
+    assert run(tehran(2026, 11, 30, 19, 30)) == 0
     assert item.events.count() == events
     item.refresh_from_db()
     assert (item.status, item.cancel_reason) == ("CANCELLED", "input_timeout")
@@ -245,15 +245,15 @@ def test_a_holiday_moves_no_rung_of_the_ladder(buyer, plan, operator):
         tiles = {tile["label"]: tile["count"] for tile in queue_overview(operator)}
     assert tiles[STALE] == 1
     assert run(tehran(2026, 11, 23, 10)) == 1
-    assert run(tehran(2026, 11, 30, 20, 59)) == 0
-    assert run(tehran(2026, 11, 30, 21)) == 1
+    assert run(tehran(2026, 11, 30, 18, 59)) == 0
+    assert run(tehran(2026, 11, 30, 19)) == 1
     item.refresh_from_db()
     assert (item.status, item.cancel_reason) == ("CANCELLED", "input_timeout")
     assert item.events.filter(to_status="CANCELLED").count() == 1
     assert Refund.objects.filter(order_item=item, status=Refund.Status.OWED).count() == 1
 
 
-@pytest.mark.parametrize("hour,minute", [(10, 0), (20, 59)])
+@pytest.mark.parametrize("hour,minute", [(10, 0), (18, 59)])
 def test_the_21st_day_leaves_its_support_hours_to_record_late_details(
     buyer, plan, operator, hour, minute
 ):
@@ -263,7 +263,7 @@ def test_the_21st_day_leaves_its_support_hours_to_record_late_details(
     assert run(tehran(2026, 11, 30, hour, minute)) == 0
     item.refresh_from_db()
     assert item.status == "AWAITING_INPUT"
-    assert run(tehran(2026, 11, 30, 21)) == 1
+    assert run(tehran(2026, 11, 30, 19)) == 1
     item.refresh_from_db()
     assert item.status == "CANCELLED"
 
@@ -284,12 +284,12 @@ def test_a_later_request_starts_a_new_ladder_that_a_paused_deadline_does_not_sto
     assert run(tehran(2026, 11, 27, 11, 59)) == 0
     assert run(tehran(2026, 11, 27, 12)) == 1
     assert len(notices(item, "input_reminder")) == 1
-    assert run(tehran(2026, 11, 30, 21)) == 0  # the first episode's 21st day
+    assert run(tehran(2026, 11, 30, 19)) == 0  # the first episode's 21st day
     item.refresh_from_db()
     assert item.status == "AWAITING_INPUT"
     assert run(tehran(2026, 12, 9, 10)) == 1  # the second episode's final warning
     assert len(notices(item, "input_final_warning")) == 2
-    assert run(tehran(2026, 12, 16, 21)) == 1
+    assert run(tehran(2026, 12, 16, 19)) == 1
     item.refresh_from_db()
     assert (item.status, item.cancel_reason) == ("CANCELLED", "input_timeout")
 
@@ -300,7 +300,7 @@ def test_a_selection_from_an_older_episode_does_nothing(buyer, plan, operator):
         act(services.receive_input, item, operator)
     with time_machine.travel(tehran(2026, 11, 13, 12), tick=False):
         act(services.request_input, item, operator)
-    with time_machine.travel(tehran(2026, 11, 30, 21), tick=False):
+    with time_machine.travel(tehran(2026, 11, 30, 19), tick=False):
         assert (
             services.advance_input_ladder(
                 item_id=item.pk, requested_at=REQUESTED, now=timezone.now()
@@ -335,7 +335,7 @@ def test_details_received_during_the_sweep_win_over_the_cancellation(
     run(WARNED)
     entered, release = _hold(monkeypatch)
     pids = Queue()
-    with time_machine.travel(tehran(2026, 11, 30, 21), tick=False):
+    with time_machine.travel(tehran(2026, 11, 30, 19), tick=False):
         with ThreadPoolExecutor(max_workers=2) as pool:
             receipt = pool.submit(
                 in_connection, pids, lambda: act(services.receive_input, item, operator)
@@ -360,7 +360,7 @@ def test_two_sweeps_at_once_take_one_step(buyer, plan, operator, monkeypatch, wa
         run(WARNED)
     entered, release = _hold(monkeypatch, *([] if warned else [services.events, "emit"]))
     pids = Queue()
-    with time_machine.travel(tehran(2026, 11, 30, 21), tick=False):
+    with time_machine.travel(tehran(2026, 11, 30, 19), tick=False):
         with ThreadPoolExecutor(max_workers=2) as pool:
             leader = pool.submit(in_connection, pids, services.run_input_ladder)
             holder = pids.get(timeout=10)
@@ -476,13 +476,13 @@ def test_the_cancellation_date_label_follows_the_panel_language(buyer, plan, ope
 def test_a_request_after_midnight_counts_from_its_tehran_date(buyer, plan, operator):
     # 01:00 on 10 November in Tehran is still 9 November in UTC.
     _, item = purchase(buyer, plan, operator, at=tehran(2026, 11, 10, 1))
-    run(tehran(2026, 11, 23, 21, 59))
+    run(tehran(2026, 11, 23, 19, 59))
     assert notices(item, "input_final_warning") == []
     assert run(tehran(2026, 11, 24, 10)) == 1
     [warning] = notices(item, "input_final_warning")
     assert CANCEL_DAY in warning.text_body  # the last day to send is 30 November
-    assert run(tehran(2026, 11, 30, 21, 30)) == 0
-    assert run(tehran(2026, 12, 1, 21)) == 1
+    assert run(tehran(2026, 11, 30, 19, 30)) == 0
+    assert run(tehran(2026, 12, 1, 19)) == 1
 
 
 def test_a_day_left_by_a_warning_before_cancels_nobody_unwarned(buyer, plan, operator):
@@ -494,7 +494,7 @@ def test_a_day_left_by_a_warning_before_cancels_nobody_unwarned(buyer, plan, ope
     with time_machine.travel(tehran(2026, 12, 2, 12), tick=False):
         act(services.request_input, item, operator)
     OrderItem.objects.filter(pk=item.pk).update(input_cancel_on=tehran(2026, 11, 30).date())
-    run(tehran(2026, 12, 4, 21))
+    run(tehran(2026, 12, 4, 19))
     item.refresh_from_db()
     assert item.status == "AWAITING_INPUT"
     assert item.input_notice == OrderItem.InputNotice.REMINDER

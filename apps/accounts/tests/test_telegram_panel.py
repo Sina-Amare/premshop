@@ -6,7 +6,7 @@ from django.urls import reverse
 from apps.accounts import telegram as links
 from apps.accounts.models import User
 from apps.accounts.tests.test_telegram_link import TOKEN, body, framed, press, shown, start
-from apps.core import ratelimit
+from apps.core import ratelimit, support
 from apps.core import telegram as telegram_api
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -249,13 +249,13 @@ def test_orders_and_support_commands_open_their_screens(bot, linked):
     support_method, support_payload = bot.calls[0]
     assert support_method == "sendRichMessage"
     framed(body(support_payload), support_payload["reply_markup"]["inline_keyboard"])
-    assert "هر روز، ساعت ۱۰ تا ۲۲" in body(support_payload)
+    assert support.details()["hours"] in body(support_payload)
     assert support_payload["reply_markup"]["inline_keyboard"][-1][0]["callback_data"] == "p:home"
 
     bot.calls.clear()
     links.handle_update(press("p:support"))
     edit_method, edit_payload = bot.calls[0]
-    assert edit_method == "editMessageText" and "هر روز، ساعت ۱۰ تا ۲۲" in body(edit_payload)
+    assert edit_method == "editMessageText" and support.details()["hours"] in body(edit_payload)
 
 
 def test_hero_400_falls_back_to_plain_rich_message(bot, linked, monkeypatch):

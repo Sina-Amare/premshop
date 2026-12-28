@@ -91,17 +91,17 @@ Reasons: `unpaid` (payment unverified), `paid` (its payment stays once delivered
 
 `undo_payment` (`A14`) works while every item still waits. The `undone` `Payment` stays and counts nowhere. The order returns to where that payment found it: unpaid with a new 24 hours, or closed again (`A3`) as of its first closing.
 
-`orders.clock.delivery_deadline` starts at the later of `paid_at` and first required-detail receipt (`input_received_at`). Purchased `delivery_hours` snap forward when they end outside Tehran's **10:00–22:00** support window, capped at **start + 48 hours**, even outside it ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)). `delay_supply` extends an unpaused `QUEUED` deadline (from now once late) by 1–72 hours with a required note.
+`orders.clock.delivery_deadline` starts at the later of `paid_at` and first required-detail receipt (`input_received_at`). Purchased `delivery_hours` snap forward when they end outside Tehran's **10:00–20:00** support window, capped at **start + 48 hours**, even outside it ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)). `delay_supply` extends an unpaused `QUEUED` deadline (from now once late) by 1–72 hours with a required note.
 
 ## Input requests, timeout ladder and holiday
 
-`request_input` is `A4`; `receive_input`, `resume_input` and the customer's `submit_customer_input` (non-Telegram email/username policies) are `A7`. First receipt computes `due_at`; later requests set `sla_paused_at`, and resumption adds the paused duration and snaps into `10:00–22:00` Tehran without the 48h cap. Paused clocks hide deadlines from customer pages.
+`request_input` is `A4`; `receive_input`, `resume_input` and the customer's `submit_customer_input` (non-Telegram email/username policies) are `A7`. First receipt computes `due_at`; later requests set `sla_paused_at`, and resumption adds the paused duration and snaps into `10:00–20:00` Tehran without the 48h cap. Paused clocks hide deadlines from customer pages.
 
-**Input-timeout ladder ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)):** Anchored to the episode's `input_requested_at` and never paused by holidays (`OrderItem.input_notice` tracks steps; `climb_input_ladder` acts 10:00–22:00 Tehran):
+**Input-timeout ladder ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)):** Anchored to the episode's `input_requested_at` and never paused by holidays (`OrderItem.input_notice` tracks steps; `climb_input_ladder` acts 10:00–20:00 Tehran):
 - **+48 hours:** `input_reminder` naming the 20th Tehran day as the last.
 - **>7 days:** flagged on the dashboard and in the queue.
 - **Day 14 Tehran:** `input_final_warning`, storing `input_cancel_on`: day 21, or 7 days after a late warning.
-- **That day from 21:00:** cancelled (`A8`) for `input_timeout`, with a system `Refund` (`created_by = NULL`) and its unit back in stock.
+- **That day from 19:00:** cancelled (`A8`) for `input_timeout`, with a system `Refund` (`created_by = NULL`) and its unit back in stock.
 
 **Holiday (`orders.holiday`):** An open `Holiday` row (`holiday_one_open`) stops all running `QUEUED` clocks (`sla_paused_at`), starts newly paid/resumed clocks stopped, closes new checkouts but keeps carts, blocks `delay_supply`, and permits delivery. Ending the holiday shifts stopped deadlines forward once via `resumed_deadline`.
 
