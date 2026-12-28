@@ -1003,6 +1003,30 @@ def test_our_key_is_found_however_an_address_writes_it(written: str) -> None:
 
 
 class TestFlatCatalogV1Adapter:
+    def test_reads_base_price_when_no_more_specific_price_is_present(self) -> None:
+        payload = {
+            "products": [
+                {"product_id": 10, "name": "Example", "base_price": "4.25", "stock_count": 2},
+                {
+                    "product_id": 11,
+                    "name": "Example Pro",
+                    "base_price": "5",
+                    "price": "4",
+                    "stock_count": 0,
+                },
+            ]
+        }
+        result = get_adapter("flat_catalog_v1").fetch_catalog(
+            _conn(adapter="flat_catalog_v1"),
+            fetcher=lambda **kw: UpstreamResponse(status=200, body=json.dumps(payload).encode()),
+            deadline=time.monotonic() + 30.0,
+        )
+        assert result.is_complete
+        assert [(item.product_id, item.price_amount, item.available) for item in result.items] == [
+            ("10", "4.25", 2),
+            ("11", "4", 0),
+        ]
+
     def test_normalizes_envelopes_bare_lists_markup_dual_currency_and_skips_api_test(self) -> None:
         payload = {
             "count": 3,
