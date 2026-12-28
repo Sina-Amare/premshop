@@ -132,7 +132,7 @@ Model sentence: «تأیید پرداخت، پشتیبانی، تحویل و گ�
 | Sign-in code | «کد ورود» | «کد تأیید» |
 | Off-sale product | «ناموجود» (public page stays while valid, buying off) | «ناموجود» meaning hidden draft |
 | Empty search / search label | «پیدا نکردیم» / «جستجو» | «پیدا نشد», «رو نداریم» |
-| Support hours | «هر روز، ساعت ۱۰ تا ۲۲» | «هر روز ۱۰ تا ۲۲», «بین ساعت ۱۰ تا ۲۲» |
+| Support hours | «هر روز، ساعت ۱۰ تا ۲۰» | «هر روز ۱۰ تا ۲۰», «بین ساعت ۱۰ تا ۲۰» |
 | Panel sections / row / new / add | «فروشگاه», «کاربران» / «مورد» / «جدید» / «افزودن» | «کاتالوگ», «مشتریان» / «رکورد» / «تازه» / «اضافه کردن», «ایجاد» |
 | Panel: refresh, open, retry, past changes | «به‌روزرسانی», «مشاهده‌ی …», «تلاش دوباره», «تاریخچه» | «بروزرسانی», «دیدن …», «سوابق» |
 | Panel: cost, price paid, loss, estimate | «قیمت تأمین», «قیمت فعلی», «ضرر», «برآورد» | «هزینه‌ی تأمین», «زیان», «تخمین» |

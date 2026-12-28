@@ -102,7 +102,7 @@ SUPPORT_SCREEN = (
     f"<h2>{emoji.SUPPORT} پشتیبانی و راهنمای PremShop</h2>"
     "<table bordered striped compact>"
     f"<tr><th>{emoji.SUPPORT} گفت‌وگو با پشتیبانی</th><td>{{support_handle}}</td></tr>"
-    f"<tr><th>{emoji.CLOCK} ساعت پاسخ‌گویی</th><td>هر روز، ساعت ۱۰ تا ۲۲</td></tr>"
+    f"<tr><th>{emoji.CLOCK} ساعت پاسخ‌گویی</th><td>{{hours}}</td></tr>"
     "</table>"
     "<aside><p>پیام‌هایی که در این ربات می‌نویسید به دست ما نمی‌رسد. برای پیگیری سفارش یا سؤال پیش از خرید، به پشتیبانی پیام بدهید.</p></aside>"
     f"<details><summary>{emoji.SHIELD} نکته‌ی امنیتی</summary>"
@@ -129,7 +129,9 @@ def _pointer() -> Screen:
 
 def _support_screen(*, linked: bool) -> Screen:
     contact = support.details()
-    text = SUPPORT_SCREEN.format(support_handle=f"\u2066{escape(contact['telegram'])}\u2069")
+    text = SUPPORT_SCREEN.format(
+        support_handle=f"\u2066{escape(contact['telegram'])}\u2069", hours=contact["hours"]
+    )
     buttons: Buttons = [
         [
             {

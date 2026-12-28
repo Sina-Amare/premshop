@@ -46,7 +46,7 @@ def in_support_window(due: datetime) -> datetime:
     due = due.astimezone(TEHRAN)
     if due.hour < support.OPENS:
         due = due.replace(hour=support.OPENS, minute=0, second=0, microsecond=0)
-    elif due.hour >= support.CLOSES:  # 22:00 is outside [10:00, 22:00).
+    elif due.hour >= support.CLOSES:  # 20:00 is outside [10:00, 20:00).
         due = (due + timedelta(days=1)).replace(
             hour=support.OPENS, minute=0, second=0, microsecond=0
         )
