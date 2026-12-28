@@ -199,6 +199,38 @@ def test_a_discount_ending_on_the_cart_page_rereads_the_cart_at_once(
 
 @pytest.mark.browser
 @pytest.mark.django_db(transaction=True)
+def test_a_countdown_runs_for_every_second_the_server_sent(browser, live_server, client, plan):
+    """A redrawn cart starts its countdown between two ticks of the one that already runs. Ended a
+    second early, the page asks for the new price while the discount still holds, and keeps it."""
+    _promote(plan, promo_ends_at=timezone.now() + timedelta(hours=2))
+    client.post("/cart/add/", {"plan": plan.pk})
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        page.context.add_cookies(browser_cookies(client, live_server.url))
+        page.clock.install(time=1_800_000_000)
+        page.clock.pause_at(1_800_000_010.05)
+        page.goto(live_server.url + "/cart/")
+        badge = page.locator(".cart-line .deadline")
+        expect(badge).to_contain_text("تا پایان تخفیف")
+        page.clock.run_for(900)
+        page.evaluate("""() => {
+            const old = document.querySelector('.cart-line .deadline');
+            const redrawn = old.cloneNode(true);
+            redrawn.removeAttribute('data-clock-ready');
+            redrawn.dataset.left = '3';
+            old.replaceWith(redrawn);
+            document.dispatchEvent(new Event('prices:updated'));
+        }""")
+        page.clock.run_for(2900)
+        expect(badge).to_contain_text("۰۰:۰۰:۰۱")
+        page.clock.run_for(1100)
+        expect(badge).to_have_text("تخفیف تمام شد")
+    finally:
+        page.close()
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
 def test_the_charged_price_outweighs_the_struck_list_price(browser, live_server, client, plan):
     promoted = Plan.objects.create(
         input_type="none",

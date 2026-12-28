@@ -26,10 +26,10 @@
   }
 
   function register() {
-    var start = Math.floor(Date.now() / 1000);
+    var start = Date.now();
     document.querySelectorAll('[data-left]:not([data-clock-ready])').forEach(function (el) {
       el.setAttribute('data-clock-ready', '');
-      el.endsAt = start + (parseInt(el.getAttribute('data-left'), 10) || 0);
+      el.endsAt = start + (parseInt(el.getAttribute('data-left'), 10) || 0) * 1000;
       timed.push(el);
     });
     if (timed.length && !timer) timer = setInterval(tick, 1000);
@@ -72,10 +72,12 @@
   }
 
   function tick() {
-    var now = Math.floor(Date.now() / 1000);
+    var now = Date.now();
     timed = timed.filter(function (el) {
       if (!el.isConnected) return false;
-      var left = el.endsAt - now;
+      // Never a second short: the cart asks for the new price soon after the end.
+      // The tenth is for a tick that comes a few milliseconds early.
+      var left = Math.ceil((el.endsAt - now) / 1000 - .1);
       if (left <= 0) { end(el); return false; }
       var time = el.classList.contains('deadline') && el.querySelector('.deadline__time');
       if (time) time.textContent = text(left);
