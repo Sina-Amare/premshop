@@ -3,8 +3,6 @@ nowhere before that."""
 
 from __future__ import annotations
 
-import re
-
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.urls import reverse
@@ -13,8 +11,14 @@ from apps.cms.models import Page
 from apps.core.tests.test_content_security_policy import POLICY
 
 SEAL = {"ENAMAD_ID": "123456", "ENAMAD_CODE": "AbC123"}
-QUERY = "id=123456&amp;Code=AbC123"
 HOST = "https://trustseal.enamad.ir"
+# To the letter what Enamad's panel gave on 2026-12-28, with a made-up id and code: its guide
+# says an edited one shows no picture.
+SNIPPET = (
+    f"<a referrerpolicy='origin' target='_blank' href='{HOST}/?id=123456&Code=AbC123'>"
+    f"<img referrerpolicy='origin' src='{HOST}/logo.aspx?id=123456&Code=AbC123'"
+    " alt='' style='cursor:pointer' code='AbC123'></a>"
+)
 
 
 @pytest.fixture
@@ -37,19 +41,11 @@ def test_every_shop_page_shows_the_seal_and_may_load_its_picture(client, seal, m
     monkeypatch.setattr("apps.catalog.views.render", fails)
     client.raise_request_exception = False
     # The FAQ stands for the 500, which is rendered without a request.
-    for path, status in ((reverse("login-code"), 200), ("/no-page/", 404), (reverse("faq"), 500)):
+    pages = ((reverse("login-code"), 200), ("/no-page/", 404), (reverse("faq"), 500))
+    for path, status in pages:
         response = client.get(path)
         assert response.status_code == status, path
-        body = response.content.decode()
-        found = re.search(r'(<a class="v-footer__seal"[^>]*>)(<img[^>]*>)([^<]*)</a>', body)
-        link, picture, name = found.groups()
-        assert f'href="{HOST}/?{QUERY}"' in link and 'rel="noopener"' in link
-        assert f'src="{HOST}/logo.aspx?{QUERY}"' in picture
-        assert 'alt="اینماد"' in picture and name == "نماد اعتماد الکترونیکی"
-        # Enamad has to see which site asks, and prod.py's own policy sends it nothing.
-        assert (
-            link.count('referrerpolicy="origin"') == picture.count('referrerpolicy="origin"') == 1
-        )
+        assert response.content.decode().count(SNIPPET) == 1, path
         assert response["Content-Security-Policy"] == POLICY.replace("data:", f"data: {HOST}")
 
 
