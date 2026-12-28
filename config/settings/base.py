@@ -591,6 +591,17 @@ SERVER_EMAIL = env("SERVER_EMAIL", DEFAULT_FROM_EMAIL)
 SUPPORT_EMAIL = env("SUPPORT_EMAIL", "support@premshop.ir")
 OPERATOR_ALERT_EMAIL = env("OPERATOR_ALERT_EMAIL").strip()
 
+# Enamad's trust seal in the shop's footer; blank, there is none.
+ENAMAD_ID = env("ENAMAD_ID")
+ENAMAD_CODE = env("ENAMAD_CODE")
+if (ENAMAD_ID or ENAMAD_CODE) and not (
+    re.fullmatch(r"[0-9]+", ENAMAD_ID) and re.fullmatch(r"[A-Za-z0-9]+", ENAMAD_CODE)
+):
+    raise ImproperlyConfigured(
+        "ENAMAD_ID is digits and ENAMAD_CODE letters and digits, both or neither."
+        " See .env.example."
+    )
+
 # The shop's Telegram bot: customers link it from the account page and receive order
 # notices there. A blank token switches Telegram off entirely.
 TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")

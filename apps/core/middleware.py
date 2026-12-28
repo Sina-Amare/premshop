@@ -82,6 +82,8 @@ class ContentSecurityPolicy:
             "frame-ancestors 'none'",
         )
     )
+    # The seal's picture in the footer, once the shop has one.
+    SEAL_POLICY = POLICY.replace("data:", "data: https://trustseal.enamad.ir")
     OUTSIDE = {"styleguide", "email-previews", "email-preview"}
     # A draft's preview is a page of the shop at the panel's address: its scripts run, in an
     # origin that is nobody's.
@@ -96,7 +98,8 @@ class ContentSecurityPolicy:
         # Routing decides, as for the session: an unrouted address is a shop 404.
         match = request.resolver_match
         if match is None or (match.namespace != "admin" and match.url_name not in self.OUTSIDE):
-            response.headers.setdefault("Content-Security-Policy", self.POLICY)
+            policy = self.SEAL_POLICY if settings.ENAMAD_ID else self.POLICY
+            response.headers.setdefault("Content-Security-Policy", policy)
         elif match.namespace == "admin" and match.url_name in self.PREVIEWS:
             response.headers["Content-Security-Policy"] = f"{self.POLICY}; {self.SANDBOX}"
             # The HTML standard refuses to open a sandboxed page that asks for same-origin here.
