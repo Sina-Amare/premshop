@@ -363,6 +363,8 @@ def _resolve_prices(
         if raw.get(key) is not None:
             raw_price = raw[key]
             break
+    if raw_price is None and raw.get("price_kopeks") is None:
+        raw_price = raw.get("base_price")
     if raw_price is not None:
         if isinstance(raw_price, dict):
             cur = clean_currency(raw_price.get("currency") or item_cur or fallback_cur)
@@ -640,6 +642,7 @@ _STANDALONE_PRICE_KEYS: tuple[str, ...] = (
     "price_amount",
     "public_price",
     "price_kopeks",
+    "base_price",
 )
 
 
