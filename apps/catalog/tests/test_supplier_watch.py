@@ -656,6 +656,32 @@ def test_an_alert_is_sent_once_for_what_happened_and_none_for_the_operators_own_
     assert (answers.kind, answers.silent) == (Kind.SUPPLIER_RECOVERED, True)
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("spares", [(False,), (True,), (True, False)])
+def test_a_failing_list_promises_another_supplier_only_where_there_is_one(
+    spares: tuple[bool, ...],
+) -> None:
+    now = timezone.now()
+    failing, offer = _make_supplier_and_item(key="failing")
+    _, spare = _make_supplier_and_item(key="spare", product_id="offer-2")
+    for n, has_spare in enumerate(spares):
+        plan = _make_plan(slug=f"plan-{n}")
+        supplier_watch.add_plan_link(plan.pk, offer.pk)
+        if has_spare:
+            supplier_watch.add_plan_link(plan.pk, spare.pk)
+    for minutes in (0, 15):
+        supplier_watch.evaluate_supplier_after_refresh(
+            failing,
+            catalog_succeeded=False,
+            error_code="timeout",
+            refresh_job=None,
+            finished=now + timedelta(minutes=minutes),
+        )
+    told = SupplierAlert.objects.get(kind=SupplierAlert.Kind.SUPPLIER_UNVERIFIED).body_html
+    assert ("به تأمین‌کننده‌ی جایگزینش می‌رود" in told) == any(spares)
+    assert ("بعد از شش ساعت هم با همین قیمت و موجودی فروخته می‌شود" in told) == (not all(spares))
+
+
 @pytest.mark.django_db(transaction=True)
 def test_telegram_delivery_concurrency_attempt_token_fencing_and_ambiguous_retry(
     monkeypatch: Any, settings: Any

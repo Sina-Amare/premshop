@@ -1905,13 +1905,31 @@ def evaluate_supplier_after_refresh(
         )
         if should_alert:
             ep = int(supplier.first_failed_at.timestamp())
+            sold = Plan.objects.filter(
+                pk__in=plan_ids,
+                product__status__in=[Product.Status.ACTIVE, Product.Status.UNAVAILABLE],
+            )
+            with_another = sold.filter(
+                pk__in=PlanSupplierLink.objects.exclude(
+                    supplier_item__supplier_id=supplier.pk
+                ).values("plan_id")
+            ).count()
+            after_six_hours = []
+            if with_another:
+                after_six_hours.append(
+                    "اگر بیشتر از شش ساعت طول بکشد، پلن به تأمین‌کننده‌ی جایگزینش می‌رود."
+                )
+            if with_another < sold.count():
+                after_six_hours.append(
+                    "پلنی که جایگزین ندارد، بعد از شش ساعت هم با همین قیمت و موجودی فروخته می‌شود."
+                )
             title = f"این تأمین‌کننده چند بار پشت سر هم به‌روز نشد: {supplier.label}"
             body = _format_alert_body(
                 headline=title,
                 lines=[
                     f"خطا: {supplier_feed.explain_error(error_code, supplier.last_error_detail)}",
                     ("فعلاً پلن‌های این تأمین‌کننده با همان قیمت و موجودی قبلی فروخته می‌شود."),
-                    ("اگر بیشتر از شش ساعت طول بکشد، پلن به تأمین‌کننده‌ی جایگزینش می‌رود."),
+                    *after_six_hours,
                 ],
                 panel_url=panel_url("admin:catalog_product_supplier_watch"),
                 kind=SupplierAlert.Kind.SUPPLIER_UNVERIFIED,

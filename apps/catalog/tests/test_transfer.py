@@ -20,6 +20,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
 from django.db import connection, transaction
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -34,6 +35,7 @@ from apps.catalog.models import (
     Product,
     ProductSection,
     SupplierItem,
+    SupplierSnapshot,
 )
 from apps.catalog.tests.test_admin import (  # noqa: F401
     FormFields,
@@ -146,6 +148,26 @@ def test_it_reads_the_catalogue_and_the_offers(
     assert set(content) == {"categories", "products", "offers"}
     assert {one["slug"]: one["status"] for one in content["products"]}["draft"] == "draft"
     assert [(o["supplier"], o["available"]) for o in content["offers"]] == [("first", 5)]
+
+
+def test_reading_the_offers_leaves_each_suppliers_whole_list_in_the_database(
+    holder: Client, catalogue: Any
+) -> None:
+    """Every offer once carried its supplier's whole list along: 1.25 GB for 4,609 offers."""
+    supplier = SupplierSnapshot.objects.create(
+        key="large", display_name="Large", items=["a whole list" * 10], avatar_data=b"a picture"
+    )
+    SupplierItem.objects.bulk_create(
+        SupplierItem(supplier=supplier, product_id=str(n), name=f"Offer {n}", price_amount=5)
+        for n in range(3)
+    )
+    with CaptureQueriesContext(connection) as asked:
+        offers = holder.get("/catalogue/").json()["offers"]
+    assert [(o["supplier"], o["name"]) for o in offers] == [("Large", f"Offer {n}") for n in "012"]
+    of_offers = [q["sql"] for q in asked if '"catalog_supplieritem"' in q["sql"]]
+    assert len(of_offers) == 1
+    for heavy in ('"items"', '"avatar_data"', '"description"', '"search_text"'):
+        assert heavy not in of_offers[0]
 
 
 def test_a_new_product_arrives_whole_and_as_a_draft(holder: Client, catalogue: Any) -> None:

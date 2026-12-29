@@ -191,7 +191,12 @@ def catalogue_content() -> dict[str, Any]:
     products = Product.objects.select_related("category").prefetch_related(
         "additional_categories", "plans__supplier_links", *ROWS
     )
-    offers = SupplierItem.objects.filter(is_active=True).select_related("supplier")
+    # Each row would carry its supplier's whole list and picture along: over 1 GB in all.
+    offers = (
+        SupplierItem.objects.filter(is_active=True)
+        .select_related("supplier")
+        .only(*OFFER, "supplier__key", "supplier__display_name")
+    )
     return {
         "categories": [category_content(category) for category in Category.objects.all()],
         "products": [product_content(product) for product in products],

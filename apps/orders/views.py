@@ -65,7 +65,7 @@ INVOICE_NOTICE = "این فاکتور رسید پرداخت نیست."
 # The code steps redirect back to the delivery card, so their notices are shown there.
 DELIVERY_NOTICE = "order-delivery"
 DELIVERY_SENT = {
-    "email": "کد را به ایمیل {target} فرستادیم.",
+    "email": "کد را به ایمیل {target} فرستادیم. اگر پیدایش نکردید، پوشه‌ی Spam را هم ببینید.",
     "sms": "کد را به شماره‌ی {target} پیامک کردیم.",
     "late": "ممکن است پیامک کد کمی دیر به شماره‌ی {target} برسد. اگر تا دو دقیقه نرسید، دوباره کد بگیرید.",
 }
