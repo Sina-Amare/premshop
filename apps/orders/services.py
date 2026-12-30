@@ -1111,19 +1111,19 @@ def _money(value: Decimal) -> Decimal:
 
 
 def _snapshot(plan: Plan) -> dict[str, Any]:
-    product = plan.product
+    product, terms = plan.product, plan.terms
     return {
         "name": product.name,
         "plan_title": plan.title,
         "category_id": product.category_id,
         "category_name": product.category.name,
-        "warranty": product.warranty,
-        "delivery_type": product.delivery_type,
-        "delivery_hours": product.delivery_hours,
-        "delivery_note": product.delivery_note,
+        "warranty": terms.warranty,
+        "delivery_type": terms.delivery_type,
+        "delivery_hours": terms.delivery_hours,
+        "delivery_note": terms.delivery_note,
         "duration_days": plan.duration_days,
-        "usage_notes": product.usage_notes,
-        "refund_note": product.refund_note,
+        "usage_notes": terms.usage_notes,
+        "refund_note": terms.refund_note,
         "requires_customer_input": plan.requires_customer_input,
         "input_type": plan.input_type,
         "telegram_required": plan.telegram_required,
@@ -1347,6 +1347,10 @@ RENEWAL_CLOSED = "این اشتراک فعلاً تمدید نمی‌شود."
 RENEWAL_OVER = "مهلت تمدید این اشتراک تمام شده است. برای ادامه، اشتراک جدید بخرید."
 
 
+# `Plan.is_renewable` as a condition on order items.
+RENEWABLE = Q(plan__renewable=True) | Q(plan__renewable=None, plan__product__renewable=True)
+
+
 def renewed_items() -> QuerySet[OrderItem]:
     """Items a standing purchase already renews: the next renewal extends that newer item,
     so the old one would only count the same days twice."""
@@ -1365,7 +1369,7 @@ def renewal_refusal(item: OrderItem) -> str:
     renewed, kept = getattr(item, "renewed", None), getattr(item, "kept_sets", None)
     if (
         item.status != OrderItem.Status.DELIVERED
-        or not item.plan.product.renewable
+        or not item.plan.is_renewable
         or (renewed_items().filter(pk=item.pk).exists() if renewed is None else renewed)
     ):
         return RENEWAL_CLOSED

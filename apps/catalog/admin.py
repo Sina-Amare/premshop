@@ -81,6 +81,7 @@ from apps.catalog.delete_page import (
     CategoryDeleteMixin,
     PlanDeleteMixin,
     ProductDeleteMixin,
+    cart_loss,
 )
 from apps.catalog.form_layout import cost_source, offer_in_use
 from apps.catalog.models import (
@@ -393,6 +394,24 @@ def ask_for_activation(form: forms.ModelForm) -> None:
         form.add_error("input_type", unreviewed_input(form.instance))
 
 
+NOT_FOR_THIS_PLAN = _("اگر محصول این متن را دارد ولی این پلن نباید، «موضوعیت ندارد» بنویسید.")
+
+OWN_TERMS = (
+    _("شرایط این پلن"),
+    {
+        "fields": [
+            ("delivery_type", "delivery_hours"),
+            ("warranty", "renewable"),
+            "delivery_note",
+            "refund_note",
+            "usage_notes",
+            "delivery_template",
+        ],
+        "classes": ["section-own-terms", "folded"],
+    },
+)
+
+
 class PlanForm(KeepsNewerValues):
     """A plan on its own page and as a row of its product's form.
 
@@ -423,9 +442,19 @@ class PlanForm(KeepsNewerValues):
             "telegram_required": _(
                 "اگر نوع اطلاعات فعال‌سازی را انتخاب کردید، این را هم انتخاب کنید."
             ),
-            "is_available": _("اگر خاموش باشد، مشتری نمی‌تواند این پلن را بخرد."),
+            "is_available": _(
+                "اگر خاموش باشد، مشتری نمی‌تواند این پلن را بخرد. اگر محصول پلن دیگری در حال "
+                "فروش دارد، این پلن در صفحه‌اش هم دیده نمی‌شود."
+            ),
             "supplier_url": _("لینک صفحه‌ای که این محصول را از آن می‌خرید. مشتری آن را نمی‌بیند."),
             "sort_order": _("هرچه عدد کمتر باشد، پلن در صفحه‌ی محصول بالاتر می‌آید."),
+            "delivery_note": _(
+                "مشتری این متن را به‌جای «تحویل تا … ساعت» می‌بیند. اگر مهلت این پلن را جدا "
+                "نوشته‌اید، متن محصول برای این پلن نشان داده نمی‌شود."
+            ),
+            "refund_note": NOT_FOR_THIS_PLAN,
+            "usage_notes": NOT_FOR_THIS_PLAN,
+            "delivery_template": _("این یادداشت را موقع تحویل سفارش، کنار فرم تحویل می‌بینید."),
         }
 
     form_mark = None  # type: ignore[assignment]  # its place is taken by the next line
@@ -454,6 +483,10 @@ class PlanForm(KeepsNewerValues):
                     _("مدت پلن نمی‌تواند بیشتر از ۱۰ سال (۳۶۶۰ روز) باشد."),
                 )
             )
+        self._say_what_empty_terms_follow()
+        if "supplier_url" in self.fields:
+            # Django's own link under the box would leave the form. The section has a button.
+            self.fields["supplier_url"].widget.template_name = "django/forms/widgets/url.html"
         if "cost_price" in self.fields and self.instance.pk:
             box = self.add_prefix("cost_price")
             offer, cost = offer_in_use(self.instance)
@@ -471,6 +504,33 @@ class PlanForm(KeepsNewerValues):
                 data = cast(Any, self.data).copy()
                 data[box] = str(self.instance.cost_price)
                 self.data = data
+
+    def _say_what_empty_terms_follow(self) -> None:
+        """An empty term is the product's. On the plan's own page that one is not on screen."""
+        product = self.instance.product if self.prefix is None and self.instance.pk else None
+        same = gettext("مثل محصول")
+        for name in Plan.TERMS:
+            if name not in self.fields:
+                continue
+            label = same
+            if product and name in ("delivery_type", "warranty", "delivery_hours", "renewable"):
+                value: Any = getattr(product, name)
+                if name == "renewable":
+                    value = gettext("بله") if value else gettext("خیر")
+                elif name == "delivery_hours":
+                    value = to_panel_digits(value)
+                else:
+                    value = getattr(product, f"get_{name}_display")()
+                label = f"{same} ({value})" if value else same
+            widget: Any = self.fields[name].widget
+            if name == "renewable":
+                yes, no = ("true", gettext("بله")), ("false", gettext("خیر"))
+                widget.choices = [("unknown", label), yes, no]
+            elif name in ("delivery_type", "warranty"):
+                field = cast(Any, self.fields[name])
+                field.choices = [("", label), *(pair for pair in field.choices if pair[0])]
+            else:
+                widget.attrs["placeholder"] = label
 
     def clean_sale_price(self) -> Decimal | None:
         # The shop calls a plan at zero «رایگان» and puts it in the cart at once, so one
@@ -503,8 +563,8 @@ class PlanForm(KeepsNewerValues):
         if product := self.cleaned_data.get("product"):
             product_ids.add(product.pk)
         list(Product.objects.select_for_update().filter(pk__in=product_ids).order_by("pk"))
-        now = plan.select_for_update().get()
-        if now.product_id not in product_ids:
+        now = plan.select_for_update().first()
+        if now is None or now.product_id not in product_ids:
             raise ValidationError(_("اطلاعات محصول تغییر کرده است. صفحه را دوباره باز کنید."))
         if product and product.pk != now.product_id and now.product.outside_saved_at:
             self.add_error("product", LEAVES_UNSEEN)
@@ -612,6 +672,7 @@ class PlanInline(StackedInline):
                 "classes": ["section-activation", "folded"],
             },
         ),
+        OWN_TERMS,
         (
             _("تأمین‌کننده"),
             {"fields": ["supplier_url"], "classes": ["section-supply"]},
@@ -809,6 +870,15 @@ class CopySectionsForm(forms.Form):
         self.fields["source"].queryset = (  # type: ignore[attr-defined]
             others.filter(sections__isnull=False, outside_saved_at=None).distinct().order_by("name")
         )
+
+
+class MoveCategoryForm(forms.Form):
+    category = forms.ModelChoiceField(
+        queryset=Category.objects.order_by("sort_order", "name"),
+        label=_("دسته‌بندی اصلی"),
+        widget=UnfoldAdminSelectWidget,
+        empty_label=_("Select value"),
+    )
 
 
 def copy_sections_onto(source: Product, target: Product) -> tuple[list[ProductSection], bool]:
@@ -1124,7 +1194,7 @@ class ProductAdmin(
     empty_text = _(
         "محصول جدید اول «پیش‌نویس» است و مشتری آن را نمی‌بیند. هر وقت آماده شد، منتشرش کنید."
     )
-    actions = ["publish", "unpublish", "copy_sections", "delete_selected"]
+    actions = ["publish", "unpublish", "move_category", "copy_sections", "delete_selected"]
     form = ProductForm
     # Only switches the search box on: get_search_results asks the shop's own
     # search, which ignores these fields.
@@ -1204,6 +1274,7 @@ class ProductAdmin(
             supplier_avatar_view,
             supplier_catalog_view,
             supplier_changes_view,
+            supplier_delete_view,
             supplier_directory_view,
             supplier_refresh_all_view,
             supplier_refresh_one_view,
@@ -1215,6 +1286,7 @@ class ProductAdmin(
         from apps.catalog.supplier_watch_admin import (
             supplier_watch_alert_ack_view,
             supplier_watch_alert_retry_view,
+            supplier_watch_alerts_ack_view,
             supplier_watch_link_create_view,
             supplier_watch_link_move_view,
             supplier_watch_link_primary_view,
@@ -1249,6 +1321,15 @@ class ProductAdmin(
                     )
                 ),
                 name="catalog_product_supplier_refresh_one",
+            ),
+            path(
+                "supplier/<slug:supplier_key>/delete/",
+                self.admin_site.admin_view(
+                    lambda request, supplier_key: supplier_delete_view(
+                        self, request, supplier_key=supplier_key
+                    )
+                ),
+                name="catalog_product_supplier_delete",
             ),
             path(
                 "supplier/<slug:supplier_key>/",
@@ -1376,6 +1457,13 @@ class ProductAdmin(
                     )
                 ),
                 name="catalog_product_supplier_watch_link_remove",
+            ),
+            path(
+                "suppliers/watch/alerts/ack/",
+                self.admin_site.admin_view(
+                    lambda request: supplier_watch_alerts_ack_view(self, request)
+                ),
+                name="catalog_product_supplier_watch_alerts_ack",
             ),
             path(
                 "suppliers/watch/alert/<int:alert_id>/ack/",
@@ -1578,6 +1666,44 @@ class ProductAdmin(
                     "برای انتشار دوباره‌ی «%(product)s»، موارد زیر را کامل کنید."
                 ) % {"product": f"\u2068{product}\u2069"}
                 messages.info(request, reasons_message(headline, problems))
+
+    @admin.action(description=_("تغییر دسته‌بندی اصلی"), permissions=["change"])
+    def move_category(
+        self, request: HttpRequest, queryset: QuerySet[Product]
+    ) -> TemplateResponse | None:
+        """Ask for the category, then make it the main one of each product selected: a category
+        is deleted only once no product has it as its main one."""
+        form = MoveCategoryForm(request.POST if "category" in request.POST else None)
+        if not form.is_valid():
+            context = {
+                **self.admin_site.each_context(request),
+                "title": _("تغییر دسته‌بندی اصلی"),
+                "form": form,
+                "products": queryset,
+                "opts": self.model._meta,
+            }
+            return TemplateResponse(request, "admin/catalog/product/move_category.html", context)
+        category = form.cleaned_data["category"]
+        with transaction.atomic(), translation.override(None):
+            label = Product._meta.get_field("category").verbose_name
+            rows = Product.objects.filter(pk__in=[row.pk for row in queryset])
+            moving = list(
+                rows.exclude(category=category)
+                .select_related("category")
+                .select_for_update(of=("self",))
+                .order_by("pk")
+            )
+            for product in moving:
+                change = f"{label} از «{product.category}» به «{category}»"
+                product.category = category
+                product.save(update_fields=["category", "updated_at"])
+                # The main one is not repeated among the others.
+                product.additional_categories.remove(category)
+                self.log_change(request, product, [{"changed": {"fields": [change]}}])
+        text = gettext("دسته‌بندی اصلی %(count)s محصول «%(category)s» شد.")
+        names = {"count": to_panel_digits(len(moving)), "category": f"\u2068{category}\u2069"}
+        messages.success(request, text % names)
+        return None
 
     def has_copy_sections_permission(self, request: HttpRequest) -> bool:
         return self.has_change_permission(request) and request.user.has_perm(
@@ -1856,9 +1982,14 @@ class ProductAdmin(
         return message
 
     def save_formset(self, request: HttpRequest, form: Any, formset: Any, change: bool) -> None:
-        super().save_formset(request, form, formset, change)
         if formset.model is not Plan:
+            super().save_formset(request, form, formset, change)
             return
+        going = [row.instance.pk for row in getattr(formset, "deleted_forms", ())]
+        left = cart_loss(gettext("پلن حذف‌شده از سبد خرید %(count)s مشتری هم برداشته شد."), going)
+        super().save_formset(request, form, formset, change)
+        for text in left:
+            messages.info(request, text)
         for plan_form in edited_plans(formset):
             if changes := price_changes(plan_form):
                 # The plan's own history, beside the product's.
@@ -1891,7 +2022,10 @@ class BannerForm(KeepsNewerValues):
         widgets = {"target": UnfoldAdminTextInputWidget(attrs={"dir": "ltr"})}
         help_texts = {
             "starts_at": _("ساعت به وقت تهران است."),
-            "ends_at": _("ساعت به وقت تهران است."),
+            "ends_at": _(
+                "ساعت به وقت تهران است. اگر می‌خواهید بنر همین حالا برداشته شود، «امروز» و بعد "
+                "«اکنون» را بزنید."
+            ),
         }
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -2048,6 +2182,20 @@ class PlanAdmin(
 ):
     """Prices, stock and availability across the catalogue."""
 
+    def get_deleted_objects(self, objs: Any, request: HttpRequest) -> Any:
+        if request.method == "POST":
+            # The plan before the lines of the carts it is in, as whoever shops takes them.
+            plans = Plan.objects.filter(pk__in=[obj.pk for obj in objs])
+            products = Product.objects.filter(pk__in=plans.values("product_id"))
+            list(products.select_for_update().order_by("pk"))
+            list(plans.select_for_update().order_by("pk"))
+        return super().get_deleted_objects(objs, request)
+
+    @admin.action(permissions=["delete"], description=_("Delete selected %(verbose_name_plural)s"))
+    def delete_selected(self, request: HttpRequest, queryset: QuerySet[Plan]) -> Any:
+        with transaction.atomic():
+            return delete_selected(self, request, queryset)
+
     form = PlanForm
     # The list has no add button: a plan belongs to a product.
     list_before_template = "admin/list_note.html"
@@ -2078,6 +2226,7 @@ class PlanAdmin(
             _("اطلاعات فعال‌سازی"),
             {"fields": [("input_type", "telegram_required"), "customer_input_label"]},
         ),
+        OWN_TERMS,
         (_("تأمین‌کننده"), {"fields": ["supplier_url"], "classes": ["section-supply"]}),
     ]
     list_filter = [
@@ -2093,7 +2242,7 @@ class PlanAdmin(
         PlanSupplierFilter.parameter_name,
     )
     empty_text = _("پلن‌ها را در صفحه‌ی هر محصول اضافه می‌کنید و بعد اینجا می‌بینید.")
-    actions = ["confirm_prices"]
+    actions = ["confirm_prices", "delete_selected"]
     search_fields = ["title"]
     search_help_text = _("نام محصول یا پلن")
     list_select_related = ["product"]

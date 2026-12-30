@@ -15,6 +15,7 @@ from apps.notifications.tests.test_telegram_messages import linked
 from apps.notifications.tests.test_telegram_messages import telegram as telegram
 from apps.orders import services as order_services
 from apps.orders.models import OrderItem
+from apps.orders.operator_events import build_daily_report
 from apps.orders.tests.test_delivery import deliver, queued
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_lifecycle_concurrency import in_connection
@@ -93,6 +94,18 @@ def test_no_reminder_for_a_product_that_cannot_be_renewed(buyer, plan, operator)
     delivered(buyer, plan, operator)
     run_on(ENDS)
     assert not reminders().exists()
+
+
+@pytest.mark.parametrize("product, own, sent", [(False, True, 1), (True, False, 0)])
+def test_a_plans_own_answer_on_renewing_decides(buyer, plan, operator, product, own, sent):
+    renewable(plan, product)
+    delivered(buyer, plan, operator)
+    type(plan).objects.filter(pk=plan.pk).update(renewable=own)
+    run_on(ENDS)
+    assert reminders().count() == sent
+    # The owner's report of the day counts the same subscriptions.
+    with tehran(ENDS.year, ENDS.month, ENDS.day):
+        assert ("رو به پایان" in build_daily_report()[0]) == bool(sent)
 
 
 @pytest.mark.parametrize("change", [{"is_available": False}, {"stock_quantity": 0}])

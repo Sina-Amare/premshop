@@ -82,3 +82,7 @@ The alternative was to retain timed holds with a less technical duration label. 
 ### Amendment — 2026-12-25: signing in ends the guest session's time
 
 A guest's cart still gives the session 30 days from its last change. Signing in no longer puts back the expiry the session had before the cart: the sign-in sets its own fixed end ([ADR-0031](0031-sign-in-by-phone.md)), whether or not there was a guest cart.
+
+### Amendment — 2026-12-30: a cart does not keep a plan
+
+`CartItem.plan` is `CASCADE`, no longer `PROTECT`. An account's cart is never swept, so one line in a forgotten cart kept a plan, and with it its product, from ever being deleted, and no page of the panel can empty a customer's cart. The delete page says how many customers' carts lose the line. Only an order keeps a plan. Stock and publication still never remove a selection.

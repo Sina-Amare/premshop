@@ -243,6 +243,19 @@ def _choose(url: str, label: str, name: str) -> SafeString:
     )
 
 
+def _purchase_link(plan: Plan, name: str) -> SafeString:
+    """The page the owner buys the plan from, in a tab of its own."""
+    if not plan.supplier_url:
+        return format_html("")
+    return format_html(
+        '<a class="cell-link" href="{}" target="_blank" rel="noopener noreferrer">{}'
+        '<span class="sr-only"> {}</span></a>',
+        plan.supplier_url,
+        gettext("باز کردن صفحه‌ی خرید"),
+        name,
+    )
+
+
 def product_supply(product: Product, back: str) -> SafeString:
     """Who supplies the product, in the state of the plan that needs somebody most, and the
     next plan that has nobody."""
@@ -289,9 +302,13 @@ def plan_supply(plan: Plan, back: str) -> SafeString:
     from apps.catalog import supplier_watch_admin
 
     summary = supplier_watch_admin.summarize_plan_links_light(plan, list(plan.supplier_links.all()))
+    name = panel_join((plan.product.name, plan.title))
+    bought_at = _purchase_link(plan, name)
     if not summary["has_links"]:
-        name = panel_join((plan.product.name, plan.title))
-        return _choose(choose_supplier_url(plan, back), gettext("انتخاب تأمین‌کننده"), name)
+        # A plan the owner supplies by hand is not waiting for anybody.
+        return bought_at or _choose(
+            choose_supplier_url(plan, back), gettext("انتخاب تأمین‌کننده"), name
+        )
     extra = (
         _counted(gettext("+%(count)s جایگزین"), summary["backup_count"])
         if summary["backup_count"]
@@ -299,13 +316,14 @@ def plan_supply(plan: Plan, back: str) -> SafeString:
     )
     # A sale its suppliers have stopped is said once, in the column of the sale.
     is_said = sale_state(plan)[1] == summary["status_label"]
-    return _state(
+    state = _state(
         manage_supply_url(plan, back),
         summary["supplier_label"],
         extra,
         summary["status_tone"],
         "" if is_said else summary["status_label"],
     )
+    return format_html("{}{}", state, bought_at)
 
 
 def supply_column(cell: Callable[[Any, str], SafeString], request: HttpRequest) -> Any:

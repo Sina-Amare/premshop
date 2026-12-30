@@ -335,7 +335,9 @@ def _left(left: int, total: int, some: str, every: str) -> str:
     }
 
 
-def _setup_steps(drafts: int, suppliers: list[SupplierSnapshot]) -> list[SetupStep]:
+def _setup_steps(
+    drafts: int, unfinished_drafts: int, suppliers: list[SupplierSnapshot]
+) -> list[SetupStep]:
     """What is left before the shop runs on real suppliers and prices, in the order it is done.
 
     Empty once nothing is left: a finished checklist is noise on a page opened all day.
@@ -343,13 +345,16 @@ def _setup_steps(drafts: int, suppliers: list[SupplierSnapshot]) -> list[SetupSt
     steps: list[SetupStep] = []
     if lists := _supplier_step(suppliers):
         steps.append(lists)
-    counts = Plan.objects.aggregate(
-        plans=Count("pk"),
-        without=Count("pk", filter=Q(pk__in=plan_matching.plans_without_supplier().values("pk"))),
+    in_use = plan_matching.plans_in_use()
+    # One that was published without a supplier is bought by hand: only what is still a draft waits.
+    waiting = plan_matching.plans_without_supplier().filter(product__status=Product.Status.DRAFT)
+    counts = in_use.aggregate(
+        plans=Count("pk"), without=Count("pk", filter=Q(pk__in=waiting.values("pk")))
     )
     plans, without = counts["plans"], counts["without"]
     if plans:
-        following = plan_matching.next_plan_without_supplier() if without else None
+        unsupplied = plan_matching.unsupplied_after(among=in_use & waiting) if without else None
+        following = unsupplied.following if unsupplied else None
         offers_url = reverse("admin:catalog_product_supplier_offers")
         steps.append(
             SetupStep(
@@ -379,11 +384,13 @@ def _setup_steps(drafts: int, suppliers: list[SupplierSnapshot]) -> list[SetupSt
                     if following
                     else offers_url
                 ),
-                is_done=without == 0,
+                # What no list has is bought by hand, and there is nothing to connect it to.
+                is_done=not unsupplied
+                or (not unsupplied.offered and any(one.fetched_at for one in suppliers)),
                 following=following,
             )
         )
-    if plans or drafts:
+    if plans or unfinished_drafts:
         steps.append(
             SetupStep(
                 key="drafts",
@@ -396,7 +403,7 @@ def _setup_steps(drafts: int, suppliers: list[SupplierSnapshot]) -> list[SetupSt
                 % {"left": to_panel_digits(drafts)},
                 action=_("مشاهده‌ی پیش‌نویس‌ها"),
                 url=f"{reverse('admin:catalog_product_changelist')}?status__exact=draft",
-                is_done=drafts == 0,
+                is_done=unfinished_drafts == 0,
             )
         )
     unfinished = [step for step in steps if not step.is_done]
@@ -559,6 +566,8 @@ def _catalogue_facts() -> dict[str, Any]:
     products = Product.objects.aggregate(
         published=Count("pk", filter=Q(status=Product.Status.ACTIVE)),
         drafts=Count("pk", filter=Q(status=Product.Status.DRAFT)),
+        # One that was sold is never deleted, so a draft is also how it is retired.
+        retired=Count("pk", filter=Q(plan_matching.was_sold(), status=Product.Status.DRAFT)),
     )
     # Every plan on sale, so only the columns the counts and the short lists read.
     plans = list(
@@ -596,6 +605,7 @@ def _catalogue_facts() -> dict[str, Any]:
         # The ones worked on last, to go on with; by name the same eight stood there for good.
         "drafts": list(drafts.order_by("-updated_at", "-pk")[:DASHBOARD_LIST_LIMIT]),
         "drafts_total": products["drafts"],
+        "drafts_unfinished": products["drafts"] - products["retired"],
     }
 
 
@@ -617,7 +627,13 @@ def dashboard_callback(request: HttpRequest, context: dict[str, Any]) -> dict[st
         _catalogue_facts() if _opens(request, Product) and _opens(request, Plan) else {}
     )
     context["setup_steps"] = (
-        _setup_steps(context["attention"].get("drafts_total", 0), suppliers) if is_owner else []
+        _setup_steps(
+            context["attention"].get("drafts_total", 0),
+            context["attention"].get("drafts_unfinished", 0),
+            suppliers,
+        )
+        if is_owner
+        else []
     )
     context["tasks"] = frequent_tasks(request)
     return context

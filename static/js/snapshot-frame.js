@@ -48,10 +48,13 @@
     const plan = rowSelector && document.querySelector(`.plans ${rowSelector} input[name=plan]`);
     const unavailablePlan = row && ['quantity','customer-input'].includes(key) && (!plan || plan.disabled);
     if (plan && !plan.disabled) plan.click();
+    // A plan that is off sale can't be chosen, and its terms are still what is being edited.
+    if (plan) document.querySelectorAll('[data-plan-terms]').forEach(block => { block.hidden = !block.dataset.planTerms.split(' ').includes(plan.value); });
     const rowTarget = rowSelector && (root.matches(rowSelector) ? root : root.querySelector(rowSelector));
     const needsRow = row && (['plans','specs','sections','questions'].includes(key) || (key==='header' && row.startsWith('specs-')));
     let target = rowTarget || root;
-    const exact = field && `[data-preview-field~="${CSS.escape(field)}"]`;
+    // Not the term of a plan that is not the chosen one.
+    const exact = field && `[data-preview-field~="${CSS.escape(field)}"]:not([data-plan-terms][hidden],[data-plan-terms][hidden] *)`;
     if (exact) target = target.matches(exact) ? target : target.querySelector(exact) || target;
     if (needsRow && !rowTarget) {
       target = document.createElement(key==='specs' ? 'tr' : 'div');

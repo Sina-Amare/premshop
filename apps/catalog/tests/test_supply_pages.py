@@ -376,6 +376,61 @@ def test_an_alert_on_the_second_page_leads_back_to_that_page(panel: Client, owne
 
 
 @pytest.mark.django_db
+def test_all_alerts_are_put_away_at_once_but_never_one_nobody_has_seen(
+    panel: Client, owner: User
+) -> None:
+    link = _linked_plan(1, owner)
+
+    def raised(number: int) -> SupplierAlert:
+        return SupplierAlert.objects.create(
+            dedupe_key=f"alert-{number}",
+            kind=SupplierAlert.Kind.PRICE_HIKE,
+            plan=link.plan,
+            supplier=link.supplier_item.supplier,
+            title=f"افزایش قیمت {number}",
+            status=SupplierAlert.Status.SKIPPED,
+        )
+
+    raised(0)
+    button = "همه بررسی شد"
+    # One alone has its own button.
+    assert button not in panel.get(WATCH).content.decode()
+    for number in range(1, 45):
+        raised(number)
+    page = panel.get(WATCH, {"filter": "all"})
+    assert button in page.content.decode()
+    assert button not in panel.get(WATCH, {"alerts": "all"}).content.decode()
+    meanwhile = raised(45)
+    sent = {"up_to": page.context["newest_alert"], "next": page.context["alerts_list_url"]}
+    url = reverse("admin:catalog_product_supplier_watch_alerts_ack")
+    assert panel.post(url, sent)["Location"] == f"{WATCH}?filter=all"
+    assert list(SupplierAlert.objects.filter(acknowledged_at=None)) == [meanwhile]
+    for wrong in ("", "x", "9" * 30):
+        assert panel.post(url, {"up_to": wrong}).status_code == 302
+    assert SupplierAlert.objects.filter(acknowledged_at=None).count() == 1
+    assert panel.get(url).status_code == 405
+
+
+@pytest.mark.django_db
+def test_an_alert_is_sent_again_only_where_telegram_can_take_it(
+    panel: Client, owner: User, settings: Any
+) -> None:
+    link = _linked_plan(1, owner)
+    SupplierAlert.objects.create(
+        dedupe_key="a",
+        kind=SupplierAlert.Kind.PRICE_HIKE,
+        plan=link.plan,
+        supplier=link.supplier_item.supplier,
+        title="افزایش قیمت",
+        status=SupplierAlert.Status.SKIPPED,
+    )
+    settings.TELEGRAM_BOT_TOKEN, settings.OPERATOR_TELEGRAM_CHAT_ID = "", None
+    assert "ارسال دوباره به تلگرام" not in panel.get(WATCH).content.decode()
+    settings.TELEGRAM_BOT_TOKEN, settings.OPERATOR_TELEGRAM_CHAT_ID = "1:made-up", 5
+    assert "ارسال دوباره به تلگرام" in panel.get(WATCH).content.decode()
+
+
+@pytest.mark.django_db
 def test_the_check_has_no_switch_and_says_what_it_does_by_itself(panel: Client) -> None:
     url = panel.get(WATCH).context["watch_settings_url"]
     boxes = {
@@ -395,7 +450,7 @@ def test_the_check_has_no_switch_and_says_what_it_does_by_itself(panel: Client) 
     settings_form = body.split('id="watch-settings"', 1)[1].split("</form>", 1)[0]
     assert "watch_enabled" not in body and "watch_action" not in body
     assert "قیمت و موجودی تأمین‌کننده‌های متصل مرتب بررسی می‌شود" in settings_form
-    assert "قیمت فروش را فقط خودتان عوض می‌کنید" in settings_form
+    assert "مگر برای پلنی که حداقل سود دارد" in settings_form
     for word in ("خاموش", "روشن", "بدون تأیید شما"):
         assert word not in settings_form
 

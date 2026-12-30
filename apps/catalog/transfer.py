@@ -132,8 +132,14 @@ def _mark(content: dict[str, Any]) -> str:
     """The version a change starts from. The shop itself follows the cost of a supplied plan."""
     kept = {name: value for name, value in content.items() if name not in ("base", "status")}
     if "plans" in kept:
+        # A plan's empty terms are left out: a file made before plans had any holds none.
         kept["plans"] = [
-            {n: v for n, v in plan.items() if n != "cost_price" or not plan["supplier_linked"]}
+            {
+                n: v
+                for n, v in plan.items()
+                if not (n == "cost_price" and plan["supplier_linked"])
+                and not (n in Plan.TERMS and v in ("", None))
+            }
             for plan in kept["plans"]
         ]
     return hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:16]
@@ -171,7 +177,7 @@ def product_content(product: Product) -> dict[str, Any]:
         **files(product, ("image",)),
         **told(product, PRODUCT),
         "plans": [
-            told(plan, PLAN) | {"supplier_linked": bool(plan.supplier_links.all())}
+            told(plan, PLAN + Plan.TERMS) | {"supplier_linked": bool(plan.supplier_links.all())}
             for plan in product.plans.all()
         ],
         **{
@@ -292,7 +298,7 @@ def _save_plans(product: Product, sent: list[dict[str, Any]]) -> list[int]:
         before = {name: _plain(getattr(plan, name)) for name in PLAN}
         linked = plan.pk is not None and bool(plan.supplier_links.all())
         kept = {name: v for name, v in values.items() if not (linked and name == "cost_price")}
-        _fill(plan, kept, PLAN, {"supplier_linked"})
+        _fill(plan, kept, PLAN + Plan.TERMS, {"supplier_linked"})
         changed = {name for name in PLAN if _plain(getattr(plan, name)) != before[name]}
         # What the panel's form asks as well.
         if plan.sale_price is not None and plan.sale_price <= 0:

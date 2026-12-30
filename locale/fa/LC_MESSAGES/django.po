@@ -933,3 +933,7 @@ msgstr "با «لازم است»، اطلاعات را بعد از پرداخت 
 
 msgid "Markdown: تیتر ###، فهرست، **پررنگ**، پیوند و جدول. در مزیت‌ها و امکانات، هر تیتر یک کارت می‌شود."
 msgstr "Markdown: تیتر ###، فهرست، **پررنگ**، لینک و جدول. در مزیت‌ها و امکانات، هر تیتر یک کارت می‌شود."
+
+#, python-format
+msgid "Deleting %(class_name)s %(instance)s would require deleting the following protected related objects: %(related_objects)s"
+msgstr "«%(instance)s» حذف نمی‌شود، چون این‌ها به آن وصل است: %(related_objects)s. «لغو حذف» را بزنید. اگر پلن است و نمی‌خواهید فروخته شود، «در حال فروش» را خاموش کنید."

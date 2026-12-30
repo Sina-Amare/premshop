@@ -14,6 +14,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
+from apps.cart.models import Cart, CartItem
 from apps.catalog.models import Plan, Product
 from apps.catalog.tests.test_admin import form_of
 from apps.orders import services
@@ -257,6 +258,66 @@ def test_admin_and_checkout_use_the_same_lock_order(buyer, plan, monkeypatch, ed
         assert second.result(timeout=15) is True
     assert Product.objects.filter(pk=plan.product_id).exists()
     assert Plan.objects.filter(pk=plan.pk).exists()
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+@pytest.mark.parametrize("shopper", ["checkout", "quantity"])
+def test_deleting_a_plan_waits_for_a_shopper_who_has_it_in_the_cart(
+    buyer, plan, monkeypatch, shopper, bulk
+):
+    """The cart's line goes with the plan, and a shopper locks the plan before that line."""
+    operator = User.objects.create_superuser("operator@example.test")
+    cart = Cart.objects.create(user=buyer)
+    line = CartItem.objects.create(cart=cart, plan=plan, quantity=1)
+    entered, release = Event(), Event()
+    pids = Queue()
+
+    original = services._price
+
+    def held_price(**kwargs):
+        entered.set()
+        assert release.wait(10)
+        return original(**kwargs)
+
+    monkeypatch.setattr(services, "_price", held_price)
+
+    def shop():
+        with transaction.atomic():
+            if shopper == "checkout":
+                services.place_order(user=buyer, lines=[OrderLine(plan, 1)])
+                line.delete()
+                return True
+            Plan.objects.select_for_update().get(pk=plan.pk)
+            entered.set()
+            assert release.wait(10)
+            CartItem.objects.filter(pk=line.pk).update(quantity=2)
+        return True
+
+    def delete():
+        client = Client(raise_request_exception=False)
+        client.force_login(operator)
+        data = {"post": "yes"}
+        url = reverse("admin:catalog_plan_delete", args=[plan.pk])
+        if bulk:
+            url = reverse("admin:catalog_plan_changelist")
+            data.update(action="delete_selected", _selected_action=[str(plan.pk)])
+        return client.post(url, data).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(in_connection, pids, shop)
+        holder = pids.get(timeout=10)
+        assert entered.wait(10)
+        second = pool.submit(in_connection, pids, delete)
+        waiter = pids.get(timeout=10)
+        try:
+            wait_for_lock(waiter, holder)
+        finally:
+            release.set()
+        assert first.result(timeout=15) is True
+        # Ordered meanwhile: the page that says so. Otherwise the plan goes, and the line with it.
+        assert second.result(timeout=15) == (200 if shopper == "checkout" else 302)
+    assert Plan.objects.filter(pk=plan.pk).exists() is (shopper == "checkout")
+    assert not CartItem.objects.exists()
 
 
 @pytest.mark.parametrize("bulk", [False, True])

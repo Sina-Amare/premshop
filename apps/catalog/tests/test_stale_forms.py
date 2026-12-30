@@ -21,6 +21,7 @@ from django.utils import timezone
 
 from apps.accounts.backends import CODE_SIGN_IN
 from apps.accounts.models import User
+from apps.catalog.admin import PlanForm
 from apps.catalog.models import Banner, Plan, Product, ProductSection, ProductSpec
 from apps.catalog.tests.test_admin import (  # noqa: F401
     FormFields,
@@ -81,6 +82,21 @@ def test_a_page_opened_earlier_does_not_put_the_old_price_back(client, plan_form
     assert plan.max_quantity == 7, "what was typed is still saved"
     history = " ".join(LogEntry.objects.values_list("change_message", flat=True))
     assert "250,000" not in history and "۲۵۰" not in history, "the history names no price change"
+
+
+@pytest.mark.parametrize("plan_form", ["the plan's page"], indirect=True)
+def test_a_plan_deleted_while_its_page_is_saved_is_said(client, plan_form, monkeypatch):
+    plan, url, data, _prefix = plan_form
+    locked = PlanForm.locked_row
+
+    def too_late(form):
+        Plan.objects.filter(pk=plan.pk).delete()
+        return locked(form)
+
+    monkeypatch.setattr(PlanForm, "locked_row", too_late)
+    answer = client.post(url, data | {"_save": ["1"]})
+    assert answer.status_code == 200
+    assert "صفحه را دوباره باز کنید" in answer.content.decode()
 
 
 def test_two_people_changing_one_price_are_told(client, plan_form):

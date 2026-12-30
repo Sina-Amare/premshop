@@ -1,3 +1,4 @@
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
@@ -7,9 +8,10 @@ import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import IntegrityError, close_old_connections, connections, transaction
+from django.db import IntegrityError, close_old_connections, connection, connections, transaction
 from django.db.models import QuerySet
 from django.test import Client, RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.cart.models import Cart, CartItem
@@ -25,6 +27,7 @@ from apps.cart.services import (
     set_quantity,
 )
 from apps.cart.tests.test_login import mailed_code, sign_in_by_code
+from apps.catalog.models import Plan
 
 pytestmark = pytest.mark.django_db
 
@@ -156,6 +159,16 @@ def test_guest_reference_is_not_used_as_authorization(plan, buyer):
     account = request_for(buyer)
     remove_from_cart(account, plan_id=plan.pk)
     assert get_cart(original).items.exists()
+
+
+def test_a_merge_takes_its_products_before_their_plans(plan, buyer):
+    """As the panel's form does. The other way round, each could wait for the other for good."""
+    item = add_to_cart(request_for(), plan_id=plan.pk)
+    with CaptureQueriesContext(connection) as seen:
+        merge_carts(user=buyer, guest_cart_id=item.cart_id)
+    locks = [q["sql"] for q in seen if "FOR UPDATE" in q["sql"]]
+    tables = [re.search(r'FROM "(\w+)"', sql)[1] for sql in locks]
+    assert tables.index("catalog_product") < tables.index("catalog_plan")
 
 
 def test_claim_preserves_rows_and_merge_is_atomic_idempotent_and_capped(plan, buyer):
@@ -433,3 +446,19 @@ def test_a_plan_deleted_in_the_same_moment_is_not_available(plan, buyer, change)
             add_to_cart(request, plan_id=plan_id)
         else:
             set_quantity(request, plan_id=plan_id, quantity=1)
+
+
+def test_a_guest_signs_in_while_a_plan_of_the_cart_is_deleted(buyer, plan, monkeypatch):
+    """The merge reads the lines, waits for the plan, and finds it gone."""
+    request = request_for()
+    add_to_cart(request, plan_id=plan.pk, quantity=1)
+    guest = Cart.objects.get()
+    locked = Plan.objects.select_for_update
+
+    def deleted_meanwhile(*args, **kwargs):
+        Plan.objects.filter(pk=plan.pk).delete()
+        return locked(*args, **kwargs)
+
+    monkeypatch.setattr(Plan.objects, "select_for_update", deleted_meanwhile)
+    assert merge_carts(user=buyer, guest_cart_id=guest.pk) is False
+    assert Cart.objects.get().user_id == buyer.pk and not CartItem.objects.exists()

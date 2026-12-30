@@ -1262,6 +1262,8 @@ def test_empty_lists_say_why_they_are_empty_and_how_to_leave(client: Client, own
     quiet = body(client.get(supplier_url("quiet")))
     assert "data-offer-filters" not in quiet, "there is nothing to filter yet"
     assert "این تأمین‌کننده پیشنهادی ندارد" in quiet
+    # The owner cannot reach the server's settings; whoever can needs this name of it.
+    assert "به مسئول سرور بدهید" in quiet and '<bdi dir="ltr">quiet</bdi>' in quiet
 
     plan = _make_plan()
     _offer(name="Spotify 1M")

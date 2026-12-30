@@ -110,6 +110,13 @@ def field_placements(model: str) -> dict[str, tuple[str, str, bool]]:
                 "",
                 _("فقط در پنل دیده می‌شود و زمان آخرین بررسی قیمت را نشان می‌دهد."),
             ),
+            (
+                "delivery_type,delivery_hours,warranty,renewable",
+                "facts",
+                _("خلاصه‌ی شرایط و توضیح تحویل در صفحه‌ی محصول"),
+            ),
+            ("delivery_note", "questions", _("خلاصه‌ی شرایط و توضیح تحویل در صفحه‌ی محصول")),
+            ("refund_note,usage_notes", "before-buying", _("بخش «پیش از خرید» در صفحه‌ی محصول")),
             ("sort_order", "plans", _("ترتیب پلن‌ها در صفحه‌ی محصول")),
         ],
         "specs": [

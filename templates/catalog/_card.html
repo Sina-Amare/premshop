@@ -6,7 +6,7 @@
     {% if not in_category %}<span class="pcard__cat">{{ product.category.name }}</span>{% endif %}
     <h3 class="pcard__name"><bdi>{{ product.name }}</bdi></h3>
     {% with tags=product.card_tag_list %}{% if tags %}<ul class="pcard__tags" data-preview-field="card_tags">{% for tag in tags %}<li>{{ tag|bdi }}</li>{% endfor %}</ul>{% endif %}{% endwith %}
-    <p class="pcard__terms">{{ product.delivery_sentence }}</p>
+    <p class="pcard__terms">{{ product.card_terms.delivery_sentence }}</p>
   </div>
   <div class="pcard__foot">
     {% for offer in product.discounted_plans %}
@@ -17,7 +17,7 @@
     </div>
     {% endfor %}
     {% with lead=product.discounted_plans.0 %}{% for step in product|card_price_steps %}
-      {% if not forloop.first %}<template data-card-price data-left="{{ step.left }}">{% endif %}
+      {% if not forloop.first %}<template data-card-price data-left="{{ step.left }}" data-terms="{{ step.plan.terms.delivery_sentence }}">{% endif %}
       {# The discount line above already names the plan it leads with. #}
       {% if forloop.first and lead.pk == step.plan.pk %}{% include "catalog/_card_price.html" with named=True %}{% else %}{% include "catalog/_card_price.html" %}{% endif %}
       {% if not forloop.first %}</template>{% endif %}

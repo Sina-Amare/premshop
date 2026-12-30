@@ -231,7 +231,7 @@ def product_page(request: HttpRequest, slug: str, *, draft: bool = False) -> Htt
 
 
 def product_context(obj: Product, *, related: list[Product] | None = None) -> dict[str, object]:
-    plans = list(obj.plans.all())  # prefetched: available and not, so the disabled state can render
+    plans = obj.plans_shown
     available = [p for p in plans if p.is_in_stock]
     # The quantity control is rendered server-side only when some plan can
     # actually take more than one, so a visitor with JavaScript off never sees
@@ -263,13 +263,14 @@ def product_context(obj: Product, *, related: list[Product] | None = None) -> di
                 before_buying
                 and (before_buying.body or before_buying.image or before_buying.video_url)
             )
-            or obj.refund_note
-            or obj.usage_notes_shown
+            or any(
+                terms.refund_note or terms.usage_notes_shown
+                for terms in ([plan.terms for plan in plans] or [obj])
+            )
         ),
         "after_payment": next((s for s in sections if s.kind == "after_payment"), None),
         "questions": sorted(obj.questions.all(), key=lambda q: (q.sort_order, q.pk)),
         "quick_plan_products": [obj, *(related or [])],
-        "usage_notes": obj.usage_notes_shown,
         **product_metadata(obj),
     }
 

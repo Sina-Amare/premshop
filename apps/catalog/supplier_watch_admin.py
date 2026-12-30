@@ -12,7 +12,7 @@ from django.contrib import messages
 from django.contrib.admin.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.core.paginator import Paginator
-from django.db.models import Case, F, IntegerField, Q, Subquery, Value, When
+from django.db.models import Case, Count, F, IntegerField, Max, Q, Subquery, Value, When
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotAllowed, QueryDict
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
@@ -228,7 +228,7 @@ def _profit_words(profit: int) -> str:
     return text % {"amount": formatting.panel_toman(abs(profit))}
 
 
-def outcome(plan_id: int) -> tuple[str, str]:
+def outcome(plan_id: int, *, price_was: Decimal | None = None) -> tuple[str, str]:
     """How a plan is supplied now, as one line for the operator, with its tone ("done",
     "attention", "problem"). For the answer to an action: it reads what the action has saved.
 
@@ -241,9 +241,14 @@ def outcome(plan_id: int) -> tuple[str, str]:
     supply = _supply_of(plan, links, usdt_rate=usdt_rate, now=now)
     text, tone = _outcome_of(plan, supply, usdt_rate=usdt_rate, now=now)
     if plan.min_profit is not None:
-        # What was just done may have raised it.
+        # What was just done may have raised it, and undoing that does not bring it down again.
         price = pricing.effective_price(plan, at=now)
         now_at = gettext("قیمت سایت %(price)s است.") % {"price": formatting.panel_toman(price)}
+        if price_was is not None:
+            now_at = gettext("قیمت سایت از %(old)s به %(new)s رسید.") % {
+                "old": formatting.panel_toman(price_was),
+                "new": formatting.panel_toman(price),
+            }
         text = f"{text} {now_at}"
         if pricing.is_dearer_for_now(plan, price):
             text = f"{text} {passing_price_words()}"
@@ -557,13 +562,17 @@ def _plan_problems(
     """What of a linked plan waits for the operator, by the keys of `WATCH_PROBLEM_OPTIONS`.
 
     A plan sold from a backup waits for nobody, nor does an offer whose text has changed, as
-    long as it still names the product.
+    long as it still names the product. Nor does one its operator has switched off, and a sale
+    stops only where there is one.
     """
+    if not plan.is_available:
+        return set()
+    on_site = plan.product.status == Product.Status.ACTIVE
     states = [supplier_watch.link_state(ev) for ev in supply.link_evals]
     ev = supply.current_eval
     found = {
-        "stopped": supply.is_stopped,
-        "below_cost": supply.supply_state == supplier_watch.STOPPED_FOR_LOSS,
+        "stopped": on_site and supply.is_stopped,
+        "below_cost": on_site and supply.supply_state == supplier_watch.STOPPED_FOR_LOSS,
         "waiting": any(state.key == "unverified" for state in states)
         or any(_renamed(plan, one) for one in supply.link_evals),
         "misfits": any(state.needs_another_offer for state in states),
@@ -821,7 +830,9 @@ def _unsupplied_groups(products: Any, plans: Any, *, list_url: str) -> list[dict
     rows = plans.filter(product_id__in=[product.pk for product in shown]).order_by(
         "sort_order", "id"
     )
-    for plan in rows.only("id", "title", "sale_price", "is_available", "product_id"):
+    for plan in rows.only(
+        "id", "title", "sale_price", "is_available", "supplier_url", "product_id"
+    ):
         by_product.setdefault(plan.product_id, []).append(
             {
                 "plan": plan,
@@ -915,7 +926,8 @@ def _render_overview(
         "supplier__items", "supplier__avatar_data"
     )
     unread = alerts.filter(acknowledged_at__isnull=True)
-    unread_alerts = unread.count()
+    counted = unread.order_by().aggregate(count=Count("pk"), newest=Max("pk"))
+    unread_alerts, newest_alert = counted["count"], counted["newest"]
     alerts_choice = address.get("alerts", "")
     # Without a choice in the address, what is still unread is what matters.
     unread_only = alerts_choice == "unread" or (alerts_choice != "all" and unread_alerts > 0)
@@ -1013,6 +1025,8 @@ def _render_overview(
         "plan_rows": plan_rows,
         "unsupplied_groups": unsupplied_groups,
         "unread_alerts": unread_alerts,
+        "newest_alert": newest_alert,
+        "alerts_ack_url": reverse("admin:catalog_product_supplier_watch_alerts_ack"),
         "unread_only": unread_only,
         "alerts_open": unread_alerts > 0 or alerts_choice in {"all", "unread"},
         "alerts_pager": panel_lists._pager(
@@ -1633,6 +1647,7 @@ def _after_link_action(
     error: str = "",
     linked: int | None = None,
     link_id: int | None = None,
+    raised: supplier_watch.Raises | None = None,
 ) -> HttpResponse:
     """Answer where the operator is: the offer they are linking, else the plan's page.
 
@@ -1645,7 +1660,8 @@ def _after_link_action(
     tone = "done"
     if not error and plan_id is not None:
         # What the action has made of the plan stands behind what was done.
-        text, tone = outcome(plan_id)
+        was = raised[plan_id][0] if raised and plan_id in raised else None
+        text, tone = outcome(plan_id, price_was=was)
         notice = f"{notice} {text}"
     next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback="")
     on_offer = request.POST.get("offer_page") == "1"
@@ -1716,9 +1732,10 @@ def supplier_watch_link_create_view(admin_instance: Any, request: HttpRequest) -
             error=gettext("این پلن یا پیشنهاد را پیدا نکردیم. دوباره انتخاب کنید."),
         )
     try:
-        link = supplier_watch.add_plan_link(
-            plan_id, item_id, user=request.user, chosen_name=request.POST.get("offer_name")
-        )
+        with supplier_watch.noted_raises(request.user, plan_id) as raised:
+            link = supplier_watch.add_plan_link(
+                plan_id, item_id, user=request.user, chosen_name=request.POST.get("offer_name")
+            )
     except supplier_watch.WatchServiceError as exc:
         return _after_link_action(
             admin_instance, request, plan_id=plan_id, item_id=item_id, error=exc.message
@@ -1740,6 +1757,7 @@ def supplier_watch_link_create_view(admin_instance: Any, request: HttpRequest) -
             "plan": supplier_offers_admin.plan_name(plan),
         },
         linked=link.pk,
+        raised=raised,
     )
 
 
@@ -1751,16 +1769,20 @@ def supplier_watch_link_verify_view(
         return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
     plan_id, item_id = _link_target(link_id)
     notice = error = ""
+    raised: supplier_watch.Raises = {}
     try:
-        supplier_watch.verify_plan_link(
-            link_id,
-            user=request.user,
-            note=request.POST.get("verification_note", ""),
-            expected_offer_fingerprint=request.POST.get("expected_offer_fingerprint", "").strip(),
-            expected_promise_fingerprint=request.POST.get(
-                "expected_promise_fingerprint", ""
-            ).strip(),
-        )
+        with supplier_watch.noted_raises(request.user, plan_id) as raised:
+            supplier_watch.verify_plan_link(
+                link_id,
+                user=request.user,
+                note=request.POST.get("verification_note", ""),
+                expected_offer_fingerprint=request.POST.get(
+                    "expected_offer_fingerprint", ""
+                ).strip(),
+                expected_promise_fingerprint=request.POST.get(
+                    "expected_promise_fingerprint", ""
+                ).strip(),
+            )
     except supplier_watch.WatchServiceError as exc:
         error = exc.message
         changed = {"offer_changed_since_review", "promise_changed_since_review"}
@@ -1780,6 +1802,7 @@ def supplier_watch_link_verify_view(
         notice=notice,
         error=error,
         link_id=link_id,
+        raised=raised,
     )
 
 
@@ -1791,8 +1814,10 @@ def supplier_watch_link_primary_view(
         return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
     plan_id, item_id = _link_target(link_id)
     notice = error = ""
+    raised: supplier_watch.Raises = {}
     try:
-        supplier_watch.set_primary_link(link_id)
+        with supplier_watch.noted_raises(request.user, plan_id) as raised:
+            supplier_watch.set_primary_link(link_id)
     except supplier_watch.WatchServiceError as exc:
         error = exc.message
     else:
@@ -1805,6 +1830,7 @@ def supplier_watch_link_primary_view(
         notice=notice,
         error=error,
         link_id=link_id,
+        raised=raised,
     )
 
 
@@ -1816,8 +1842,10 @@ def supplier_watch_link_move_view(
         return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
     plan_id, item_id = _link_target(link_id)
     notice = error = ""
+    raised: supplier_watch.Raises = {}
     try:
-        supplier_watch.move_plan_link(link_id, request.POST.get("direction", "").strip())
+        with supplier_watch.noted_raises(request.user, plan_id) as raised:
+            supplier_watch.move_plan_link(link_id, request.POST.get("direction", "").strip())
     except supplier_watch.WatchServiceError as exc:
         error = exc.message
     else:
@@ -1830,6 +1858,7 @@ def supplier_watch_link_move_view(
         notice=notice,
         error=error,
         link_id=link_id,
+        raised=raised,
     )
 
 
@@ -1841,8 +1870,10 @@ def supplier_watch_link_remove_view(
         return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
     plan_id, item_id = _link_target(link_id)
     notice = error = ""
+    raised: supplier_watch.Raises = {}
     try:
-        supplier_watch.remove_plan_link(link_id)
+        with supplier_watch.noted_raises(request.user, plan_id) as raised:
+            supplier_watch.remove_plan_link(link_id)
     except supplier_watch.WatchServiceError as exc:
         error = exc.message
     else:
@@ -1855,6 +1886,7 @@ def supplier_watch_link_remove_view(
         notice=notice,
         error=error,
         link_id=link_id,
+        raised=raised,
     )
 
 
@@ -1868,6 +1900,19 @@ def supplier_watch_alert_ack_view(
     next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback=fallback)
     supplier_watch.acknowledge_alert(alert_id)
     messages.success(request, gettext("این هشدار بررسی شد."))
+    return supplier_admin._private(redirect(next_url))
+
+
+def supplier_watch_alerts_ack_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
+    supplier_admin._require_owner(request)
+    if request.method != "POST":
+        return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
+    fallback = reverse("admin:catalog_product_supplier_watch")
+    next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback=fallback)
+    up_to = request.POST.get("up_to", "")
+    # As long as the longest key there can be, so the database is never asked for more.
+    if up_to.isdecimal() and len(up_to) < 19 and supplier_watch.acknowledge_alerts(int(up_to)):
+        messages.success(request, gettext("همه‌ی هشدارها بررسی‌شده ثبت شد."))
     return supplier_admin._private(redirect(next_url))
 
 

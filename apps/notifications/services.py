@@ -29,7 +29,7 @@ from apps.core.richtext import absolute_markdown_links
 from apps.notifications.models import MAYBE_SENT, ConfirmationSweep, Notification
 from apps.orders import status as order_status
 from apps.orders.models import Order, OrderItem, OrderItemEvent
-from apps.orders.services import kept_until, renewed_items
+from apps.orders.services import RENEWABLE, kept_until, renewed_items
 from apps.payments.models import Payment, ReturnedTransfer
 
 logger = logging.getLogger(__name__)
@@ -417,8 +417,8 @@ def queue_renewal_reminders() -> int:
         # An item a standing purchase already renews is not ending for the buyer.
         due = (
             OrderItem.objects.filter(
+                RENEWABLE,
                 status=OrderItem.Status.DELIVERED,
-                plan__product__renewable=True,
                 expires_at=today + timedelta(days=days),
             )
             .exclude(pk__in=renewed_items().values("pk"))

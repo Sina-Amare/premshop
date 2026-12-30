@@ -29,7 +29,8 @@ import json
 import logging
 import math
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -420,10 +421,10 @@ def compute_promise_fingerprint(plan: Plan) -> str:
 
     The product's texts stay out: rewriting an answer says nothing about the supplier.
     """
-    product = plan.product
+    terms = plan.terms
     payload = {
-        "delivery_type": product.delivery_type,
-        "warranty": product.warranty,
+        "delivery_type": terms.delivery_type,
+        "warranty": terms.warranty,
         "duration_days": plan.duration_days,
         "input_type": plan.input_type,
     }
@@ -439,7 +440,7 @@ def _offer_requires_customer_account(item: SupplierItem) -> bool:
 
 def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
     """Compare Plan customer promises against SupplierItem fulfillment facts."""
-    product = plan.product
+    terms = plan.terms
     hard_issues: list[tuple[str, str]] = []
     differences: list[tuple[str, str]] = []
     warnings: list[tuple[str, str]] = []
@@ -457,7 +458,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
 
     requires_customer_account = _offer_requires_customer_account(item)
     if (
-        product.delivery_type == Product.DeliveryType.READY_ACCOUNT
+        terms.delivery_type == Product.DeliveryType.READY_ACCOUNT
         and plan.input_type == Plan.InputType.NONE
         and requires_customer_account
     ):
@@ -473,7 +474,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
     elif (
         # Only where the supplier says so. The type alone says nothing: most of them call
         # every product an account, the ones activated on the customer's own included.
-        product.delivery_type == Product.DeliveryType.ON_CUSTOMER_ACCOUNT
+        terms.delivery_type == Product.DeliveryType.ON_CUSTOMER_ACCOUNT
         and not requires_customer_account
         and item.access_type == "ready_account"
     ):
@@ -496,8 +497,8 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         )
 
     # Warranty comparison
-    promised_days = Product.Warranty.fixed_days(product.warranty)
-    if product.warranty == Product.Warranty.FULL_PERIOD and plan.duration_days:
+    promised_days = Product.Warranty.fixed_days(terms.warranty)
+    if terms.warranty == Product.Warranty.FULL_PERIOD and plan.duration_days:
         promised_days = plan.duration_days
     if promised_days > 0:
         if item.warranty_bucket in {"none", "short"}:
@@ -552,7 +553,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         {
             "label": gettext("نوع تحویل و اطلاعات لازم"),
             "plan": (
-                f"{product.get_delivery_type_display()} · {plan.get_input_type_display()}"
+                f"{terms.get_delivery_type_display()} · {plan.get_input_type_display()}"
                 + (f" ({gettext('نیاز به تلگرام')})" if plan.telegram_required else "")
             ),
             "offer": offer_type_label,
@@ -565,8 +566,8 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         {
             "label": gettext("گارانتی"),
             "plan": (
-                f"{product.get_warranty_display()}"
-                + (f" · {product.refund_note}" if product.refund_note else "")
+                f"{terms.get_warranty_display()}"
+                + (f" · {terms.refund_note}" if terms.refund_note else "")
             ),
             "offer": offer_warranty,
         },
@@ -1155,6 +1156,11 @@ def _plan_is_monitored(plan: Plan) -> bool:
     return plan.product.status in (Product.Status.ACTIVE, Product.Status.UNAVAILABLE)
 
 
+def _price_is_watched(plan: Plan) -> bool:
+    """What a supplier asks for a plan its operator has switched off is no news."""
+    return plan.is_available and _plan_is_monitored(plan)
+
+
 def offer_links(*, now: datetime | None = None) -> QuerySet[PlanSupplierLink]:
     """Links as every evaluation reads them: with their offers and suppliers, but without the raw
     lists and the logos, which are the heaviest columns of the panel.
@@ -1487,7 +1493,7 @@ def _settle_locked(
             raised.pop(one.supply.plan.pk, None)
     for supply in settled:
         ev, percent = supply.current_eval, None
-        if emit_alerts and _plan_is_monitored(supply.plan):
+        if emit_alerts and _price_is_watched(supply.plan):
             percent = _price_move(supply, settings_row)
         # What the shop asks its customers by itself is told however small the move, and of a
         # draft too, which is published at that price.
@@ -1702,9 +1708,12 @@ def _tell_of_price(
     )
     plan_label = f"{plan.product.name} · {plan.title}"
     headline = f"{'افزایش' if went_up else 'کاهش'} قیمت تأمین‌کننده ({pct_text}٪)"
+    title = f"{headline}: {plan_label}"
     if price_was is not None:
         headline = "قیمت سایت بالا رفت"
-    title = f"{headline}: {plan_label}"
+        # The panel shows only this line, and the price does not come down by itself.
+        moved = f"از {_toman(price_was)} به {_toman(pricing.effective_price(plan, at=now))}"
+        title = f"{headline} ({moved}): {plan_label}"
     lines = [
         f"تأمین‌کننده: {ev.supplier.label}",
         f"قیمت تأمین‌کننده: {isolate_ltr(old_disp)} ← {isolate_ltr(new_disp)}",
@@ -1790,7 +1799,7 @@ def _plans_to_settle(
             now=now,
         )
         if any(_follow(plan, state, supply, gone=gone.get(plan.pk, 0), now=now)) or (
-            _plan_is_monitored(plan) and _price_move(supply, settings_row) is not None
+            _price_is_watched(plan) and _price_move(supply, settings_row) is not None
         ):
             due.append(plan.pk)
     return due
@@ -1860,6 +1869,12 @@ def evaluate_supplier_after_refresh(
             supplier.save(
                 update_fields=["consecutive_failures", "first_failed_at", "unverified_alerted_at"]
             )
+        # Its list has come, which is what these waited for.
+        SupplierAlert.objects.filter(
+            supplier=supplier,
+            acknowledged_at__isnull=True,
+            kind__in=[SupplierAlert.Kind.SUPPLIER_UNVERIFIED, SupplierAlert.Kind.SUPPLIER_STALE],
+        ).update(acknowledged_at=finished)
         if was_alerted is not None and serves_the_shop:
             ep = int((failed_at or finished).timestamp())
             title = f"این تأمین‌کننده دوباره به‌روز شد: {supplier.label}"
@@ -1881,6 +1896,7 @@ def evaluate_supplier_after_refresh(
                     refresh_job=refresh_job,
                     title=title,
                     body_html=body,
+                    acknowledged_at=finished,
                     now=finished,
                 )
                 is not None
@@ -2264,13 +2280,25 @@ def move_plan_link(link_id: int, direction: str) -> PlanSupplierLink:
 
 @transaction.atomic
 def remove_plan_link(link_id: int) -> None:
-    now = timezone.now()
     link, plan, state, links = _lock_link(link_id)
-    links.remove(link)
-    _put_link_alerts_away(link, now=now)
-    if link.pk == state.current_link_id:
-        state.current_link = None
-    link.delete()
+    _drop_links(plan, state, links, [link])
+
+
+def _drop_links(
+    plan: Plan,
+    state: PlanWatchState,
+    links: list[PlanSupplierLink],
+    dropped: Sequence[PlanSupplierLink],
+) -> None:
+    """Take these off the plan and settle it once, by what is left: an offer that goes as well
+    must not lend it a cost for a moment, which a least profit would keep in the price."""
+    now = timezone.now()
+    for link in dropped:
+        links.remove(link)
+        _put_link_alerts_away(link, now=now)
+        if link.pk == state.current_link_id:
+            state.current_link = None
+        link.delete()
     if links:
         # The last count stays until one of the others is known to have it: without one the plan
         # would be sold without end, and a stopped sale would start.
@@ -2301,6 +2329,26 @@ def remove_plan_link(link_id: int) -> None:
         ]
     )
     _put_supply_alerts_away([plan], now=now)
+
+
+def remove_supplier_links(supplier_id: int) -> None:
+    """Take every offer of a supplier off its plans. Called while locks 1 -> 2 are held."""
+    links = PlanSupplierLink.objects.filter(supplier_item__supplier_id=supplier_id)
+    pairs = dict(links.order_by("plan_id").values_list("plan_id", "plan__product_id"))
+    # All of them first and in order, as whoever settles several plans at once takes them.
+    list(Product.objects.select_for_update().filter(pk__in=set(pairs.values())).order_by("pk"))
+    plans = Plan.objects.select_for_update(of=("self",)).filter(pk__in=pairs).order_by("pk")
+    # As they are now: a plan may have gone or moved while this waited for it.
+    for held in list(plans):
+        plan, state, rows = _lock_plan(held.pk, held.product_id)
+        own = [row for row in rows if row.supplier_item.supplier_id == supplier_id]
+        is_empty = plan.supplier_stock == 0  # A row that ran out may name any price.
+        if len(own) > 1 and plan.cost_before_stopgap is not None and not is_empty:
+            # The cost to go back to may be that of an offer which goes too, and one dearer than
+            # the offer in use would raise a price that has a least profit, for good.
+            plan.cost_before_stopgap = min(plan.cost_before_stopgap, plan.cost_price)
+        if own:
+            _drop_links(plan, state, rows, own)
 
 
 def _iso_or_none(value: datetime | None) -> str | None:
@@ -2398,7 +2446,46 @@ def public_change_message(raw: str, *, with_cost: bool) -> str:
     return json.dumps(message, ensure_ascii=False)
 
 
-def _log_price_change(
+# A plan as it was before its price went up, and as it is.
+type Raises = dict[int, tuple[Decimal, Plan]]
+
+
+@contextmanager
+def noted_raises(user: Any, *plan_ids: int | None) -> Iterator[Raises]:
+    """The plans, of these or of all, whose price goes up inside, by their keys, each with its old
+    price. A price that was up for the time being and has come to stay counts from the plan's own.
+
+    Only a least profit raises a price, and it stays up when what raised it is taken back. So the
+    page that asked for it says the old price, and the plan's history keeps it."""
+    least = Plan.objects.exclude(min_profit=None).select_related("product").order_by("pk")
+    if plan_ids:
+        least = least.filter(pk__in=[pk for pk in plan_ids if pk])
+    before = {plan.pk: plan for plan in least}
+    raised: Raises = {}
+    yield raised
+    for plan in least.all():
+        was = before.get(plan.pk)
+        if was is None:
+            continue
+        if plan.effective_price > was.effective_price:
+            raised[plan.pk] = (was.effective_price, plan)
+        elif plan.sale_price > was.sale_price:
+            raised[plan.pk] = (was.sale_price, plan)
+        else:
+            continue
+        # One that is up for the time being comes down by itself.
+        if plan.sale_price != was.sale_price:
+            log_price_change(
+                user=user,
+                plan=plan,
+                old_sale=was.sale_price,
+                old_least=was.min_profit,
+                old_promo=was.promo_price,
+                accepted_loss=False,
+            )
+
+
+def log_price_change(
     *,
     user: Any,
     plan: Plan,
@@ -2581,7 +2668,7 @@ def save_sale_price(
     ).update(acknowledged_at=now)
     if links:
         _settle_plan(plan, state, links, now=now)
-    _log_price_change(
+    log_price_change(
         user=user,
         plan=plan,
         old_sale=old_sale,
@@ -2902,6 +2989,12 @@ def acknowledge_alert(alert_id: int) -> SupplierAlert | None:
             row.acknowledged_at = now
             row.save(update_fields=["acknowledged_at"])
         return row
+
+
+def acknowledge_alerts(up_to: int) -> int:
+    """Put every alert away that was there when the page was opened, and none raised since."""
+    unread = SupplierAlert.objects.filter(acknowledged_at__isnull=True, pk__lte=up_to)
+    return unread.update(acknowledged_at=timezone.now())
 
 
 def manual_retry_alert(alert_id: int) -> SupplierAlert:

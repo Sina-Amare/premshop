@@ -509,7 +509,7 @@ def test_a_new_rate_waits_for_a_price_that_is_being_saved(
     token = supplier_watch.build_price_token(plan)
 
     price_holds_the_plan, rate_is_saved = threading.Event(), threading.Event()
-    log_price_change = supplier_watch._log_price_change
+    log_price_change = supplier_watch.log_price_change
     waited: list[bool] = []
 
     def hold(**kwargs: Any) -> None:
@@ -527,7 +527,7 @@ def test_a_new_rate_waits_for_a_price_that_is_being_saved(
         finally:
             connections.close_all()
 
-    monkeypatch.setattr(supplier_watch, "_log_price_change", hold)
+    monkeypatch.setattr(supplier_watch, "log_price_change", hold)
     writer = threading.Thread(target=save_rate)
     writer.start()
     supplier_watch.save_sale_price(
@@ -654,6 +654,8 @@ def test_an_alert_is_sent_once_for_what_happened_and_none_for_the_operators_own_
     assert told(sup_a, minutes=60, error="timeout") == []
     (answers,) = told(sup_a, minutes=75)
     assert (answers.kind, answers.silent) == (Kind.SUPPLIER_RECOVERED, True)
+    failing.refresh_from_db()
+    assert None not in (failing.acknowledged_at, answers.acknowledged_at), "nothing left to do"
 
 
 @pytest.mark.django_db

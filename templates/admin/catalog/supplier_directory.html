@@ -75,7 +75,7 @@
     </div>
   </details>
 
-  {% if not configured_count %}
+  {% if not configured_count and not removed_suppliers %}
     <p class="supply-lead">{% translate "هیچ فهرستی خودکار به‌روز نمی‌شود. آدرس و کلید API تأمین‌کننده‌ها را در تنظیمات سرور ثبت کنید." %}</p>
   {% endif %}
 
@@ -130,6 +130,25 @@
         <a class="supplier-btn supplier-btn--secondary" href="{{ dir_url }}" data-dir-reset>{% translate "پاک کردن جستجو و فیلترها" %}</a>
       </div>
     </section>
+  {% endif %}
+
+  {% if removed_suppliers %}
+    <details class="panel-fold panel-fold--inline supplier-removed">
+      <summary>{% translate "تأمین‌کننده‌های حذف‌شده" %}</summary>
+      <p>{% translate "اتصال این‌ها هنوز در تنظیمات سرور است، ولی فهرستشان را نمی‌گیریم." %}</p>
+      <ul>
+        {% for sup in removed_suppliers %}
+          <li>
+            <bdi>{{ sup.name }}</bdi>
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="key" value="{{ sup.key }}">
+              <button type="submit" name="action" value="restore_supplier" class="supply-quiet">{% translate "برگرداندن" %}<span class="sr-only">: {{ sup.name }}</span></button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    </details>
   {% endif %}
 </div>
 {% endblock %}

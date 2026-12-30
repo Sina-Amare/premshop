@@ -1,4 +1,4 @@
-{% load fa richtext %}{% comment %}
+{% load fa richtext plan_terms %}{% comment %}
 «پیش از خرید», printed whether or not the operator has written one: the
 warranty, a refund exception and the usage notes come from their own fields,
 so forgetting a section cannot take them off the page. The operator's text
@@ -7,9 +7,9 @@ view leaves it out when it would hold the warranty and nothing else.
 {% endcomment %}<section data-preview-row="{{ section.preview_key }}" data-preview-field="kind sort_order" class="pdp__section" data-section-kind="before_buying" id="before-buying"{% if snapshot and not before_buying_shown %} hidden data-preview-container{% endif %} aria-labelledby="before-buying-title">
   <h2 data-preview-field="title" class="pdp__h2" id="before-buying-title">{% if section.title %}{{ section.title|bdi }}{% else %}پیش از خرید{% endif %}</h2>
   <dl class="card faq essentials">
-    <div><dt>گارانتی</dt><dd>{% if product.warranty == "none" %}ندارد{% else %}{{ product.get_warranty_display }}{% endif %}</dd></div>
-    {% if product.refund_note %}<div><dt>بازگشت وجه</dt><dd{% if snapshot %} data-preview-field="refund_note"{% endif %}>{{ product.refund_note|bdi }}</dd></div>{% else %}{% include 'admin/catalog/preview_slot.html' with field='refund_note' %}{% endif %}
-    {% if usage_notes %}<div><dt>نکات استفاده</dt><dd class="rich"{% if snapshot %} data-preview-field="usage_notes"{% endif %}>{{ usage_notes|markdown:"" }}</dd></div>{% else %}{% include 'admin/catalog/preview_slot.html' with field='usage_notes' %}{% endif %}
+    <div><dt>گارانتی</dt><dd>{% plan_term "warranty_answer" %}</dd></div>
+    {% term_versions "refund_note" as refunds %}{% for version in refunds %}{% if version.terms.refund_note %}<div{{ version.attrs }}><dt>بازگشت وجه</dt><dd{% if snapshot %} data-preview-field="refund_note"{% endif %}>{{ version.terms.refund_note|bdi }}</dd></div>{% elif not version.attrs %}{% include 'admin/catalog/preview_slot.html' with field='refund_note' %}{% endif %}{% endfor %}
+    {% term_versions "usage_notes_shown" as usages %}{% for version in usages %}{% if version.terms.usage_notes_shown %}<div{{ version.attrs }}><dt>نکات استفاده</dt><dd class="rich"{% if snapshot %} data-preview-field="usage_notes"{% endif %}>{{ version.terms.usage_notes_shown|markdown:"" }}</dd></div>{% elif not version.attrs %}{% include 'admin/catalog/preview_slot.html' with field='usage_notes' %}{% endif %}{% endfor %}
   </dl>
   {% if section.body %}<div data-preview-field="body" class="prose rich">{{ section.body|markdown }}</div>{% else %}{% include 'admin/catalog/preview_slot.html' with field='body' %}{% endif %}
   {% include "catalog/sections/_media.html" %}

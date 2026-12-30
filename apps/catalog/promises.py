@@ -43,7 +43,10 @@ class Promise:
 PROMISES = (
     Promise(
         f"تحویل تا {to_persian_digits(DELIVERY_CAP_HOURS)} ساعت پس از تأیید پرداخت",
-        lambda product: product.delivery_hours <= DELIVERY_CAP_HOURS,
+        lambda product: all(
+            terms.delivery_hours <= DELIVERY_CAP_HOURS
+            for terms in (product, *(plan.terms for plan in product.plans.all()))
+        ),
     ),
 )
 

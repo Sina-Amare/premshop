@@ -232,6 +232,9 @@ def merge_carts(*, user: User, guest_cart_id: int) -> bool:
         renews=None
     )
     guest_items = list(guest.items.order_by("pk"))
+    # The products first, as the panel's form takes them: it locks its own plan before the others.
+    products = Product.objects.filter(plans__in=[item.plan_id for item in guest_items])
+    list(Product.objects.select_for_update().filter(pk__in=products.values("pk")).order_by("pk"))
     plans = {
         plan.pk: plan
         for plan in Plan.objects.select_for_update()
@@ -240,7 +243,8 @@ def merge_carts(*, user: User, guest_cart_id: int) -> bool:
     }
     reduced = False
     for item in guest_items:
-        plan = plans[item.plan_id]
+        if (plan := plans.get(item.plan_id)) is None:
+            continue  # Deleted while this waited for it, and the line went with it.
         existing = _line(account, item.plan_id) if account else None
         if existing and _closed_renewal(existing):
             existing.renews, existing.quantity = item.renews, 0
@@ -331,7 +335,7 @@ class CartSummary:
         sentence, which is true of every product."""
         if not self.lines or any(line.plan is None for line in self.lines):
             return ""
-        hours = max(line.plan.product.delivery_hours for line in self.lines if line.plan)
+        hours = max(line.plan.terms.delivery_hours for line in self.lines if line.plan)
         return f"تحویل تا {to_persian_digits(hours)} ساعت پس از تأیید پرداخت"
 
     @property

@@ -66,7 +66,7 @@ script rewrites the marked parts while a refresh runs.
     <td class="supply-table__action">
       <a href="{{ sup.detail_url }}" class="supplier-btn supplier-btn--secondary">{% if sup.item_count %}{% translate "مشاهده‌ی پیشنهادها" %}{% else %}{% translate "صفحه‌ی تأمین‌کننده" %}{% endif %}<span class="sr-only">: {{ sup.label }}</span></a>
     </td>
-    <td class="supply-table__action supply-table__again">
+    <td class="supply-table__action supply-table__again"><div>
       {% if sup.api_connected %}
         <a href="{{ sup.drop_review_url }}" class="supply-quiet" data-supplier-drop-link{% if sup.next_action_kind != "drop_review" %} hidden{% endif %}>{% translate "بررسی و تأیید فهرست جدید" %}<span class="sr-only">: {{ sup.label }}</span></a>
         <form method="post" action="{{ sup.refresh_one_url }}" class="supplier-refresh-form" data-supplier-retry-form data-supplier-key="{{ sup.key }}"{% if sup.next_action_kind == "drop_review" %} hidden{% endif %}>
@@ -81,7 +81,8 @@ script rewrites the marked parts while a refresh runs.
           >{{ sup.next_action_label|default:_("به‌روزرسانی") }}</button>
         </form>
       {% endif %}
-    </td>
+      <a href="{{ sup.delete_url }}" class="supply-quiet supply-quiet--delete">{% translate "حذف" %}<span class="sr-only">: {{ sup.label }}</span></a>
+    </div></td>
   </tr>
   <tr class="supply-table__message">
     <td colspan="{% if has_wallets %}7{% else %}6{% endif %}">

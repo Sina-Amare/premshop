@@ -1320,7 +1320,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         if request.user.is_superuser:
             sources, linked = supply.plan_sources(item.plan, here)
             supplier_url = item.plan.supplier_url
-        product = item.plan.product
+        delivery_template = item.plan.terms.delivery_template
         bank_ref = None
         if request.user.has_perm("payments.view_payment"):
             bank_ref = (
@@ -1372,10 +1372,9 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                     reverse("admin:catalog_product_supplier_watch_plan", args=[item.plan_id]), here
                 ),
                 "supplier_url": supplier_url,
+                "delivery_template": delivery_template,
                 "moved": supply.moved_since_ordered([item]) if mode == "deliver" else [],
-                "has_supply": bool(
-                    can_deliver or sources or supplier_url or product.delivery_template
-                ),
+                "has_supply": bool(can_deliver or sources or supplier_url or delivery_template),
                 "offers_href": (
                     with_return_to(
                         f"{reverse('admin:catalog_product_supplier_offers')}?plan={item.plan_id}",

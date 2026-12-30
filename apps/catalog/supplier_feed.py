@@ -1117,7 +1117,8 @@ def _get_or_create_locked_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
     When creating a brand-new row, acquires `SupplierSettings` first (matching the
     global `SupplierSettings -> SupplierSnapshot -> SupplierRefreshJob` lock order)
     and initializes `usdt_rate_toman` + `rate_mirrored` from the live shared rate so
-    an implicit first fetch never looks like an old-image rate clear.
+    an implicit first fetch never looks like an old-image rate clear. A supplier deleted in the
+    panel is never created again here.
     """
     row = SupplierSnapshot.objects.select_for_update(no_key=True).filter(key=key).first()
     if row is not None:
@@ -1126,6 +1127,8 @@ def _get_or_create_locked_snapshot(key: str = SNAPSHOT_KEY) -> SupplierSnapshot:
     row = SupplierSnapshot.objects.select_for_update(no_key=True).filter(key=key).first()
     if row is not None:
         return row
+    if key in (settings_row.removed_suppliers or {}):
+        raise SupplierNotConfiguredError()
     try:
         with transaction.atomic():
             SupplierSnapshot.objects.create(
@@ -1219,8 +1222,16 @@ def get_connection_for(key: str) -> SupplierConnection | None:
     return configured_connections().get(key)
 
 
+def removed_suppliers() -> dict[str, str]:
+    """The suppliers deleted in the panel whose connection the server still has, with their names."""
+    removed = SupplierSettings.objects.values_list("removed_suppliers", flat=True).first() or {}
+    return {key: removed[key] for key in configured_connections() if key in removed}
+
+
 def list_configured_keys() -> list[str]:
-    return list(configured_connections().keys())
+    """The connected suppliers of the shop, without the ones deleted in the panel."""
+    removed = removed_suppliers()
+    return [key for key in configured_connections() if key not in removed]
 
 
 def updates_are_off() -> bool:
@@ -1364,6 +1375,11 @@ def create_supplier(
     with transaction.atomic():
         settings_row = _get_or_create_locked_settings()
         existing_count = SupplierSnapshot.objects.count()
+        removed = dict(settings_row.removed_suppliers or {})
+        if removed.pop(cleaned_key, None) is not None:
+            # A deleted supplier had this key, and its connection has left the server since.
+            settings_row.removed_suppliers = removed
+            settings_row.save(update_fields=["removed_suppliers", "updated_at"])
         row = SupplierSnapshot(
             key=cleaned_key,
             display_name=clean_name,
@@ -1383,6 +1399,43 @@ def create_supplier(
         row.full_clean()
         row.save()
         return row
+
+
+@transaction.atomic
+def delete_supplier(key: str) -> str | None:
+    """Delete a supplier with all that was read from it, and say what it was called.
+
+    Its connection stays in the server's settings, out of the panel's reach, so the key is noted:
+    the next refresh of every list would bring the supplier back.
+    """
+    from apps.catalog import supplier_watch
+
+    settings_row = _get_or_create_locked_settings()
+    row = SupplierSnapshot.objects.select_for_update(no_key=True).filter(key=key).first()
+    if row is None:
+        return None
+    supplier_watch.remove_supplier_links(row.pk)
+    if is_api_configured_for(key):
+        settings_row.removed_suppliers = {**(settings_row.removed_suppliers or {}), key: row.label}
+        settings_row.save(update_fields=["removed_suppliers", "updated_at"])
+    row.delete()
+    return row.label
+
+
+@transaction.atomic
+def restore_supplier(key: str) -> bool:
+    """Take a deleted supplier back under its name. Its list comes with the next refresh."""
+    settings_row = _get_or_create_locked_settings()
+    removed = dict(settings_row.removed_suppliers or {})
+    if key not in removed:
+        return False
+    name = removed.pop(key)
+    settings_row.removed_suppliers = removed
+    settings_row.save(update_fields=["removed_suppliers", "updated_at"])
+    row = _get_or_create_locked_snapshot(key)
+    row.display_name = name
+    row.save(update_fields=["display_name"])
+    return True
 
 
 def update_supplier_profile(
@@ -2442,7 +2495,10 @@ def _publish_refresh_result_under_lock(
     texts = _read_texts(catalog_result.items) if catalog_result is not None else {}
 
     with transaction.atomic():
-        row = _get_or_create_locked_snapshot(key)
+        row = SupplierSnapshot.objects.select_for_update(no_key=True).filter(key=key).first()
+        if row is None:
+            # Deleted in the panel while its list was on the way.
+            return None, SupplierNotConfiguredError()
         job = (
             SupplierRefreshJob.objects.select_for_update().filter(pk=job_id).first()
             if job_id is not None
@@ -2755,18 +2811,18 @@ def enqueue_all_configured_refreshes() -> (
     tuple[str, list[SupplierRefreshJob], list[tuple[str, str]]]
 ):
     """Queue refreshes for every configured `.env` supplier; return (batch_id, queued, skipped)."""
-    connections = configured_connections()
+    connections = list_configured_keys()
     if not connections:
         return "", [], []
 
     existing_order = {
         key: (sort_order, pk)
-        for key, sort_order, pk in SupplierSnapshot.objects.filter(
-            key__in=connections.keys()
-        ).values_list("key", "sort_order", "id")
+        for key, sort_order, pk in SupplierSnapshot.objects.filter(key__in=connections).values_list(
+            "key", "sort_order", "id"
+        )
     }
     ordered_keys = sorted(
-        connections.keys(),
+        connections,
         key=lambda k: (existing_order.get(k, (9999, 999999)), k),
     )
 
@@ -2785,13 +2841,13 @@ def enqueue_all_configured_refreshes() -> (
 
 def enqueue_failed_refreshes() -> tuple[str, list[SupplierRefreshJob], list[tuple[str, str]]]:
     """Queue refreshes only for configured suppliers that failed last time or never fetched."""
-    connections = configured_connections()
+    connections = list_configured_keys()
     if not connections:
         return "", [], []
 
     existing_rows = {
         row.key: row
-        for row in SupplierSnapshot.objects.filter(key__in=connections.keys()).only(
+        for row in SupplierSnapshot.objects.filter(key__in=connections).only(
             "id", "key", "sort_order", "fetched_at", "last_error_code"
         )
     }

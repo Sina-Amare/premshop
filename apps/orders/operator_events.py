@@ -1072,7 +1072,7 @@ def build_daily_report(
 ) -> tuple[str, list[list[dict[str, Any]]] | None]:
     """Assemble the daily operational ledger for a Tehran day using the panel's own selectors."""
     from apps.orders.admin import queue_overview
-    from apps.orders.services import renewed_items
+    from apps.orders.services import RENEWABLE, renewed_items
 
     ref = now or timezone.now()
     report_day = day or (timezone.localtime(ref, TEHRAN).date() - timedelta(days=1))
@@ -1137,8 +1137,8 @@ def build_daily_report(
     today = timezone.localtime(ref, TEHRAN).date()  # the day it is read, not the day it tells of
     expiring_7d = (
         OrderItem.objects.filter(
+            RENEWABLE,
             status=OrderItem.Status.DELIVERED,
-            plan__product__renewable=True,
             expires_at__gte=today,
             expires_at__lte=today + timedelta(days=7),
         )

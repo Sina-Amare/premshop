@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% load fa richtext cart static %}
+{% extends "base.html" %}{% load fa richtext cart static plan_terms %}
 
 {% block title %}{{ product_meta_title }}{% endblock %}
 {% block meta_description %}{{ product_meta_description }}{% endblock %}
@@ -13,6 +13,7 @@
   <div class="wrap"><span class="badge badge--key">پیش‌نویس</span> این صفحه منتشر نشده است و فقط کارکنان فروشگاه آن را می‌بینند. <a href="{% url 'admin:catalog_product_change' product.pk %}">ویرایش در پنل</a></div>
 </div>
 {% endif %}
+{% cart_purchase plans wanted_plan as purchase %}
 <div class="wrap page v-dept-page" data-dept="{{ product.category.slug }}" data-dept-tone="{{ product.category.tone }}" style="--brand: {{ product.card_colour }}">
 <nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}{% if not hide_category %}<span class="crumbs__sep">/</span><a href="{% url 'category' product.category.slug %}">{{ product.category.name }}</a>{% endif %}<span class="crumbs__sep">/</span><span aria-current="page"><bdi>{{ product.name }}</bdi></span></nav>
 
@@ -35,8 +36,8 @@
         the operator writes and marks «مهم». Nothing is key by default.
         {% endcomment %}
         <div class="pdp__meta">
-          <span class="badge badge--neutral">{% if product.warranty == "none" %}بدون گارانتی{% elif product.warranty == "days_7" %}گارانتی ۷ روز{% else %}گارانتی {{ product.get_warranty_display }}{% endif %}</span>
-          <span class="badge badge--neutral">{{ product.delivery_sentence }}</span>
+          <span class="badge badge--neutral">{% plan_term "warranty_badge" %}</span>
+          <span class="badge badge--neutral">{% plan_term "delivery_sentence" %}</span>
           {% if product_reviews %}<a class="badge pdp__rating" href="#product-reviews"><svg aria-hidden="true"><use href="#i-star"></use></svg>{{ review_average|fa_digits }} از ۵ · {{ product_reviews|length|fa_digits }} نظر</a>{% endif %}
           {% for spec in key_specs %}<span data-preview-row="{{ spec.preview_key }}" data-preview-field="is_key" class="badge badge--key">{{ spec.title }}: <bdi>{{ spec.value }}</bdi></span>{% endfor %}
         </div>
@@ -49,10 +50,10 @@
     renew, because absence claims nothing and «قابل تمدید نیست» would.
     {% endcomment %}
     <dl data-preview-target="facts" class="card pdp__facts answers">
-      {% if product.delivery_type %}<div data-preview-field="delivery_type" class="fact"><dt class="fact__k">{% if product.delivery_type == "ready_account" or product.delivery_type == "on_customer_account" %}اکانت{% else %}نوع تحویل{% endif %}</dt><dd class="fact__v">{{ product.get_delivery_type_display }}</dd></div>{% else %}{% include 'admin/catalog/preview_slot.html' with field='delivery_type' %}{% endif %}
-      <div data-preview-field="delivery_hours" class="fact"><dt class="fact__k">زمان تحویل</dt><dd class="fact__v">{{ product.delivery_display }}</dd><dd class="fact__note">{{ support.hours }}</dd></div>
-      <div data-preview-field="warranty" class="fact"><dt class="fact__k">گارانتی</dt><dd class="fact__v">{% if product.warranty == "none" %}ندارد{% else %}{{ product.get_warranty_display }}{% endif %}</dd></div>
-      {% if product.renewable %}<div data-preview-field="renewable" class="fact"><dt class="fact__k">تمدید</dt><dd class="fact__v">روی همین اکانت، با قیمت روز</dd></div>{% else %}{% include 'admin/catalog/preview_slot.html' with field='renewable' %}{% endif %}
+      {% if product.delivery_type %}<div data-preview-field="delivery_type" class="fact"><dt class="fact__k">{% plan_term "delivery_type_label" %}</dt><dd class="fact__v">{% plan_term "get_delivery_type_display" %}</dd></div>{% else %}{% include 'admin/catalog/preview_slot.html' with field='delivery_type' %}{% endif %}
+      <div data-preview-field="delivery_hours" class="fact"><dt class="fact__k">زمان تحویل</dt><dd class="fact__v">{% plan_term "delivery_display" %}</dd><dd class="fact__note">{{ support.hours }}</dd></div>
+      <div data-preview-field="warranty" class="fact"><dt class="fact__k">گارانتی</dt><dd class="fact__v">{% plan_term "warranty_answer" %}</dd></div>
+      {% term_versions "renewable" as renewals %}{% for version in renewals %}{% if version.terms.renewable %}<div data-preview-field="renewable" class="fact"{{ version.attrs }}><dt class="fact__k">تمدید</dt><dd class="fact__v">روی همین اکانت، با قیمت روز</dd></div>{% elif not version.attrs %}{% include 'admin/catalog/preview_slot.html' with field='renewable' %}{% endif %}{% endfor %}
     </dl>
 
     {% if not snapshot %}
@@ -108,8 +109,8 @@
       <h2 class="pdp__h2" id="questions-title">سؤال‌های پرتکرار</h2>
       <dl class="faq">
         {% for question in questions %}<div data-preview-row="{{ question.preview_key }}" data-preview-field="sort_order"><dt data-preview-field="question">{{ question.question|bdi }}</dt><dd data-preview-field="answer" class="rich">{{ question.answer|markdown:"" }}</dd></div>{% endfor %}
-        <div><dt id="delivery">چقدر طول می‌کشه تا سفارشم رو تحویل بگیرم؟</dt><dd class="faq__answer" data-preview-field="delivery_note">{% if product.delivery_note %}{{ product.delivery_note }}{% else %}تا {{ product.delivery_hours|fa_digits }} ساعت پس از تأیید پرداخت. {{ support.hours }} تحویل می‌دهیم.{% endif %}</dd></div>
-        {% if product.delivery_type == "on_customer_account" %}<div><dt>برای فعال‌سازی باید رمز اکانتم رو بدم؟</dt><dd class="faq__answer">{% include 'catalog/_activation_answer.html' %}</dd></div>{% endif %}
+        <div><dt id="delivery">چقدر طول می‌کشه تا سفارشم رو تحویل بگیرم؟</dt><dd class="faq__answer" data-preview-field="delivery_note">{% term_versions "delivery_display" as times %}{% for version in times %}<span{{ version.attrs }}>{% if version.terms.delivery_note %}{{ version.terms.delivery_note }}{% else %}تا {{ version.terms.delivery_hours|fa_digits }} ساعت پس از تأیید پرداخت. {{ support.hours }} تحویل می‌دهیم.{% endif %}</span>{% endfor %}</dd></div>
+        {% term_versions "delivery_type" as types %}{% for version in types %}{% if version.terms.delivery_type == "on_customer_account" %}<div{{ version.attrs }}><dt>برای فعال‌سازی باید رمز اکانتم رو بدم؟</dt><dd class="faq__answer">{% include 'catalog/_activation_answer.html' %}</dd></div>{% endif %}{% endfor %}
       </dl>
     </section>
 
@@ -117,12 +118,11 @@
 
   <aside class="pdp__buy">
     <div class="card buybox">
-      {% if product.delivery_type %}<details class="buybox__facts"><summary>{% include 'storefront/icon.html' with name='info' %}<span>{% if product.delivery_type == "ready_account" or product.delivery_type == "on_customer_account" %}اکانت{% else %}نوع تحویل{% endif %}</span><span class="buybox__type">{{ product.get_delivery_type_display }}</span>{% include 'storefront/icon.html' with name='chevron' %}</summary>{% include 'catalog/_delivery_type_note.html' %}</details>{% endif %}
+      {% if product.delivery_type %}<details class="buybox__facts"><summary>{% include 'storefront/icon.html' with name='info' %}<span>{% plan_term "delivery_type_label" %}</span><span class="buybox__type">{% plan_term "get_delivery_type_display" %}</span>{% include 'storefront/icon.html' with name='chevron' %}</summary>{% for version in types %}{% include 'catalog/_delivery_type_note.html' with product=version.terms attrs=version.attrs %}{% endfor %}</details>{% endif %}
       {% if product.status == "unavailable" and not snapshot %}
       <button type="button" class="btn btn--primary buybox__cta" disabled>ناموجود</button>
       <p class="micro buybox__hint">از <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">پشتیبانی در تلگرام</a> بپرسید چه زمانی دوباره موجود می‌شود.</p>
       {% else %}
-      {% cart_purchase plans wanted_plan as purchase %}
       {% with available_plans=purchase.selectable max_quantity=purchase.maximum %}
       <form class="buybox__form" id="buy-form" method="post" action="{% url 'cart-add' %}" novalidate data-cart-add{% if snapshot or preview %} data-snapshot{% endif %}>
         {% csrf_token %}

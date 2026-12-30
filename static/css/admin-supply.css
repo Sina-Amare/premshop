@@ -108,6 +108,9 @@ html[dir="ltr"] .offer-field .list-tools__box input{padding-left:12px;padding-ri
 :is(.offer-results__folds a,.link-card__text,.supply-quiet):hover:not(:disabled){background:var(--panel-hover-bg)}
 .supply-quiet:disabled{color:var(--panel-text);cursor:default}
 .supply-quiet[hidden]{display:none}
+.supplier-removed ul{margin:0;padding:0;list-style:none}
+.supplier-removed li{display:flex;align-items:center;gap:8px}
+.supplier-removed form{margin:0}
 .offer-results__count{margin:0;font-size:14px;font-weight:600;color:var(--panel-ink)}
 .offer-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none;min-inline-size:0}
 .offer-chips li{min-inline-size:0;max-inline-size:100%}
@@ -345,8 +348,8 @@ html[dir="rtl"] .link-card :is(th,td){padding:8px 0 8px 12px;text-align:right}
 .link-card__actions form{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0}
 .link-card__quiet{display:flex;flex-wrap:wrap;margin-inline-start:auto}
 .link-card__actions>form:first-child>.link-card__remove{margin-inline-start:-12px}
-.link-card__text.link-card__remove{color:var(--panel-problem-text)}
-.link-card__text.link-card__remove:hover:not(:disabled){background:var(--panel-problem-bg)}
+html body :is(.link-card__text.link-card__remove,.supply-quiet--delete){color:var(--panel-problem-text)}
+html body :is(.link-card__text.link-card__remove,.supply-quiet--delete):hover:not(:disabled){background:var(--panel-problem-bg)}
 
 .plan-bar{position:sticky;z-index:10;inset-block-start:0;display:grid;grid-template:"title next actions" auto "facts next actions" auto/minmax(0,1fr) auto auto;align-items:center;gap:0 8px;padding:12px 16px;border:1px solid var(--panel-accent);border-radius:10px;background:var(--panel-surface)}
 .plan-bar__line{display:contents}
@@ -420,7 +423,8 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 [data-supplier-items-cell]{white-space:nowrap}
 .supply-table__action{inline-size:1%;white-space:nowrap}
 .supply-table__action>*,.supply-table__again form>button{inline-size:100%;justify-content:center}
-.supply-table__again form{margin:0}
+.supply-table__again>div{display:flex;align-items:center;justify-content:flex-end}
+.supply-table__again form{flex:1;margin:0}
 /* One supplier is a group of rows: its facts in the columns and, under its name, what the page
    has to say about it. */
 .supply-table--suppliers tbody{border-block-start:1px solid var(--panel-line);scroll-margin-block-start:88px}
@@ -433,7 +437,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .supply-table--suppliers :is([data-supplier-fetched-cell],[data-supplier-last-attempt]){white-space:nowrap}
 .supply-table--suppliers [data-supplier-diff-chips]{max-inline-size:max(10rem,100cqi - 56rem)}
 .supply-table__mode{display:block;line-height:24px;white-space:nowrap}
-.supply-table--suppliers .supply-table__again{min-inline-size:6.5rem;padding-inline-start:0}
+.supply-table--suppliers .supply-table__again{min-inline-size:10rem;padding-inline-start:0}
 .supply-table__wallet bdi{white-space:nowrap}
 /* A list that is being refreshed says that alone, in a column as wide as its longest state: the rows
    stay where they are when a refresh begins and ends. */
@@ -442,7 +446,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .supply-table--suppliers .supply-table__state{inline-size:9rem}
   /* On one line the longest name of a button would take its width from every other row. */
   .supply-table__again [data-supplier-drop-link]{white-space:normal;text-align:center}
-  .supply-table__again:has([data-supplier-drop-link]:not([hidden])){min-inline-size:7.25rem}
+  .supply-table__again:has([data-supplier-drop-link]:not([hidden])){min-inline-size:10.75rem}
   /* One column more, and what is known of a supplier still has its one line. */
   .supply-table:has(.supply-table__wallet) :is(th,td):not(:last-child){padding-inline-end:8px}
   .supply-table:has(.supply-table__wallet) :is(th,td):not(:first-child,:last-child){padding-inline-start:8px}
@@ -487,11 +491,11 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
      a place as wide in every row, so they stand under each other. */
   .supply-table--suppliers thead+tbody{border-block-start:0}
   .supply-table--suppliers tbody tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 24px;padding:12px 16px}
-  .supply-table--suppliers tbody .supply-table__name{flex:1 1 calc(100% - 20rem)}
+  .supply-table--suppliers tbody .supply-table__name{flex:1 1 calc(100% - 24rem)}
   .supply-table--suppliers tbody td{order:2;min-inline-size:9rem}
   .supply-table--suppliers tbody .supply-table__state{min-inline-size:9.5rem;padding-inline-start:48px}
   .supply-table--suppliers tbody .supply-table__action{order:1}
-  .supply-table--suppliers tbody .supply-table__again{min-inline-size:6rem;margin-inline-start:-16px}
+  .supply-table--suppliers tbody .supply-table__again{min-inline-size:9.5rem;margin-inline-start:-16px}
   .supply-table--suppliers tbody .supply-table__label{display:inline}
   .supply-table--suppliers tbody .supply-table__message{padding-block-start:0}
   .supply-table--suppliers tbody .supply-table__message td{flex:1 1 100%;padding:0;padding-inline-start:48px}
@@ -541,7 +545,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .unsupplied__plans li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;min-block-size:56px;font-size:14px;line-height:1.7;color:var(--panel-ink)}
 .unsupplied__plan{overflow-wrap:anywhere}
 .unsupplied__price{white-space:nowrap}
-.unsupplied__plans .supplier-btn{justify-self:end}
+.unsupplied__ways{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 @container(max-width:700px){
   .unsupplied>.unsupplied__head{display:none}
   .unsupplied__head+.unsupplied__product{border-block-start:0}
@@ -550,7 +554,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .unsupplied__plans{grid-column:1;grid-template-columns:minmax(0,1fr)}
   .unsupplied__plans li{grid-template-columns:minmax(0,1fr) auto;gap:0 16px;padding-block:8px}
   .unsupplied__price{grid-row:2}
-  .unsupplied__plans .supplier-btn{grid-column:2;grid-row:1/3}
+  .unsupplied__ways{grid-column:2;grid-row:1/3;flex-direction:column}
 }
 
 .supplier-page.plan-page{gap:0}

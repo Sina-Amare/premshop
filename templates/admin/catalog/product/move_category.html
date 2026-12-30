@@ -1,0 +1,27 @@
+{% extends "admin/base_site.html" %}
+{% comment %}
+The question «تغییر دسته‌بندی اصلی» asks before it moves the ticked products
+(ProductAdmin.move_category), posted back like copy_sections.html.
+{% endcomment %}
+{% load i18n l10n static unfold %}
+{% block extrahead %}{{ block.super }}
+    <link rel="stylesheet" href="{% static 'css/admin-catalog.css' %}">
+{% endblock %}
+{% block bodyclass %}{{ block.super }} app-{{ opts.app_label }} model-{{ opts.model_name }}{% endblock %}
+{% block content %}
+<section class="delete-page" aria-labelledby="move-title">
+  <h2 id="move-title">{% translate "این محصولات به کدام دسته‌بندی بروند؟" %}</h2>
+  <p>{% translate "دسته‌بندی اصلی این محصولات عوض می‌شود و «دسته‌بندی‌های دیگر» آن‌ها همان می‌ماند:" %}</p>
+  <ul class="delete-page__list">{% for product in products %}<li><bdi>{{ product }}</bdi></li>{% endfor %}</ul>
+  <form method="post">
+    {% csrf_token %}
+    {% include "unfold/helpers/field.html" with field=form.category %}
+    {% for product in products %}<input type="hidden" name="_selected_action" value="{{ product.pk|unlocalize }}">{% endfor %}
+    <input type="hidden" name="action" value="move_category">
+    <p class="delete-page__actions">
+      <button type="submit" class="order-input-action order-input-primary">{% translate "تغییر دسته‌بندی" %}</button>
+      <a class="order-input-action" href="{{ request.get_full_path }}">{% translate "انصراف" %}</a>
+    </p>
+  </form>
+</section>
+{% endblock %}

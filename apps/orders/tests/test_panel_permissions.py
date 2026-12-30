@@ -73,10 +73,13 @@ def test_the_delete_page_of_a_sold_plan_names_its_orders_only_to_who_may_see_the
             {"action": "delete_selected", "_selected_action": [plan.pk]},
         ),
     ]
+    several = pages.pop().content.decode()
     for page in pages:
         body = page.content.decode()
         assert (str(order) in body) is sees_orders
         assert "<li>محصول سفارش" in body, "that it was sold is said to everyone"
+    # Of several at once the page names the ones that stay, and no order.
+    assert str(plan) in several and str(order) not in several
 
 
 @pytest.mark.parametrize("sees_items", [False, True])

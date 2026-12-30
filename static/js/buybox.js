@@ -91,6 +91,10 @@
       asks.hidden = !question;
     }
     if (telegram) telegram.hidden = !plan.hasAttribute('data-telegram');
+    // Where the plans differ in their warranty, delivery or notes, the page says the chosen one's.
+    document.querySelectorAll('[data-plan-terms]').forEach(function (block) {
+      block.hidden = block.dataset.planTerms.split(' ').indexOf(plan.value) < 0;
+    });
   }
 
   form.querySelectorAll('input[name=plan]').forEach(function (radio) {
@@ -113,4 +117,6 @@
     });
   });
   applyPlan();
+  // Coming back to the page, the browser restores the choice only after this script.
+  window.addEventListener('pageshow', applyPlan);
 })();
