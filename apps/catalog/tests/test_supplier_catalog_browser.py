@@ -2127,11 +2127,14 @@ def test_a_phone_opens_on_the_suppliers_with_every_tool_at_hand(open_panel):
     # Name, state, what it has and when it was read; the rest is one press away in the row.
     expect(first.locator("[data-supplier-items-cell]")).to_be_visible()
     expect(first.locator(".supplier-cell__notes")).to_be_hidden()
-    expect(first.locator(".supply-table__action")).to_be_hidden()
+    links = [
+        first.locator(f".supply-table__action {a}") for a in ("a.supplier-btn", "a[href*=delete]")
+    ]
+    for link in links:
+        expect(link).to_be_hidden()
     first.locator(".supplier-more > summary").click()
     expect(first.locator(".supplier-cell__notes")).to_be_visible()
-    for pressed in ("مشاهده‌ی پیشنهادها", "حذف"):
-        link = first.locator(".supply-table__action").get_by_role("link", name=pressed)
+    for link in links:
         expect(link).to_be_visible()
     page.locator("#supplier-add > summary").click()
     expect(page.locator("#new-sup-name")).to_be_visible()

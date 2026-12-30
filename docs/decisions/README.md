@@ -47,6 +47,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0039](0039-the-server-and-its-relay.md) | The server, its relay, and what reaches either | Accepted | 2026-12-25 |
 | [0040](0040-a-least-profit-raises-the-price.md) | A least profit raises the sale price, and no price stops the sale | Accepted | 2026-12-26 |
 | [0041](0041-the-catalogue-from-outside.md) | The catalogue filled from outside, with a key that ends | Accepted | 2026-12-27 |
+| [0042](0042-a-supplier-can-leave.md) | A supplier can leave the panel, and be put back | Accepted | 2026-12-30 |
 
 ## Writing a record
 
