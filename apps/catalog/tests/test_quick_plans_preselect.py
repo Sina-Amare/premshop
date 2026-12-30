@@ -112,7 +112,6 @@ def test_the_canonical_address_leaves_the_plan_out(client, offers):
 
 def test_sheet_rows_link_to_their_plan_and_unavailable_rows_stay_text(client, offers):
     first, longer = offers.plans.order_by("sort_order")
-    offers.plans.create(title="پلن قدیمی", cost_price=1, sale_price=9, is_available=False)
     offers.plans.create(title="۶ ماهه", cost_price=1, sale_price=9, stock_quantity=0)
     body = client.get(reverse("home")).content.decode()
     pool = body.split('<dialog id="quick-plans"', 1)[1].split("</dialog>", 1)[0]
@@ -124,7 +123,7 @@ def test_sheet_rows_link_to_their_plan_and_unavailable_rows_stay_text(client, of
     url = reverse("product", args=[offers.slug])
     for plan in (first, longer):
         assert re.findall(r'<a [^>]*href="([^"]*)"', row(plan.title)) == [f"{url}?plan={plan.pk}"]
-    assert "<a " not in row("پلن قدیمی") and "<a " not in row("۶ ماهه")
+    assert "<a " not in row("۶ ماهه")
 
 
 @pytest.mark.browser

@@ -73,6 +73,30 @@ def test_an_open_session_alone_changes_no_account(client, helper, typed, said):
     assert client.post(change_url(customer), same).status_code == 302
 
 
+def test_a_number_that_is_taken_says_by_whom_and_what_to_do(client, helper):
+    """A customer with a new number signs in with it first, and that makes a second account."""
+    customer = User.objects.create_user(phone="09121112233")
+    second = User.objects.create_user(phone="09124445566")
+    data = {"phone": "09124445566", "is_active": "on", **OWN}
+    page = client.post(change_url(customer), data).content.decode()
+    assert change_url(second) in page and "حذفش کنید" in page
+
+    Order.objects.create(user=second, subtotal=0, total_amount=0)
+    page = client.post(change_url(customer), data).content.decode()
+    assert change_url(second) in page and "سفارش دارد" in page and "حذفش کنید" not in page
+
+    # An account that enters the panel is the owner's to open.
+    User.objects.filter(pk=second.pk).update(is_staff=True)
+    page = client.post(change_url(customer), data).content.decode()
+    assert change_url(second) not in page and "برای حساب دیگری ثبت شده است" in page
+
+    Order.objects.filter(user=second).delete()
+    second.delete()
+    assert client.post(change_url(customer), data).status_code == 302
+    customer.refresh_from_db()
+    assert customer.phone == "09124445566"
+
+
 def test_guesses_of_the_own_password_are_limited_and_a_right_one_leaves_no_trace(client, helper):
     customer = User.objects.create_user(phone="09121112233")
     data = {"phone": "09124445566", "is_active": "on", "own_password": PASSWORD}

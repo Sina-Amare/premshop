@@ -1006,33 +1006,12 @@ def _stopped_for_loss() -> set[int]:
     )
 
 
-def _least_profit_plans() -> dict[int, Plan]:
-    plans = Plan.objects.exclude(min_profit=None).select_related("product").order_by("pk")
-    return {plan.pk: plan for plan in plans}
-
-
-def _say_the_raised(request: HttpRequest, before: dict[int, Plan]) -> None:
-    """Which prices a rate has raised and what each was. They stay up when the rate goes back, so
-    after a slip of the hand this and the history are what leads back to the old ones."""
+def _say_the_raised(request: HttpRequest, raised: supplier_watch.Raises, text: str) -> None:
+    """Which prices have gone up and what each was, after a line with their count."""
     from apps.catalog import supplier_offers_admin
 
-    raised = [
-        (before[plan.pk], plan)
-        for plan in _least_profit_plans().values()
-        if plan.pk in before and plan.effective_price > before[plan.pk].effective_price
-    ]
     if not raised:
         return
-    for was, plan in raised:
-        if plan.sale_price != was.sale_price:
-            supplier_watch.log_price_change(
-                user=request.user,
-                plan=plan,
-                old_sale=was.sale_price,
-                old_least=was.min_profit,
-                old_promo=was.promo_price,
-                accepted_loss=False,
-            )
     named = format_html_join(
         "",
         '<br><a href="{}">{}</a>: {}',
@@ -1046,19 +1025,19 @@ def _say_the_raised(request: HttpRequest, before: dict[int, Plan]) -> None:
                     "new": formatting.panel_toman(plan.effective_price),
                 },
             )
-            for was, plan in raised[:RAISED_SHOWN]
+            for was, plan in [*raised.values()][:RAISED_SHOWN]
         ),
     )
-    text = gettext("با این نرخ، قیمت سایت %(count)s پلن بالا رفت تا حداقل سودشان بماند.")
     count = {"count": formatting.to_panel_digits(len(raised))}
     messages.info(request, format_html("{}{}", text % count, named))
 
 
 def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decimal]) -> None:
     """Every linked plan's cost follows these, so the page says what they did to the shop."""
-    stopped_before, plans_before = _stopped_for_loss(), _least_profit_plans()
+    stopped_before = _stopped_for_loss()
     before, others_before = supplier_feed.get_shared_usdt_rate(), supplier_feed.currency_rates()
-    supplier_feed.save_shared_usdt_rate(rate, other_rates=others)
+    with supplier_watch.noted_raises(request.user) as raised:
+        supplier_feed.save_shared_usdt_rate(rate, other_rates=others)
     _say_the_new_rate(request, before, rate, others_changed=others != others_before)
     stopped_now = _stopped_for_loss()
     if stopped := stopped_now - stopped_before:
@@ -1072,7 +1051,8 @@ def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decima
                 gettext("مشاهده‌ی پلن‌های متوقف"),
             ),
         )
-    _say_the_raised(request, plans_before)
+    text = gettext("با این نرخ، قیمت سایت %(count)s پلن بالا رفت تا حداقل سودشان بماند.")
+    _say_the_raised(request, raised, text)
     # One whose supplier has none left stays closed after the loss.
     ended = Plan.objects.filter(pk__in=stopped_before - stopped_now)
     if started := ended.exclude(supplier_stock=0).count():
@@ -1588,12 +1568,16 @@ def supplier_delete_view(
     )
     back_url = read_return_to(request) or directory
     if request.method == "POST":
-        name = supplier_feed.delete_supplier(supplier_key)
+        # Another supplier may cost more than the one that leaves.
+        with supplier_watch.noted_raises(request.user) as raised:
+            name = supplier_feed.delete_supplier(supplier_key)
         if name is None:
             raise Http404
         messages.success(
             request, gettext("تأمین‌کننده‌ی «%(name)s» حذف شد.") % {"name": f"\u2068{name}\u2069"}
         )
+        text = gettext("قیمت سایت %(count)s پلن بالا رفت تا حداقل سودشان بماند.")
+        _say_the_raised(request, raised, text)
         # Its own page is gone with it, and so is its row in the list.
         return redirect(directory if back_url.startswith(own_page) else back_url.partition("#")[0])
     supplier = supplier_feed.get_snapshot(key=supplier_key)

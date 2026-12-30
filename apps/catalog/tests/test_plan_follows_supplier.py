@@ -801,6 +801,32 @@ def test_no_alert_tells_of_a_sale_the_operator_has_closed(
     assert SupplierAlert.objects.get().title.startswith("بازگشت به تأمین‌کننده‌ی اصلی")
 
 
+def test_a_plan_switched_off_asks_nothing_of_the_operator(
+    client: Client, suppliers: Suppliers, plan: Plan
+) -> None:
+    from apps.catalog.supplier_watch_admin import linked_plan_rows
+
+    def problems() -> set[str]:
+        [row] = linked_plan_rows(supplier_watch.get_watch_settings(), timezone.now())
+        return set(row["problems"])
+
+    _link(plan, suppliers.says("main", 7, 0))
+    assert "stopped" in problems()
+    Product.objects.filter(pk=plan.product_id).update(status=Product.Status.DRAFT)
+    assert "stopped" not in problems(), "a draft is not on sale"
+    Product.objects.filter(pk=plan.product_id).update(status=Product.Status.ACTIVE)
+    Plan.objects.filter(pk=plan.pk).update(is_available=False)
+    assert problems() == set()
+
+    suppliers.says("main", 7, 3)
+    SupplierAlert.objects.all().delete()
+    suppliers.says("main", 9, 3)
+    assert not SupplierAlert.objects.exists(), "its price is no news"
+    Plan.objects.filter(pk=plan.pk).update(is_available=True)
+    suppliers.says("main", 9.1, 3)
+    assert SupplierAlert.objects.get().kind == SupplierAlert.Kind.PRICE_HIKE
+
+
 def test_an_alert_on_an_unclear_supply_goes_away_with_its_reason(
     suppliers: Suppliers, plan: Plan
 ) -> None:

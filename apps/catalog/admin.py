@@ -423,7 +423,10 @@ class PlanForm(KeepsNewerValues):
             "telegram_required": _(
                 "اگر نوع اطلاعات فعال‌سازی را انتخاب کردید، این را هم انتخاب کنید."
             ),
-            "is_available": _("اگر خاموش باشد، مشتری نمی‌تواند این پلن را بخرد."),
+            "is_available": _(
+                "اگر خاموش باشد، مشتری نمی‌تواند این پلن را بخرد. اگر محصول پلن دیگری در حال "
+                "فروش دارد، این پلن در صفحه‌اش هم دیده نمی‌شود."
+            ),
             "supplier_url": _("لینک صفحه‌ای که این محصول را از آن می‌خرید. مشتری آن را نمی‌بیند."),
             "sort_order": _("هرچه عدد کمتر باشد، پلن در صفحه‌ی محصول بالاتر می‌آید."),
         }
@@ -811,6 +814,15 @@ class CopySectionsForm(forms.Form):
         )
 
 
+class MoveCategoryForm(forms.Form):
+    category = forms.ModelChoiceField(
+        queryset=Category.objects.order_by("sort_order", "name"),
+        label=_("دسته‌بندی اصلی"),
+        widget=UnfoldAdminSelectWidget,
+        empty_label=_("Select value"),
+    )
+
+
 def copy_sections_onto(source: Product, target: Product) -> tuple[list[ProductSection], bool]:
     """Every section of `source` as new rows at the end of `target`.
 
@@ -1124,7 +1136,7 @@ class ProductAdmin(
     empty_text = _(
         "محصول جدید اول «پیش‌نویس» است و مشتری آن را نمی‌بیند. هر وقت آماده شد، منتشرش کنید."
     )
-    actions = ["publish", "unpublish", "copy_sections", "delete_selected"]
+    actions = ["publish", "unpublish", "move_category", "copy_sections", "delete_selected"]
     form = ProductForm
     # Only switches the search box on: get_search_results asks the shop's own
     # search, which ignores these fields.
@@ -1596,6 +1608,44 @@ class ProductAdmin(
                     "برای انتشار دوباره‌ی «%(product)s»، موارد زیر را کامل کنید."
                 ) % {"product": f"\u2068{product}\u2069"}
                 messages.info(request, reasons_message(headline, problems))
+
+    @admin.action(description=_("تغییر دسته‌بندی اصلی"), permissions=["change"])
+    def move_category(
+        self, request: HttpRequest, queryset: QuerySet[Product]
+    ) -> TemplateResponse | None:
+        """Ask for the category, then make it the main one of each product selected: a category
+        is deleted only once no product has it as its main one."""
+        form = MoveCategoryForm(request.POST if "category" in request.POST else None)
+        if not form.is_valid():
+            context = {
+                **self.admin_site.each_context(request),
+                "title": _("تغییر دسته‌بندی اصلی"),
+                "form": form,
+                "products": queryset,
+                "opts": self.model._meta,
+            }
+            return TemplateResponse(request, "admin/catalog/product/move_category.html", context)
+        category = form.cleaned_data["category"]
+        with transaction.atomic(), translation.override(None):
+            label = Product._meta.get_field("category").verbose_name
+            rows = Product.objects.filter(pk__in=[row.pk for row in queryset])
+            moving = list(
+                rows.exclude(category=category)
+                .select_related("category")
+                .select_for_update(of=("self",))
+                .order_by("pk")
+            )
+            for product in moving:
+                change = f"{label} از «{product.category}» به «{category}»"
+                product.category = category
+                product.save(update_fields=["category", "updated_at"])
+                # The main one is not repeated among the others.
+                product.additional_categories.remove(category)
+                self.log_change(request, product, [{"changed": {"fields": [change]}}])
+        text = gettext("دسته‌بندی اصلی %(count)s محصول «%(category)s» شد.")
+        names = {"count": to_panel_digits(len(moving)), "category": f"\u2068{category}\u2069"}
+        messages.success(request, text % names)
+        return None
 
     def has_copy_sections_permission(self, request: HttpRequest) -> bool:
         return self.has_change_permission(request) and request.user.has_perm(

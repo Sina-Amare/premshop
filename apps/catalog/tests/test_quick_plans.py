@@ -18,6 +18,7 @@ def test_quick_plans_are_deduplicated_and_keep_public_prices(client, offers, des
     offers.plans.create(
         title="پلن قدیمی", cost_price=1, sale_price=999999, is_available=False, sort_order=9
     )
+    offers.plans.create(title="۶ ماهه", cost_price=1, sale_price=9, stock_quantity=0)
     Product.objects.create(
         category=offers.category, name="Hidden service", slug="hidden-service", status="draft"
     )
@@ -31,7 +32,7 @@ def test_quick_plans_are_deduplicated_and_keep_public_prices(client, offers, des
     assert body.count(f'data-quick-product="{offers.pk}"') == 1
     pool = body.split('<dialog id="quick-plans"', 1)[1].split("</dialog>", 1)[0]
     assert "۱,۴۵۰,۰۰۰" in pool and "۳,۷۸۰,۰۰۰" in pool
-    assert "پلن قدیمی" in pool and "فعلاً ناموجود" in pool
+    assert "پلن قدیمی" not in pool and "۶ ماهه" in pool and "فعلاً ناموجود" in pool
     assert "Hidden service" not in pool
     assert "87654321" not in pool and "private.example" not in pool
     assert reverse("product", args=[offers.slug]) in pool

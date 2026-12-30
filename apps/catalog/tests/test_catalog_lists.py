@@ -351,10 +351,8 @@ def test_deleting_the_last_plan_says_the_product_cannot_be_bought(
     assert said not in delete_page(client, "plan", plan.pk)
 
 
-def test_a_plan_that_is_only_in_a_cart_is_not_said_to_have_orders(
-    client, operator, catalogue  # noqa: F811
-):
-    """Both keep the plan, and the owner was sent to look for an order that did not exist."""
+def test_a_cart_does_not_keep_a_plan_and_an_order_does(client, operator, catalogue):  # noqa: F811
+    """A signed-in customer's cart never ends, and no page of the panel empties one."""
     plan = catalogue["live"].plans.get()
     Client().post(reverse("cart-add"), {"plan": plan.pk, "quantity": "1"})
     assert CartItem.objects.filter(plan=plan).exists()
@@ -362,14 +360,46 @@ def test_a_plan_that_is_only_in_a_cart_is_not_said_to_have_orders(
 
     for model, pk in pages:
         page = delete_page(client, model, pk)
-        assert "در سبد خرید مشتری است" in page and "سفارش ثبت شده" not in page, model
+        assert "از سبد خرید ۱ مشتری هم برداشته می‌شود." in page and "سفارش ثبت شده" not in page
+    unsold = Plan.objects.create(product=plan.product, title="۳ ماهه", cost_price=1, sale_price=2)
+    Client().post(reverse("cart-add"), {"plan": unsold.pk, "quantity": "1"})
+    gone = client.post(reverse("admin:catalog_plan_delete", args=[unsold.pk]), {"post": "yes"})
+    assert gone.status_code == 302 and not CartItem.objects.filter(plan_id=unsold.pk).exists()
 
     # The same two pages once somebody has bought it, with the cart as it was.
     buyer = User.objects.create_user("buyer@example.test")
     place_order(user=buyer, lines=[OrderLine(plan, 1)])
     for model, pk in pages:
         page = delete_page(client, model, pk)
-        assert "سفارش ثبت شده" in page and "سبد خرید مشتری" not in page, model
+        assert "سفارش ثبت شده" in page and "سبد خرید" not in page, model
+        assert "#id_" in page, "it leads to the switch"
+
+    # Once that is done there is nothing left to press, and the page says so.
+    Plan.objects.filter(pk=plan.pk).update(is_available=False)
+    Product.objects.filter(pk=plan.product_id).update(status=Product.Status.DRAFT)
+    for (model, pk), said in zip(pages, ("فروشش خاموش است", "پیش‌نویس است"), strict=True):
+        page = delete_page(client, model, pk)
+        assert said in page and "#id_" not in page.split('class="delete-page"', 1)[1], model
+
+
+def test_of_several_the_page_names_the_ones_that_stay(client, operator, catalogue):  # noqa: F811
+    sold, unsold = catalogue["live"], catalogue["draft"]
+    plan = sold.plans.get()
+    for name in ("first", "second"):
+        buyer = User.objects.create_user(f"{name}@example.test")
+        place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    for model, picked, stays in (
+        ("product", [sold.pk, unsold.pk], sold.name),
+        ("plan", [plan.pk], str(plan)),
+        ("category", [sold.category_id], sold.category.name),
+    ):
+        page = client.post(
+            reverse(f"admin:catalog_{model}_changelist"),
+            {"action": "delete_selected", "_selected_action": picked, "post": "yes"},
+        ).content.decode()
+        listed = page.split('class="delete-page__list"', 1)[1].split("</ul>", 1)[0]
+        assert listed.count("<li>") == 1 and stays in listed, model
+        assert unsold.name not in listed
 
 
 def test_a_category_with_products_says_why_it_stays(client, operator, catalogue):  # noqa: F811

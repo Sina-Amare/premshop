@@ -41,6 +41,7 @@ from apps.catalog.models import (
     ProductSection,
     ProductSpec,
 )
+from apps.catalog.search import normalize_for_search
 from apps.cms.models import Page
 from apps.core import ratelimit
 from apps.core.formatting import to_persian_digits
@@ -2152,6 +2153,33 @@ def test_copying_sections_makes_rows_of_their_own(client, operator, catalogue):
     assert source.sections.get(kind="benefits").body == "- یک", "the copy edited its original"
     [entry] = history_of(target)
     assert "بخش محتوا" in entry.get_change_message()
+
+
+def test_several_products_move_to_another_category_at_once(client, operator, catalogue):
+    """A category is deleted only once no product has it, and each was opened to be moved."""
+    first, second = catalogue["live"], catalogue["draft"]
+    old = first.category
+    new = Category.objects.create(name="تازه‌وارد", slug="new")
+    second.additional_categories.add(new)
+    list_url = reverse("admin:catalog_product_changelist")
+    picked = {"action": "move_category", "_selected_action": [first.pk, second.pk]}
+
+    question = client.post(list_url, picked)
+    assert '<select name="category"' in question.content.decode()
+    assert client.post(list_url, {**picked, "category": "0"}).status_code == 200
+    first.refresh_from_db()
+    assert first.category == old, "nothing moves before a category is chosen"
+
+    done = client.post(list_url, {**picked, "category": new.pk}, follow=True)
+    assert "دسته‌بندی اصلی ۲ محصول" in re.sub("[\u2068\u2069]", "", done.content.decode())
+    for product in (first, second):
+        before = product.updated_at
+        product.refresh_from_db()
+        assert product.category == new and product.updated_at > before
+        assert not product.additional_categories.filter(pk=new.pk).exists()
+        assert normalize_for_search(new.name) in product.search_text
+        [entry] = history_of(product)
+        assert f"از «{old}» به «{new}»" in entry.get_change_message()
 
 
 def test_the_panel_uploads_and_clears_a_product_section_demo(

@@ -29,7 +29,8 @@ import json
 import logging
 import math
 import uuid
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from copy import copy
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -1155,6 +1156,11 @@ def _plan_is_monitored(plan: Plan) -> bool:
     return plan.product.status in (Product.Status.ACTIVE, Product.Status.UNAVAILABLE)
 
 
+def _price_is_watched(plan: Plan) -> bool:
+    """What a supplier asks for a plan its operator has switched off is no news."""
+    return plan.is_available and _plan_is_monitored(plan)
+
+
 def offer_links(*, now: datetime | None = None) -> QuerySet[PlanSupplierLink]:
     """Links as every evaluation reads them: with their offers and suppliers, but without the raw
     lists and the logos, which are the heaviest columns of the panel.
@@ -1487,7 +1493,7 @@ def _settle_locked(
             raised.pop(one.supply.plan.pk, None)
     for supply in settled:
         ev, percent = supply.current_eval, None
-        if emit_alerts and _plan_is_monitored(supply.plan):
+        if emit_alerts and _price_is_watched(supply.plan):
             percent = _price_move(supply, settings_row)
         # What the shop asks its customers by itself is told however small the move, and of a
         # draft too, which is published at that price.
@@ -1702,9 +1708,12 @@ def _tell_of_price(
     )
     plan_label = f"{plan.product.name} · {plan.title}"
     headline = f"{'افزایش' if went_up else 'کاهش'} قیمت تأمین‌کننده ({pct_text}٪)"
+    title = f"{headline}: {plan_label}"
     if price_was is not None:
         headline = "قیمت سایت بالا رفت"
-    title = f"{headline}: {plan_label}"
+        # The panel shows only this line, and the price does not come down by itself.
+        moved = f"از {_toman(price_was)} به {_toman(pricing.effective_price(plan, at=now))}"
+        title = f"{headline} ({moved}): {plan_label}"
     lines = [
         f"تأمین‌کننده: {ev.supplier.label}",
         f"قیمت تأمین‌کننده: {isolate_ltr(old_disp)} ← {isolate_ltr(new_disp)}",
@@ -1790,7 +1799,7 @@ def _plans_to_settle(
             now=now,
         )
         if any(_follow(plan, state, supply, gone=gone.get(plan.pk, 0), now=now)) or (
-            _plan_is_monitored(plan) and _price_move(supply, settings_row) is not None
+            _price_is_watched(plan) and _price_move(supply, settings_row) is not None
         ):
             due.append(plan.pk)
     return due
@@ -1860,6 +1869,12 @@ def evaluate_supplier_after_refresh(
             supplier.save(
                 update_fields=["consecutive_failures", "first_failed_at", "unverified_alerted_at"]
             )
+        # Its list has come, which is what these waited for.
+        SupplierAlert.objects.filter(
+            supplier=supplier,
+            acknowledged_at__isnull=True,
+            kind__in=[SupplierAlert.Kind.SUPPLIER_UNVERIFIED, SupplierAlert.Kind.SUPPLIER_STALE],
+        ).update(acknowledged_at=finished)
         if was_alerted is not None and serves_the_shop:
             ep = int((failed_at or finished).timestamp())
             title = f"این تأمین‌کننده دوباره به‌روز شد: {supplier.label}"
@@ -1881,6 +1896,7 @@ def evaluate_supplier_after_refresh(
                     refresh_job=refresh_job,
                     title=title,
                     body_html=body,
+                    acknowledged_at=finished,
                     now=finished,
                 )
                 is not None
@@ -2410,6 +2426,39 @@ def public_change_message(raw: str, *, with_cost: bool) -> str:
             # The key stays even when empty: LogEntry.get_change_message reads it.
             changed["fields"] = [f for f in changed["fields"] if not str(f).startswith(hidden)]
     return json.dumps(message, ensure_ascii=False)
+
+
+# A plan as it was before its price went up, and as it is.
+type Raises = dict[int, tuple[Plan, Plan]]
+
+
+@contextmanager
+def noted_raises(user: Any, *plan_ids: int | None) -> Iterator[Raises]:
+    """The plans, of these or of all, whose site price goes up inside, by their keys.
+
+    Only a least profit raises a price, and it stays up when what raised it is taken back. So the
+    page that asked for it says the old price, and the plan's history keeps it."""
+    least = Plan.objects.exclude(min_profit=None).select_related("product").order_by("pk")
+    if plan_ids:
+        least = least.filter(pk__in=[pk for pk in plan_ids if pk])
+    before = {plan.pk: plan for plan in least}
+    raised: Raises = {}
+    yield raised
+    for plan in least.all():
+        was = before.get(plan.pk)
+        if was is None or plan.effective_price <= was.effective_price:
+            continue
+        raised[plan.pk] = (was, plan)
+        # One that is up for the time being comes down by itself.
+        if plan.sale_price != was.sale_price:
+            log_price_change(
+                user=user,
+                plan=plan,
+                old_sale=was.sale_price,
+                old_least=was.min_profit,
+                old_promo=was.promo_price,
+                accepted_loss=False,
+            )
 
 
 def log_price_change(

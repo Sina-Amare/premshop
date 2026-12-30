@@ -281,15 +281,23 @@ def test_search_query_count_is_the_same_for_four_results_and_twelve(category, qu
 
 
 def test_add_to_cart_control_disabled_for_unavailable_plan(client, product):
-    body = client.get(reverse("product", args=[product.slug])).content.decode()
-
-    assert body.count('name="plan"') == 5, "every plan renders, available or not"
-    assert "فعلاً ناموجود" in body
     old_plan = product.plans.get(title="قدیمی")
+    body = client.get(reverse("product", args=[product.slug])).content.decode()
+    assert body.count('name="plan"') == 4 and f'value="{old_plan.id}"' not in body, "switched off"
+
+    product.plans.filter(pk=old_plan.pk).update(is_available=True, stock_quantity=0)
+    body = client.get(reverse("product", args=[product.slug])).content.decode()
+    assert body.count('name="plan"') == 5, "every plan on sale renders, sold out or not"
+    assert "فعلاً ناموجود" in body
     assert re.search(
         rf'value="{old_plan.id}"\s+disabled', body
     ), "the unavailable plan's radio is disabled"
     assert "افزودن به سبد" in body
+
+    # With all of them off the page still says what there was, not an empty form.
+    product.plans.update(is_available=False)
+    body = client.get(reverse("product", args=[product.slug])).content.decode()
+    assert body.count('name="plan"') == 5 and "فعلاً ناموجود" in body
 
 
 # --- Quantity and what the plan asks for, both set by the operator ----------

@@ -654,6 +654,8 @@ def test_an_alert_is_sent_once_for_what_happened_and_none_for_the_operators_own_
     assert told(sup_a, minutes=60, error="timeout") == []
     (answers,) = told(sup_a, minutes=75)
     assert (answers.kind, answers.silent) == (Kind.SUPPLIER_RECOVERED, True)
+    failing.refresh_from_db()
+    assert None not in (failing.acknowledged_at, answers.acknowledged_at), "nothing left to do"
 
 
 @pytest.mark.django_db

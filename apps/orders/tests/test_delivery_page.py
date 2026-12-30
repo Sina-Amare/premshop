@@ -488,6 +488,23 @@ def test_the_preview_questions_an_end_date_the_plan_does_not_give(client, buyer,
     assert end_warning(client, item, format_jalali(right, with_month_name=False)) == ""
 
 
+def test_the_preview_questions_a_cost_above_what_the_customer_paid(client, buyer, plan, operator):
+    """One zero too many makes that day's report a loss, and nothing corrects it afterwards."""
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+    paid = int(item.paid_amount)
+
+    def warning(cost):
+        page = client.post(delivery_url(item), form_data(item, "preview", actual_cost=str(cost)))
+        assert page.context["preview"] is not None
+        return "data-cost-warning" in page.content.decode()
+
+    assert not warning(paid)
+    assert warning(paid + 1)
+    done = client.post(delivery_url(item), form_data(item, "confirm", actual_cost=str(paid * 10)))
+    assert done.status_code == 302
+
+
 def test_a_plan_without_a_length_has_no_end_date_to_compare(client, buyer, plan, operator):
     Plan.objects.filter(pk=plan.pk).update(duration_days=None)
     plan.refresh_from_db()

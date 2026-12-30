@@ -14,7 +14,7 @@ from decimal import Decimal
 from functools import lru_cache
 from typing import Any
 
-from django.db.models import Count, Q
+from django.db.models import Count, Exists, OuterRef, Q
 
 from apps.catalog import supplier_feed
 from apps.catalog.models import Plan, Product, SupplierItem
@@ -309,6 +309,20 @@ def plans_without_supplier() -> Any:
     return Plan.objects.filter(supplier_links__isnull=True)
 
 
+def was_sold() -> Exists:
+    """Of a product: an order holds one of its plans."""
+    return Exists(Plan.objects.filter(product=OuterRef("pk"), orderitem__isnull=False))
+
+
+def plans_in_use() -> Any:
+    """Every plan but the retired ones. What was sold is never deleted: its plan is switched off,
+    or its product goes back to a draft or is called unavailable."""
+    return Plan.objects.filter(is_available=True).exclude(
+        Q(product__status=Product.Status.UNAVAILABLE)
+        | Q(product__in=Product.objects.filter(was_sold(), status=Product.Status.DRAFT))
+    )
+
+
 def products_on_offer(names: dict[int, str]) -> set[int]:
     """Which of these products some listed offer names, by the rule of `default_offer_query`.
 
@@ -347,11 +361,13 @@ class Unsupplied:
     offered: int
 
 
-def unsupplied_after(after: Plan | None = None) -> Unsupplied:
+def unsupplied_after(after: Plan | None = None, *, among: Any = None) -> Unsupplied:
     """The next plan to give a supplier, in the list's own order and starting over at its end.
 
     A plan nobody offers has nothing to connect, so one that has an offer comes before it."""
     waiting = Q(pk__in=plans_without_supplier().values("pk"))
+    if among is not None:
+        waiting &= Q(pk__in=among.values("pk"))
     queue = list(
         Plan.objects.filter(waiting | Q(pk=after.pk) if after else waiting)
         .order_by("product__name", "product_id", "sort_order", "id")

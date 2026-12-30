@@ -1088,6 +1088,13 @@ class Product(ChecksNameTheirField, models.Model):
         if errors:
             raise ValidationError(errors)
 
+    @property
+    def plans_shown(self) -> list[Plan]:
+        """The plans its page lists, sold out or not. One the operator has switched off is left
+        out: a plan that was sold is never deleted, and would say «فعلاً ناموجود» for good."""
+        plans = list(self.plans.all())
+        return [plan for plan in plans if plan.is_available] or plans
+
     def is_live_in_db(self) -> bool:
         """Whether the stored row is published, whatever this instance now says."""
         return (

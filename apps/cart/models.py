@@ -36,7 +36,8 @@ class Cart(models.Model):
 
 class CartItem(models.Model):
     cart = models.ForeignKey(Cart, related_name="items", on_delete=models.CASCADE)
-    plan = models.ForeignKey("catalog.Plan", on_delete=models.PROTECT)
+    # Only an order keeps a plan. A cart of a signed-in customer never ends, so it cannot.
+    plan = models.ForeignKey("catalog.Plan", on_delete=models.CASCADE)
     quantity = models.PositiveSmallIntegerField(default=1)
     # A cart holds intentions: losing the mark loses nothing that placement does not re-check.
     renews = models.ForeignKey(

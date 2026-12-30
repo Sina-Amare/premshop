@@ -165,7 +165,7 @@ def test_the_operator_hears_of_every_raise_once(suppliers: Suppliers, plan: Plan
     suppliers.says("main", 25.1, 9)  # 0.4%: too small a move to be told for itself
     alert = told.get()
     assert (alert.kind, alert.silent) == (SupplierAlert.Kind.PRICE_HIKE, True)
-    assert "قیمت سایت بالا رفت" in alert.title
+    assert "قیمت سایت بالا رفت (از ۳,۰۰۰,۰۰۰ تومان به ۳,۰۱۰,۰۰۰ تومان)" in alert.title
     assert "قیمت سایت از ۳,۰۰۰,۰۰۰ تومان به ۳,۰۱۰,۰۰۰ تومان رسید." in alert.body_html
     assert "سود هر فروش: ۵۰۰,۰۰۰ تومان" in alert.body_html
 
@@ -1215,6 +1215,28 @@ def test_a_slip_in_the_rate_can_be_undone_from_what_the_page_and_the_history_say
     assert (_site(plan), LogEntry.objects.count()) == (3_500_000, count)
 
 
+def test_an_offer_linked_by_mistake_says_what_the_price_was(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    """Taking the offer away again does not bring the price down."""
+    dear = suppliers.says("dear", 60, 9)
+    offers = reverse("admin:catalog_product_supplier_offers")
+    listed = client.get(offers, {"plan": plan.pk, "q": "ChatGPT"}).content.decode()
+    assert "با قیمت سایت" in listed and panel_toman(6_500_000) in listed
+    url = reverse("admin:catalog_product_supplier_watch_link_create")
+    sent = {"plan_id": plan.pk, "supplier_item_id": dear.pk, "offer_name": dear.name}
+    answer = client.post(url, sent, follow=True).content.decode()
+    link = plan.supplier_links.get()
+    said = f"قیمت سایت از {panel_toman(3_000_000)} به {panel_toman(6_500_000)} رسید."
+    assert said in answer
+    noted = LogEntry.objects.filter(object_id=str(plan.pk)).latest("pk")
+    assert panel_toman(3_000_000) in noted.get_change_message()
+    away = reverse("admin:catalog_product_supplier_watch_link_remove", args=[link.pk])
+    client.post(away, follow=True)
+    assert _site(plan) == 6_500_000
+    assert panel_toman(3_000_000) in client.get(_supply_page(plan)).content.decode()
+
+
 def test_a_least_profit_ends_an_agreed_loss(
     client: Client, operator: User, suppliers: Suppliers, plan: Plan
 ) -> None:
@@ -1232,7 +1254,8 @@ def test_an_offer_shows_the_profit_the_site_would_make_with_it(plan: Plan) -> No
 
     at_rest = {"loss": 0, "own_price": 3_000_000}
     assert plan_margin(plan, 2_000_000) == {"margin": 1_000_000, **at_rest}
-    assert plan_margin(plan, 2_800_000) == {"margin": 500_000, **at_rest}
+    # The price it takes for that is said beside it, since taking the offer away keeps it.
+    assert plan_margin(plan, 2_800_000) == {"margin": 500_000, "raised_to": 3_300_000, **at_rest}
     # A discount that today's cost holds up: a lower rate, typed on the page, lets it down again.
     plan.sale_price, plan.promo_price = Decimal(5_000_000), Decimal(2_600_000)
     plan.cost_price = Decimal(2_300_000)

@@ -187,7 +187,28 @@ class UserForm(KeepsNewerValues):
             raise ValidationError(
                 _("این کاربر با شماره‌ی موبایل وارد پنل می‌شود. شماره‌اش را وارد کنید.")
             )
+        holder = phone and User.objects.filter(phone=phone).exclude(pk=self.instance.pk).first()
+        if holder:
+            raise ValidationError(self._taken_by(holder))
         return phone
+
+    def _taken_by(self, holder: User) -> str:
+        """A customer with a new number often signs in with it first, which makes a second
+        account: the number is free once that one is gone."""
+        if holder.is_staff and not cast(User, self.request.user).is_superuser:
+            return gettext("این شماره برای حساب دیگری ثبت شده است.")
+        text = gettext("این شماره برای حساب دیگری ثبت شده است و آن حساب سفارشی ندارد.")
+        advice = gettext("اگر حساب همین مشتری است، حذفش کنید و دوباره همین فرم را ذخیره کنید.")
+        if holder.orders.exists():
+            text = gettext("این شماره برای حساب دیگری ثبت شده است که سفارش دارد.")
+            advice = gettext("دو حساب را نمی‌شود یکی کرد.")
+        return format_html(
+            '{} <a href="{}">{}</a>. {}',
+            text,
+            reverse("admin:accounts_user_change", args=[holder.pk]),
+            gettext("مشاهده‌ی آن حساب"),
+            advice,
+        )
 
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean()

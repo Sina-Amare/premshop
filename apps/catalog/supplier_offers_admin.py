@@ -773,13 +773,15 @@ def build_offer_list(
 def plan_margin(plan: Plan, cost_toman: int | None) -> dict[str, int]:
     """What the plan's present price leaves over this cost, or nothing without a cost. A price of
     zero is a mistake in a list. ``own_price`` is the price before a cost has raised it, which the
-    page starts from while a rate is typed."""
+    page starts from while a rate is typed, and ``raised_to`` the price this cost would raise the
+    site's to, which stays when the offer is taken away again."""
     if not cost_toman:
         return {}
     price = pricing.effective_price(plan, cost=cost_toman)
     margin = int(price) - int(cost_toman)
     own = int(pricing.effective_price(plan, cost=0))
-    return {"margin": margin, "loss": max(0, -margin), "own_price": own}
+    found = {"margin": margin, "loss": max(0, -margin), "own_price": own}
+    return {**found, "raised_to": int(price)} if price > plan.effective_price else found
 
 
 def row_margin(plan: Plan, cost_toman: int | None, links: list[dict[str, Any]]) -> dict[str, Any]:

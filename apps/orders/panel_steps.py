@@ -674,7 +674,10 @@ def _closing(
         left += f" {_NO_RIGHT}"
     if "delivered" in states:
         text = left or gettext("کاری نمانده است.")
-        text += " " + gettext("اگر مشتری مشکلی گزارش کرد، برای همان محصول درخواست تعویض ثبت کنید.")
+        text += " " + gettext(
+            "اگر مشتری مشکلی گزارش کرد یا اطلاعات ورود را اشتباه فرستاده‌اید، برای همان محصول "
+            "درخواست تعویض ثبت کنید و اطلاعات درست را بدهید."
+        )
         return Panel(gettext("این سفارش تحویل داده شده است"), text, first, settle, done=not money)
     if "refunded" in states:
         return Panel(

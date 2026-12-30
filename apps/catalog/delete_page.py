@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from django.db.models import Count, Q, QuerySet
 from django.http import HttpRequest, HttpResponse
 from django.urls import reverse
 from django.utils.text import capfirst
@@ -65,6 +66,15 @@ class DeletePageMixin(ModelAdmin):
         """Without the rows only the server knows: a plan's supplier link and its watch state
         have no name a person would recognise. The links are still said, as a count."""
         tree, counts, perms_needed, protected = super().get_deleted_objects(objs, request)
+        stays = isinstance(objs, QuerySet) and {
+            Product: Q(plans__orderitem__isnull=False),
+            Plan: Q(orderitem__isnull=False),
+            Category: Q(products__isnull=False),
+        }.get(objs.model)
+        if protected and stays:
+            # Several at once: which of the ticked rows stay, not what holds them.
+            held = objs.model._base_manager.filter(stays, pk__in=objs.values("pk"))
+            return tree, counts, perms_needed, list(held.distinct())
         marks = tuple(
             f"{model._meta.verbose_name}:" for model in (PlanSupplierLink, PlanWatchState)
         )
@@ -93,10 +103,10 @@ def _supplier_links(request: HttpRequest, **plans: Any) -> int:
     return PlanSupplierLink.objects.filter(**plans).count()
 
 
-def _is_sold(**plans: Any) -> bool:
-    """Whether an order holds one of these plans. A customer's cart also keeps a plan from being
-    deleted, and there is no order to look for then."""
-    return Plan.objects.filter(orderitem__isnull=False, **plans).exists()
+def _cart_loss(**plans: Any) -> list[str]:
+    """The line on the customers' carts these plans are in, when there are any."""
+    carts = Plan.objects.filter(**plans).aggregate(n=Count("cartitem__cart", distinct=True))["n"]
+    return [_count(gettext("از سبد خرید %(count)s مشتری هم برداشته می‌شود."), carts)] * bool(carts)
 
 
 class ProductDeleteMixin(DeletePageMixin):
@@ -110,6 +120,7 @@ class ProductDeleteMixin(DeletePageMixin):
             losses.append(_count(gettext("%(count)s پلن با قیمت و تخفیف آن حذف می‌شود."), plans))
         if links := _supplier_links(request, plan__product=obj):
             losses.append(_count(gettext("%(count)s اتصال به تأمین‌کننده حذف می‌شود."), links))
+        losses += _cart_loss(product=obj)
         texts = [
             _count(label, count)
             for label, count in (
@@ -139,18 +150,18 @@ class ProductDeleteMixin(DeletePageMixin):
         )
 
     def delete_blocked(self, request: HttpRequest, obj: Product, blocking: int) -> Instead:
-        if _is_sold(product=obj):
-            text = gettext(
-                "از این محصول سفارش ثبت شده، برای همین حذف نمی‌شود. برای برداشتنش از "
-                "سایت، وضعیت را «پیش‌نویس» کنید."
-            )
-        else:
-            text = gettext(
-                "این محصول الان در سبد خرید مشتری است، برای همین حذف نمی‌شود. برای "
-                "برداشتنش از سایت، وضعیت را «پیش‌نویس» کنید."
+        if obj.status == Product.Status.DRAFT:
+            return Instead(
+                gettext(
+                    "از این محصول سفارش ثبت شده، برای همین حذف نمی‌شود. الان هم پیش‌نویس است و "
+                    "مشتری آن را نمی‌بیند."
+                )
             )
         return Instead(
-            text,
+            gettext(
+                "از این محصول سفارش ثبت شده، برای همین حذف نمی‌شود. برای برداشتنش از "
+                "سایت، وضعیت را «پیش‌نویس» کنید."
+            ),
             reverse("admin:catalog_product_change", args=[obj.pk]) + "#id_status",
             gettext("تغییر وضعیت محصول"),
         )
@@ -164,6 +175,7 @@ class PlanDeleteMixin(DeletePageMixin):
         ]
         if links := _supplier_links(request, plan=obj):
             losses.append(_count(gettext("%(count)s اتصال به تأمین‌کننده حذف می‌شود."), links))
+        losses += _cart_loss(pk=obj.pk)
         if not any(plan.is_in_stock for plan in obj.product.plans.exclude(pk=obj.pk)):
             losses.append(
                 gettext(
@@ -191,17 +203,20 @@ class PlanDeleteMixin(DeletePageMixin):
         )
 
     def delete_blocked(self, request: HttpRequest, obj: Plan, blocking: int) -> Instead:
-        if _is_sold(pk=obj.pk):
-            text = gettext(
+        if not obj.is_available:
+            return Instead(
+                gettext(
+                    "از این پلن سفارش ثبت شده، برای همین حذف نمی‌شود. الان هم فروشش خاموش است و "
+                    "کسی نمی‌تواند آن را بخرد."
+                )
+            )
+        return self._stop_selling(
+            obj,
+            gettext(
                 "از این پلن سفارش ثبت شده، برای همین حذف نمی‌شود. اگر نمی‌خواهید "
                 "فروخته شود، «در حال فروش» را در صفحه‌ی پلن خاموش کنید."
-            )
-        else:
-            text = gettext(
-                "این پلن الان در سبد خرید مشتری است، برای همین حذف نمی‌شود. اگر "
-                "نمی‌خواهید فروخته شود، «در حال فروش» را در صفحه‌ی پلن خاموش کنید."
-            )
-        return self._stop_selling(obj, text)
+            ),
+        )
 
 
 class CategoryDeleteMixin(DeletePageMixin):
@@ -223,7 +238,8 @@ class CategoryDeleteMixin(DeletePageMixin):
         return Instead(
             _count(
                 gettext(
-                    "دسته‌بندی اصلی %(count)s محصول همین است. اول دسته‌بندی اصلی آن‌ها را عوض کنید."
+                    "دسته‌بندی اصلی %(count)s محصول همین است. در فهرستشان همه را انتخاب کنید و "
+                    "«تغییر دسته‌بندی اصلی» را بزنید."
                 ),
                 blocking,
             ),
@@ -234,7 +250,7 @@ class CategoryDeleteMixin(DeletePageMixin):
 
 class BannerDeleteMixin(DeletePageMixin):
     def delete_losses(self, request: HttpRequest, obj: Banner) -> list[str]:
-        losses = [gettext("متن، لینک و تصویرهای بنر حذف می‌شود.")]
+        losses = [gettext("متن و لینک بنر حذف می‌شود و تصویرهایش دیگر روی سایت نیست.")]
         showing = Banner.active_by_placement().get(obj.placement)
         if showing is not None and showing.pk == obj.pk:
             losses.insert(0, gettext("این بنر همین حالا روی سایت است و برداشته می‌شود."))

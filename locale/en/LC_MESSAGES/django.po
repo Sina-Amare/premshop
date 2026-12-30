@@ -6356,8 +6356,8 @@ msgstr "Paused until the holiday ends"
 msgid "این سفارش تحویل داده شده است"
 msgstr "This order has been delivered"
 
-msgid "اگر مشتری مشکلی گزارش کرد، برای همان محصول درخواست تعویض ثبت کنید."
-msgstr "If the customer reports a problem, open a replacement request for that product."
+msgid "اگر مشتری مشکلی گزارش کرد یا اطلاعات ورود را اشتباه فرستاده‌اید، برای همان محصول درخواست تعویض ثبت کنید و اطلاعات درست را بدهید."
+msgstr "If the customer reported a problem, or you sent the wrong login details, record a replacement request for that product and deliver the right ones."
 
 msgid "%(total)s برای این سفارش به حساب رسیده که هنوز بلاتکلیف است و بدهی فروشگاه حساب می‌شود."
 msgstr "%(total)s that arrived for this order is still unmatched and counts as money the shop owes."
@@ -6918,8 +6918,8 @@ msgstr "The category page leaves the menu and the site, and its link stops worki
 msgid "محصولات این دسته‌بندی"
 msgstr "Products in this category"
 
-msgid "متن، لینک و تصویرهای بنر حذف می‌شود."
-msgstr "The banner's text, link and pictures are deleted."
+msgid "متن و لینک بنر حذف می‌شود و تصویرهایش دیگر روی سایت نیست."
+msgstr "The banner's text and link are deleted, and its pictures are no longer on the site."
 
 msgid "صفحه‌ی محصول از سایت برداشته می‌شود و لینک آن دیگر باز نمی‌شود."
 msgstr "The product page leaves the site, and its link stops working."
@@ -6930,8 +6930,8 @@ msgstr "The product's texts and picture are deleted too."
 msgid "قیمت فروش %(price)s و تخفیف آن حذف می‌شود."
 msgstr "The selling price of %(price)s and its discount are deleted."
 
-msgid "دسته‌بندی اصلی %(count)s محصول همین است. اول دسته‌بندی اصلی آن‌ها را عوض کنید."
-msgstr "This is the main category of some products (%(count)s). Change their main category first."
+msgid "دسته‌بندی اصلی %(count)s محصول همین است. در فهرستشان همه را انتخاب کنید و «تغییر دسته‌بندی اصلی» را بزنید."
+msgstr "This is the main category of %(count)s products. Select them all in their list and press “Change main category”."
 
 msgid "این بنر همین حالا روی سایت است و برداشته می‌شود."
 msgstr "This banner is on the site right now and will be taken off."
@@ -7533,8 +7533,8 @@ msgstr "If this is turned off, the user is signed out and cannot sign in."
 msgid "اگر نوع اطلاعات فعال‌سازی را انتخاب کردید، این را هم انتخاب کنید."
 msgstr "Once the type of activation details is chosen, this must be answered too."
 
-msgid "اگر خاموش باشد، مشتری نمی‌تواند این پلن را بخرد."
-msgstr "Turn off to stop selling this plan."
+msgid "اگر خاموش باشد، مشتری نمی‌تواند این پلن را بخرد. اگر محصول پلن دیگری در حال فروش دارد، این پلن در صفحه‌اش هم دیده نمی‌شود."
+msgstr "Turn off to stop selling this plan. If the product has another plan on sale, this one is not shown on its page either."
 
 msgid "فقط وقتی روشنش کنید که همین اکانت را تمدید می‌کنید. مشتری این را در صفحه‌ی محصول می‌بیند."
 msgstr "The product page promises renewal of the same account at the day's price. Turn it on only if that is possible."
@@ -7599,8 +7599,8 @@ msgstr "Full list of what will be deleted"
 msgid "موارد انتخاب‌شده حذف نشد"
 msgstr "The selected items were not deleted"
 
-msgid "بعضی از انتخاب‌هایتان حذف نمی‌شود، چون موارد زیر به آن‌ها وصل است. تیک آن انتخاب‌ها را بردارید و برای بقیه دوباره حذف را بزنید."
-msgstr "The items below depend on them and must stay. Deselect what others depend on and delete the rest again."
+msgid "این‌ها حذف نمی‌شود، چون سفارش یا محصولی به آن‌ها وصل است. تیکشان را بردارید و برای بقیه دوباره حذف را بزنید."
+msgstr "These are not deleted, because an order or a product depends on them. Untick them and press delete again for the rest."
 
 msgid "حذف موارد انتخاب‌شده"
 msgstr "Delete the selected items"
@@ -8241,9 +8241,6 @@ msgstr "This discount has not started or has ended, so customers do not see it. 
 msgid "%(rows)s ردیف ناقص جدید به این محصول اضافه شده که اینجا نمی‌بینید. با وضعیت «%(status)s» ذخیره کنید، بعد صفحه را دوباره باز کنید و آن ردیف‌ها را کامل کنید."
 msgstr "Incomplete rows added elsewhere since you opened this form: %(rows)s. They are not shown here. Save the product as “%(status)s”, then open its page again to complete them."
 
-msgid "این محصول الان در سبد خرید مشتری است، برای همین حذف نمی‌شود. برای برداشتنش از سایت، وضعیت را «پیش‌نویس» کنید."
-msgstr "This product is in a customer's cart and cannot be deleted while it is there. Instead of deleting it, set its status to “Draft” to take it off the site."
-
 msgid "همه‌ی %(count)s %(name)s انتخاب شد"
 msgstr "All %(count)s %(name)s are selected"
 
@@ -8306,8 +8303,8 @@ msgstr "Latest changes"
 msgid "ویرایش مشخصات"
 msgstr "Edit details"
 
-msgid "برای گرفتن فهرست، اول آدرس و کلید API را در تنظیمات سرور ثبت کنید."
-msgstr "Its address and API key are not in the server settings. Once they are, its offers appear here."
+msgid "این تأمین‌کننده را دستی ثبت کرده‌اید و فقط مشخصاتش اینجا می‌ماند. قیمت و موجودی چیزی را که از او می‌خرید، در صفحه‌ی خود پلن بنویسید."
+msgstr "You added this supplier by hand, so only its details are kept here. Write the cost and stock of what you buy from it on the plan itself."
 
 msgid "پیشنهادهای تأمین‌کننده‌های دیگر"
 msgstr "Offers of other suppliers"
@@ -8467,9 +8464,6 @@ msgstr "If you only want to stop selling it, switch “On sale” off on the pla
 
 msgid "از این پلن سفارش ثبت شده، برای همین حذف نمی‌شود. اگر نمی‌خواهید فروخته شود، «در حال فروش» را در صفحه‌ی پلن خاموش کنید."
 msgstr "This plan has orders, and orders have to stay in the sales history. Instead of deleting it, switch “On sale” off on the plan's page."
-
-msgid "این پلن الان در سبد خرید مشتری است، برای همین حذف نمی‌شود. اگر نمی‌خواهید فروخته شود، «در حال فروش» را در صفحه‌ی پلن خاموش کنید."
-msgstr "This plan is in a customer's cart and cannot be deleted while it is there. Instead of deleting it, switch “On sale” off on the plan's page."
 
 msgid "مشتری این متن را در بخش «پیش از خرید» می‌بیند. اگر نکته‌ای ندارد، «موضوعیت ندارد» بنویسید تا چیزی نشان داده نشود."
 msgstr "Shown in the “Before you buy” section of the product page. Hidden when it is empty or says the Persian for “not applicable”."
@@ -10156,3 +10150,71 @@ msgstr "Mark all as read"
 
 msgid "همه‌ی هشدارها بررسی‌شده ثبت شد."
 msgstr "All alerts are marked as read."
+
+msgid "اگر فهرست خودکار دارد، این شناسه را به مسئول سرور بدهید تا وصلش کند"
+msgstr "If it has an automatic list, give this name to whoever runs the server, to connect it"
+
+msgid "مبلغ برگشتی از روی همین دلیل حساب می‌شود و بعداً نمی‌توانید عوضش کنید. اگر درخواست را رد کنید، به مشتری خبر می‌دهیم."
+msgstr "The refund is worked out from this reason, and you cannot change it later. If you reject the request, the customer is told."
+
+#, python-format
+msgid "قیمت تأمین را %(cost)s نوشته‌اید، ولی مشتری %(paid)s پرداخت کرده است."
+msgstr "You wrote a cost of %(cost)s, but the customer paid %(paid)s."
+
+msgid "بعد از ثبت، نمی‌توانید این مبلغ را اصلاح کنید."
+msgstr "You cannot correct this amount after recording it."
+
+msgid "با قیمت سایت"
+msgstr "at a site price of"
+
+#, python-format
+msgid "قیمت سایت از %(old)s به %(new)s رسید."
+msgstr "The site's price went from %(old)s to %(new)s."
+
+#, python-format
+msgid "قیمت سایت %(count)s پلن بالا رفت تا حداقل سودشان بماند."
+msgstr "The site's price of %(count)s plans went up to keep their least profit."
+
+#, python-format
+msgid "از سبد خرید %(count)s مشتری هم برداشته می‌شود."
+msgstr "It is also taken out of %(count)s customers' carts."
+
+msgid "از این محصول سفارش ثبت شده، برای همین حذف نمی‌شود. الان هم پیش‌نویس است و مشتری آن را نمی‌بیند."
+msgstr "This product has orders, so it is not deleted. It is a draft already, and customers do not see it."
+
+msgid "از این پلن سفارش ثبت شده، برای همین حذف نمی‌شود. الان هم فروشش خاموش است و کسی نمی‌تواند آن را بخرد."
+msgstr "This plan has orders, so it is not deleted. It is off sale already, and nobody can buy it."
+
+msgid "تغییر دسته‌بندی اصلی"
+msgstr "Change main category"
+
+msgid "تغییر دسته‌بندی"
+msgstr "Change category"
+
+msgid "این محصولات به کدام دسته‌بندی بروند؟"
+msgstr "Which category should these products move to?"
+
+msgid "دسته‌بندی اصلی این محصولات عوض می‌شود و «دسته‌بندی‌های دیگر» آن‌ها همان می‌ماند:"
+msgstr "The main category of these products changes, and their “Other categories” stay as they are:"
+
+#, python-format
+msgid "دسته‌بندی اصلی %(count)s محصول «%(category)s» شد."
+msgstr "“%(category)s” is now the main category of %(count)s products."
+
+msgid "این شماره برای حساب دیگری ثبت شده است."
+msgstr "This number belongs to another account."
+
+msgid "این شماره برای حساب دیگری ثبت شده است و آن حساب سفارشی ندارد."
+msgstr "This number belongs to another account, which has no orders."
+
+msgid "اگر حساب همین مشتری است، حذفش کنید و دوباره همین فرم را ذخیره کنید."
+msgstr "If it is this customer's, delete it and save this form again."
+
+msgid "این شماره برای حساب دیگری ثبت شده است که سفارش دارد."
+msgstr "This number belongs to another account, which has orders."
+
+msgid "دو حساب را نمی‌شود یکی کرد."
+msgstr "Two accounts cannot be joined."
+
+msgid "مشاهده‌ی آن حساب"
+msgstr "Open that account"
