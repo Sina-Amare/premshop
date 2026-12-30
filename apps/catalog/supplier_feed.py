@@ -62,6 +62,7 @@ from apps.catalog.supplier_adapters import (
     BALANCE_FETCH_TIMEOUT_SECONDS,
     MAX_PRICE_USD,
     MAX_RESPONSE_BYTES,
+    SILENCE_TIMEOUT_SECONDS,
     TOTAL_FETCH_DEADLINE_SECONDS,
     USD_EQUIVALENT_CURRENCIES,
     AdapterCatalogResult,
@@ -981,7 +982,8 @@ def fetch_upstream_products(
     """Fetch a supplier endpoint via a short-lived stdlib subprocess.
 
     Enforces an authoritative wall-clock deadline across DNS, TLS, slow headers,
-    and slow body reads, and passes credentials strictly over stdin.
+    and slow body reads, gives up earlier on a connection gone silent, and passes
+    credentials strictly over stdin.
     """
     effective_timeout = float(
         timeout if timeout is not None else getattr(settings, "SUPPLIER_API_TIMEOUT", 12.0)
@@ -994,7 +996,7 @@ def fetch_upstream_products(
         "auth_scheme": auth_scheme,
         "api_secret": api_secret,
         "max_bytes": max_bytes,
-        "timeout": effective_timeout,
+        "timeout": min(effective_timeout, SILENCE_TIMEOUT_SECONDS),
         "proxy": https.proxy_to(urlsplit(url).hostname or ""),
     }
     if query_params is not None:

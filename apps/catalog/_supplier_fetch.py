@@ -234,6 +234,7 @@ def main() -> int:
                 header_name: f"{auth_prefix}{api_key}",
                 # Without the second part, a service that calls its JSON something else says 406.
                 "Accept": "application/json, */*;q=0.5",
+                "Accept-Encoding": "gzip",
                 "User-Agent": "PremShop/1.0",
                 "Connection": "close",
             }
