@@ -978,6 +978,7 @@ def fetch_upstream_products(
     query_params: dict[str, str | int] | None = None,
     timeout: float | None = None,
     max_bytes: int = MAX_RESPONSE_BYTES,
+    packed: bool = True,
 ) -> UpstreamResponse:
     """Fetch a supplier endpoint via a short-lived stdlib subprocess.
 
@@ -996,6 +997,7 @@ def fetch_upstream_products(
         "auth_scheme": auth_scheme,
         "api_secret": api_secret,
         "max_bytes": max_bytes,
+        "packed": packed,
         "timeout": min(effective_timeout, SILENCE_TIMEOUT_SECONDS),
         "proxy": https.proxy_to(urlsplit(url).hostname or ""),
     }

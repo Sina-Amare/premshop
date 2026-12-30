@@ -75,10 +75,11 @@ ALERT_LEASE_SECONDS = 30
 ALERT_MAX_AUTO_ATTEMPTS = 6
 ALERT_BACKOFF_SECONDS = (60, 300, 900, 3600, 21600)
 CONSECUTIVE_FAILURE_ALERT_THRESHOLD = 2
-# A supplier that did not answer, or answered in part, is asked again this often for this long.
-# Only then is it told to the operator and left to the usual interval.
+# A supplier that did not answer, or answered in part, is asked again this often for this long:
+# every three minutes, since the program looks once a minute. Only then is it told to the
+# operator and left to the usual interval.
 PASSING_FAILURE_CODES = frozenset({"timeout", "upstream_error", "incomplete_feed"})
-PASSING_FAILURE_RETRY = timedelta(minutes=3)
+PASSING_FAILURE_RETRY = timedelta(minutes=2, seconds=30)
 PASSING_FAILURE_LASTS = timedelta(minutes=10)
 MIN_WATCH_INTERVAL_MINUTES = 5
 MAX_WATCH_INTERVAL_MINUTES = 120
@@ -1853,7 +1854,7 @@ def _may_pass(supplier: SupplierSnapshot, error_code: str, at: datetime | None) 
         error_code in PASSING_FAILURE_CODES
         and at is not None
         and supplier.first_failed_at is not None
-        and at - supplier.first_failed_at < PASSING_FAILURE_LASTS
+        and timedelta() <= at - supplier.first_failed_at < PASSING_FAILURE_LASTS
     )
 
 
@@ -2716,6 +2717,8 @@ def enqueue_due_linked_refreshes(*, now: datetime | None = None) -> list[Supplie
         int(getattr(settings, "SUPPLIER_WORKER_THREADS", 2)),
         math.ceil(len(snapshots) / interval) + 1,
     )
+    # The minute's own work, the alerts among it, waits in the same queue as these.
+    most -= SupplierRefreshJob.objects.filter(status=SupplierRefreshJob.Status.QUEUED).count()
     batch_id = uuid.uuid4().hex
     queued: list[SupplierRefreshJob] = []
     for snap in snapshots:

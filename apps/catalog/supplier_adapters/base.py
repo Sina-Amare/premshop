@@ -238,6 +238,7 @@ class FetchCallable(Protocol):
         query_params: dict[str, str | int] | None = None,
         timeout: float | None = None,
         max_bytes: int = MAX_RESPONSE_BYTES,
+        packed: bool = True,
     ) -> UpstreamResponse: ...
 
 
@@ -840,9 +841,12 @@ def fetch_checked(
         )
         if not response.error_code:
             return response.body
+        packed_badly = response.detail in ("cut", "encoding") and "packed" not in extra_kwargs
+        if packed_badly:
+            extra_kwargs["packed"] = False
         if (
             not waits
-            or not _may_answer_next_time(response)
+            or not (packed_badly or _may_answer_next_time(response))
             or deadline - time.monotonic() <= waits[0] + 1
         ):
             detail = response.detail or (f"http:{response.status}" if response.status else "")

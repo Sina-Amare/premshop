@@ -576,6 +576,16 @@ def test_an_answer_that_will_not_change_is_not_asked_for_again(clock: Clock, fai
     assert (asked, outcome[0], clock.waits) == (1, failure.error_code, [])
 
 
+def test_an_answer_may_take_nearly_all_of_the_time(clock: Clock) -> None:
+    def fetch(*, timeout: float, **_: Any) -> UpstreamResponse:
+        clock.now += min(timeout, 60)
+        return GOOD if timeout > 60 else _failure(code="timeout", detail="timeout")
+
+    deadline = clock.now + base.TOTAL_FETCH_DEADLINE_SECONDS
+    result = get_adapter("flat_catalog_v1").fetch_catalog(_conn(), fetcher=fetch, deadline=deadline)
+    assert len(result.items) == 1
+
+
 def test_a_silent_service_is_asked_again_within_the_deadline(clock: Clock) -> None:
     late = _failure(code="timeout", detail="timeout")
     asked, result = _ask(clock, [late, GOOD])
@@ -595,7 +605,7 @@ def test_nothing_is_tried_again_when_no_time_is_left(clock: Clock) -> None:
 
 
 def test_a_catalog_of_many_pages_stays_within_one_deadline(clock: Clock) -> None:
-    """Every page fails twice first. The tries of all of them share the 45 seconds."""
+    """Every page fails twice first. The tries of all of them share one deadline."""
     asked: dict[int, int] = {}
 
     def fetch(*, query_params: dict[str, Any] | None = None, **_: Any) -> UpstreamResponse:
@@ -730,6 +740,33 @@ def test_the_list_is_asked_for_packed(service: Any) -> None:
 
     conn, _requests = service(answer)
     assert _over_the_wire(conn).items[0].name == "Café"
+
+
+PACKED = gzip.compress(PLAIN.encode())
+
+
+@pytest.mark.parametrize(
+    "packed_badly",
+    [
+        _http(PACKED, f"Content-Length: {len(PLAIN.encode())}", length=False),
+        _http(PACKED),
+        _http(gzip.compress(PACKED), "Content-Encoding: gzip"),
+        _http(gzip.compress(PLAIN.encode()[:20]) + gzip.compress(b"x"), "Content-Encoding: gzip"),
+        _http(PACKED, "Content-Encoding: gzip", "Content-Encoding: gzip"),
+        _http(PACKED[:20] + b"?" * 30, "Content-Encoding: gzip"),
+    ],
+    ids=["length of the plain list", "not said", "twice", "in two parts", "said twice", "broken"],
+)
+def test_a_service_that_packs_badly_is_asked_for_the_plain_list(
+    service: Any, packed_badly: bytes
+) -> None:
+    conn, requests = service(
+        lambda request: (
+            packed_badly if b"gzip" in request.lower() else _http(PLAIN.encode(), status="200 OK")
+        )
+    )
+    assert _over_the_wire(conn).items[0].name == "Café"
+    assert len(requests) == 2
 
 
 def test_a_slow_list_is_waited_for_and_a_silent_service_is_not(
