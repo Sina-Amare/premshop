@@ -102,5 +102,6 @@ def test_what_someone_else_saved_at_the_same_moment_is_said_to_exist(
         assert "فایل را دوباره انتخاب کنید" in str(errors.pop("image"))
     [field] = errors
     assert field in typed
-    assert "از قبل موجود است" in str(errors[field])
+    said = "برای حساب دیگری ثبت شده است" if model is User else "از قبل موجود است"
+    assert said in str(errors[field])
     assert not list(refused.context["messages"])
