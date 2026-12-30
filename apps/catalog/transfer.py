@@ -132,8 +132,14 @@ def _mark(content: dict[str, Any]) -> str:
     """The version a change starts from. The shop itself follows the cost of a supplied plan."""
     kept = {name: value for name, value in content.items() if name not in ("base", "status")}
     if "plans" in kept:
+        # A plan's empty terms are left out: a file made before plans had any holds none.
         kept["plans"] = [
-            {n: v for n, v in plan.items() if n != "cost_price" or not plan["supplier_linked"]}
+            {
+                n: v
+                for n, v in plan.items()
+                if not (n == "cost_price" and plan["supplier_linked"])
+                and not (n in Plan.TERMS and v in ("", None))
+            }
             for plan in kept["plans"]
         ]
     return hashlib.sha256(json.dumps(kept, sort_keys=True).encode()).hexdigest()[:16]
@@ -171,10 +177,7 @@ def product_content(product: Product) -> dict[str, Any]:
         **files(product, ("image",)),
         **told(product, PRODUCT),
         "plans": [
-            # Its own terms only where it has some: the rest are the product's.
-            told(plan, PLAN)
-            | {name: _plain(value) for name, value in plan.own_terms.items()}
-            | {"supplier_linked": bool(plan.supplier_links.all())}
+            told(plan, PLAN + Plan.TERMS) | {"supplier_linked": bool(plan.supplier_links.all())}
             for plan in product.plans.all()
         ],
         **{

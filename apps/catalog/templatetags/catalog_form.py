@@ -33,7 +33,10 @@ def readonly_value(field: Any) -> str:
     Django prints «1450000» there, seven digits with nothing between them, and a Gregorian
     date. Empty for every other value, which the template then shows as it is.
     """
-    return _written(getattr(field.form.instance, str(field.field["name"]), None))
+    row, name = field.form.instance, str(field.field["name"])
+    if isinstance(row, Plan) and name in Plan.TERMS and name not in row.own_terms:
+        return gettext("مثل محصول")
+    return _written(getattr(row, name, None))
 
 
 @register.filter

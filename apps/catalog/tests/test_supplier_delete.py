@@ -22,6 +22,7 @@ from apps.catalog import supplier_feed, supplier_watch
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
+    Product,
     SupplierAlert,
     SupplierItem,
     SupplierItemChange,
@@ -214,6 +215,96 @@ def test_the_cost_of_an_offer_that_was_never_used_is_not_left_behind(
     assert _now(plan) == (2_030_000, 3, "kali")
     panel.post(_delete("kali"))
     assert _now(plan) == (2_030_000, None, "")
+
+
+@pytest.mark.parametrize("least_profit", [None, 1_000_000])
+def test_the_cost_that_stays_is_that_of_the_offer_in_use(
+    panel: Client, suppliers: Suppliers, plan: Plan, least_profit: int | None
+) -> None:
+    """The offer in use lost its price in the last list, and a dearer one was never used."""
+    used = suppliers.says("kali", 7, 3)
+    _link(plan, used, _twin(used, 20, available=None, stock_status="unknown"))
+    Plan.objects.filter(pk=plan.pk).update(min_profit=least_profit)
+    SupplierItem.objects.filter(pk=used.pk).update(price_amount=0, usd_equivalent_price=0)
+    assert _now(plan) == (2_030_000, 3, "kali")
+    before = plan.sale_price
+    panel.post(_delete("kali"))
+    assert _now(plan) == (2_030_000, None, "")
+    assert plan.sale_price == before
+
+
+def test_a_cheaper_offer_that_was_never_used_lends_no_cost(
+    panel: Client, suppliers: Suppliers, plan: Plan
+) -> None:
+    used = suppliers.says("kali", 8, 3)
+    _link(plan, used, _twin(used, 5))
+    assert _now(plan) == (2_320_000, 3, "kali")
+    panel.post(_delete("kali"))
+    assert _now(plan) == (2_320_000, None, "")
+
+
+def test_no_cost_comes_back_from_an_offer_that_goes_as_well(
+    panel: Client, suppliers: Suppliers, plan: Plan
+) -> None:
+    """The other supplier waits for a word, so the plan keeps what it has."""
+    used, other = suppliers.says("kali", 7, 3), suppliers.says("rainy", 8, 5)
+    dear = _twin(used, 20, available=None, stock_status="unknown")
+    Plan.objects.filter(pk=plan.pk).update(min_profit=1_000_000)
+    _link(plan, dear, used, other)
+    PlanSupplierLink.objects.filter(supplier_item=other).update(verified_at=None)
+    suppliers.says("rainy", 8, 5, name="ChatGPT Plus 3 months")
+    supplier_watch.evaluate_periodic_watch_conditions()
+    Plan.objects.filter(pk=plan.pk).update(sale_price=3_500_000, cost_before_stopgap=5_800_000)
+    assert _now(plan)[::2] == (2_030_000, "kali")
+    panel.post(_delete("kali"))
+    assert _now(plan)[0] == 2_030_000
+    assert plan.sale_price == 3_500_000
+
+
+def test_a_supplier_with_no_count_takes_over_and_the_page_says_so(
+    panel: Client, suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("kali", 7, 3), suppliers.says("rainy", 11, None))
+    asked = _read(panel.get(_delete("kali")))
+    assert "از همان می‌گیریم" in asked and "هنوز آماده نیست" not in asked
+    panel.post(_delete("kali"))
+    assert _now(plan)[0] == 3_190_000
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("moved", [False, True], ids=["deleted", "moved"])
+def test_a_plan_that_goes_meanwhile_does_not_stop_the_delete(
+    suppliers: Suppliers, plan: Plan, monkeypatch: pytest.MonkeyPatch, moved: bool
+) -> None:
+    """The delete has read which plans it touches and waits for the first of them."""
+    used = suppliers.says("kali", 7, 3)
+    other = Plan.objects.get(pk=plan.pk)
+    other.pk, other.title = None, "another"
+    other.save()
+    _link(plan, used)
+    _link(other, _twin(used, 9))
+    elsewhere = Product.objects.get(pk=plan.product_id)
+    elsewhere.pk, elsewhere.slug = None, "elsewhere"
+    elsewhere.save()
+    locked = Product.objects.select_for_update
+    done: list[int] = []
+
+    def first(*args: Any, **kwargs: Any) -> Any:
+        if not done:
+            done.append(1)
+            plans = Plan.objects.filter(pk=other.pk)
+
+            def go() -> None:
+                plans.update(product=elsewhere) if moved else plans.get().delete()
+                connections.close_all()
+
+            with ThreadPoolExecutor(1) as pool:
+                pool.submit(go).result(10)
+        return locked(*args, **kwargs)
+
+    monkeypatch.setattr(Product.objects, "select_for_update", first)
+    assert supplier_feed.delete_supplier("kali")
+    assert done and not PlanSupplierLink.objects.exists()
 
 
 @pytest.mark.parametrize("stopped_already", [False, True])

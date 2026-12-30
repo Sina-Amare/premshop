@@ -51,7 +51,7 @@ def term_versions(context: Any, *fields: str) -> list[Version]:
             format_html(
                 ' data-plan-terms="{}"{}',
                 " ".join(str(plan.pk) for plan in its_plans),
-                "" if shown in its_plans else format_html(" hidden"),
+                "" if shown in its_plans else " hidden",
             ),
         )
         for terms, its_plans in answers.values()

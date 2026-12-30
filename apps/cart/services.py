@@ -232,6 +232,9 @@ def merge_carts(*, user: User, guest_cart_id: int) -> bool:
         renews=None
     )
     guest_items = list(guest.items.order_by("pk"))
+    # The products first, as the panel's form takes them: it locks its own plan before the others.
+    products = Product.objects.filter(plans__in=[item.plan_id for item in guest_items])
+    list(Product.objects.select_for_update().filter(pk__in=products.values("pk")).order_by("pk"))
     plans = {
         plan.pk: plan
         for plan in Plan.objects.select_for_update()

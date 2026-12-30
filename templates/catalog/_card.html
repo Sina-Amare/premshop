@@ -17,7 +17,7 @@
     </div>
     {% endfor %}
     {% with lead=product.discounted_plans.0 %}{% for step in product|card_price_steps %}
-      {% if not forloop.first %}<template data-card-price data-left="{{ step.left }}">{% endif %}
+      {% if not forloop.first %}<template data-card-price data-left="{{ step.left }}" data-terms="{{ step.plan.terms.delivery_sentence }}">{% endif %}
       {# The discount line above already names the plan it leads with. #}
       {% if forloop.first and lead.pk == step.plan.pk %}{% include "catalog/_card_price.html" with named=True %}{% else %}{% include "catalog/_card_price.html" %}{% endif %}
       {% if not forloop.first %}</template>{% endif %}

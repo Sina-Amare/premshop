@@ -10,6 +10,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from django.contrib.auth.models import Permission
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import Client
@@ -32,6 +33,7 @@ from apps.catalog.tests.test_catalog_lists import cell, words
 from apps.catalog.tests.test_catalog_way_back import helper  # noqa: F401
 from apps.catalog.tests.test_plan_follows_supplier import Suppliers, _link, suppliers  # noqa: F401
 from apps.catalog.tests.test_supplier_watch import _make_plan
+from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders import services
 from apps.orders.services import OrderLine
 from apps.orders.tests.conftest import buyer  # noqa: F401
@@ -190,6 +192,36 @@ def test_the_quick_choice_says_a_delivery_beside_each_plan_where_they_differ(
     assert sheet().count("تحویل تا") == 2
 
 
+def test_a_price_that_moves_to_another_plan_takes_its_delivery_along(
+    client: Client, pair: tuple[Plan, Plan]
+) -> None:
+    """A discount that ends on an open page: the next price is another plan's."""
+    first, second = pair
+    ends = timezone.now() + timedelta(hours=1)
+    give(second, delivery_hours=3, promo_price=1_000_000, promo_ends_at=ends)
+    home = client.get(reverse("home")).content.decode()
+    slas = re.findall(r'po-core__sla">.*?<span>([^<]*)</span>', home, re.S)
+    assert slas[0] == "تحویل تا ۳ ساعت" and slas[-1] == "تحویل تا ۲۴ ساعت"
+    page = client.get(reverse("category", args=[first.product.category.slug])).content.decode()
+    assert re.search(r'pcard__terms">([^<]*)<', page)[1] == "تحویل تا ۳ ساعت"
+    assert re.search(r'data-card-price [^>]*data-terms="([^"]*)"', page)[1] == "تحویل تا ۲۴ ساعت"
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
+def test_an_open_card_changes_its_delivery_with_its_price(
+    browser: Any, live_server: Any, pair: tuple[Plan, Plan]
+) -> None:
+    first, second = pair
+    ends = timezone.now() + timedelta(seconds=6)
+    give(second, delivery_hours=3, promo_price=1_000_000, promo_ends_at=ends)
+    with browser.new_page(viewport={"width": 390, "height": 850}) as page:
+        page.goto(live_server.url + reverse("category", args=[first.product.category.slug]))
+        expect(page.locator(".pcard__terms")).to_have_text("تحویل تا ۳ ساعت")
+        expect(page.locator(".pcard__terms")).to_have_text("تحویل تا ۲۴ ساعت", timeout=9000)
+        expect(page.locator(".pcard__price-state")).to_contain_text("۱,۴۵۰,۰۰۰")
+
+
 @pytest.mark.browser
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("width", [390, 1440])
@@ -211,6 +243,25 @@ def test_choosing_a_plan_changes_the_terms_at_once(
             assert ("فقط تعویض دارد." in shown) == (chosen == second)
             assert ("تمدید" in facts.inner_text()) == (chosen == first)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
+def test_coming_back_to_the_page_keeps_the_choice_and_its_terms_together(
+    browser: Any, live_server: Any, pair: tuple[Plan, Plan]
+) -> None:
+    """The browser puts the choice back by itself, after the page's script has run."""
+    first, second = pair
+    give(second, **OWN)
+    with browser.new_page(viewport={"width": 390, "height": 850}) as page:
+        page.goto(live_server.url + first.product.get_absolute_url())
+        page.locator(f".plan:has(input[value='{second.pk}'])").click()
+        page.goto(live_server.url + reverse("home"))
+        page.go_back()
+        expect(page.locator(f"input[value='{second.pk}']")).to_be_checked()
+        for place in (".pdp__meta", ".pdp__facts", ".buybox__selection"):
+            expect(page.locator(place)).to_contain_text("۷ روز", use_inner_text=True)
+        expect(page.locator("[data-selected-title]")).to_have_text(second.title)
 
 
 # Orders, the cart and suppliers
@@ -309,15 +360,19 @@ def test_a_placeholder_in_a_plans_own_text_never_reaches_a_live_page(
     assert "usage_notes" in refused.value.message_dict
 
 
-def test_the_export_names_only_the_terms_a_plan_has_of_its_own(pair: tuple[Plan, Plan]) -> None:
+def test_a_plans_own_terms_go_out_and_come_back(pair: tuple[Plan, Plan]) -> None:
     def told() -> dict[str, Any]:
         return transfer.product_content(Product.objects.get(pk=pair[0].product_id))
 
     before = told()
-    assert not {*Plan.TERMS} & {*before["plans"][1]}
+    empty = {"warranty": "", "delivery_hours": None, "renewable": None}
+    assert empty.items() <= before["plans"][1].items()
+    # The mark is that of a file made before plans had terms.
+    old = [{n: v for n, v in plan.items() if n not in Plan.TERMS} for plan in before["plans"]]
+    assert transfer._mark(before | {"plans": old}) == before["base"]
     give(pair[1], warranty="days_7")
     after = told()
-    assert after["plans"][1]["warranty"] == "days_7" and "warranty" not in after["plans"][0]
+    assert after["plans"][1]["warranty"] == "days_7" and after["plans"][0]["warranty"] == ""
     assert after["base"] != before["base"]
     # It comes back in, and an empty one is the product's again.
     Product.objects.filter(pk=pair[0].product_id).update(status="draft")
@@ -325,6 +380,81 @@ def test_the_export_names_only_the_terms_a_plan_has_of_its_own(pair: tuple[Plan,
     sent["plans"][1] |= {"warranty": "", "delivery_hours": 4}
     transfer.save_product(sent)
     assert give(pair[1]).own_terms == {"delivery_hours": 4}
+    # Sent again, as when the answer was lost.
+    transfer.save_product(sent)
+
+
+def test_whoever_may_only_look_reads_that_an_empty_term_is_the_products(
+    client: Client, catalogue: dict[str, Product]
+) -> None:
+    plan = catalogue["live"].plans.get()
+    Plan.objects.filter(pk=plan.pk).update(warranty="days_7")
+    viewer = User.objects.create_user("viewer@example.test", "x", is_staff=True)
+    viewer.user_permissions.set(
+        Permission.objects.filter(codename__in=["view_product", "view_plan"])
+    )
+    client.force_login(viewer)
+    for url in (
+        change_url(catalogue["live"]),
+        reverse("admin:catalog_plan_change", args=[plan.pk]),
+    ):
+        text = words(client.get(url).content.decode())
+        part = text[text.index("شرایط این پلن") :]
+        assert "نوع تحویل مثل محصول مهلت تحویل (ساعت) مثل محصول" in part
+        assert "پس از تحویل قابل تمدید مثل محصول" in part and "نامشخص" not in part
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
+def test_every_plan_on_the_form_says_how_to_leave_a_text_out(
+    client: Client, operator: User, browser: Any, live_server: Any, pair: tuple[Plan, Plan]
+) -> None:
+    with browser.new_context(viewport={"width": 1440, "height": 900}) as context:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        page.goto(live_server.url + change_url(pair[0].product))
+        page.evaluate("document.querySelectorAll('details').forEach(e => e.open = true)")
+        for box in ("refund_note", "usage_notes", "delivery_note"):
+            for row in (0, 1):
+                help_text = page.locator(f"#id_plans-{row}-{box}_helptext")
+                assert help_text.bounding_box()["height"] > 10, (box, row)
+        # The other boxes of a second plan stay quiet.
+        assert page.locator("#id_plans-1-cost_price_helptext").bounding_box()["height"] < 2
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("off_sale", [{"stock_quantity": 0}, {"is_available": False}])
+def test_the_preview_shows_the_terms_of_the_plan_being_edited(
+    client: Client,
+    operator: User,
+    browser: Any,
+    live_server: Any,
+    pair: tuple[Plan, Plan],
+    off_sale: dict[str, Any],
+) -> None:
+    """On sale or not: a plan is often prepared while it is switched off."""
+    plan = give(pair[1], **OWN, **off_sale)
+    with browser.new_context(viewport={"width": 1440, "height": 900}) as context:
+        context.add_cookies(browser_cookies(client, live_server.url))
+        page = context.new_page()
+        for url, prefix in (
+            (change_url(plan.product), "plans-1-"),
+            (reverse("admin:catalog_plan_change", args=[plan.pk]), ""),
+        ):
+            page.goto(live_server.url + url)
+            page.evaluate("document.querySelectorAll('details').forEach(e => e.open = true)")
+            frame = page.frame_locator(".snapshot-panel iframe")
+            for field, said in (
+                ("warranty", "۷ روز"),
+                ("delivery_hours", "۳ ساعت"),
+                ("refund_note", "فقط تعویض دارد."),
+                ("usage_notes", "فقط روی یک دستگاه"),
+            ):
+                page.locator(f"[data-snapshot-field={prefix}{field}]").click()
+                expect(frame.locator(".snapshot-highlight")).to_contain_text(
+                    said, use_inner_text=True
+                )
 
 
 # The page the owner buys from

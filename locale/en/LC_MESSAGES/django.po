@@ -9137,8 +9137,8 @@ msgstr "A new product, from draft to sale"
 msgid "محصول را اضافه کنید. مشتری آن را فقط بعد از انتشار می‌بیند."
 msgstr "Add the product. Customers cannot see it until it is published."
 
-msgid "در همان صفحه، در بخش «پلن‌ها و قیمت»، برای هر مدت یا نسخه یک پلن با قیمت فروش خودش بسازید."
-msgstr "On the same page, under “Plans and price”, make a plan with its own sale price for each period or version."
+msgid "در همان صفحه، در بخش «پلن‌ها و قیمت»، برای هر مدت یا نسخه یک پلن با قیمت فروش خودش بسازید. اگر گارانتی یا تحویل یک پلن فرق دارد، در «شرایط این پلن» بنویسید."
+msgstr "On the same page, under “Plans and price”, make a plan with its own sale price for each period or version. If a plan’s warranty or delivery differs, enter it under “This plan’s terms”."
 
 msgid "در صفحه‌ی محصول نوشته شده برای انتشار چه چیزی کم است. کامل که شد، وضعیت را «منتشرشده» کنید و ذخیره را بزنید."
 msgstr "The product's page says what is still missing. When nothing is, set the status to “Published” and save."
@@ -9357,8 +9357,8 @@ msgstr "To find a better price, see the offers of all suppliers side by side."
 msgid "قیمت فروش پلنی که حداقل سود دارد، اگر لازم باشد خودش بالا می‌رود و به شما خبر می‌دهیم. پایین آوردنش با شماست. قیمت بقیه‌ی پلن‌ها را فقط خودتان عوض می‌کنید. اگر یکی از آن‌ها ضرر می‌دهد، قیمتش را بالا ببرید یا فروش با ضرر را تأیید کنید."
 msgstr "The sale price of a plan with a minimum profit goes up by itself when it has to, and we tell you. Bringing it down is up to you. The other plans' prices change only when you change them. If one of those loses money, raise its price or confirm selling at a loss."
 
-msgid "محصول را ذخیره کنید و زیر هر پلن «انتخاب تأمین‌کننده» را بزنید. قیمت تأمین و موجودی پلن از پیشنهادی می‌آید که وصل می‌کنید. اگر مدت یا نوع تحویل آن پیشنهاد با پلن فرق داشته باشد، باید یک بار تأییدش کنید."
-msgstr "Save the product and press “Choose supplier” under each plan. The offer you link also sets the plan's supply price and stock. If its length or delivery type differs from the plan, it asks for your confirmation once."
+msgid "محصول را ذخیره کنید و زیر هر پلن «انتخاب تأمین‌کننده» را بزنید. قیمت تأمین و موجودی پلن از پیشنهادی می‌آید که وصل می‌کنید. اگر مدت یا نوع تحویل آن پیشنهاد با پلن فرق داشته باشد، باید یک بار تأییدش کنید. اگر پلنی را خودتان از جای دیگری می‌خرید، تأمین‌کننده لازم نیست. لینک صفحه‌ی خرید و قیمت تأمینش را در فرم پلن بنویسید."
+msgstr "Save the product and press “Choose supplier” under each plan. The offer you link also sets the plan's supply price and stock. If its length or delivery type differs from the plan, it asks for your confirmation once. A plan you buy elsewhere yourself needs no supplier. Enter its purchase page and supply price in the plan’s form."
 
 msgid "سودی که با یک پیشنهاد تأییدنشده حساب شده است. آن پیشنهاد کمی با پلن فرق دارد و اول باید تأییدش کنید."
 msgstr "The profit of an offer that differs from the plan and still waits for your confirmation. Until you confirm it, the plan is not sold from it."
@@ -10222,8 +10222,8 @@ msgid "بعد از حذف، پلن «%(plan)s» فروخته نمی‌شود، �
 msgstr "After the deletion “%(plan)s” is not sold, because its other supplier has none in stock."
 
 #, python-format
-msgid "تأمین‌کننده‌ی دیگر پلن «%(plan)s» هنوز آماده نیست. تا آماده شود، قیمت تأمین و موجودی آن همین می‌ماند که هست."
-msgstr "The other supplier of “%(plan)s” is not ready yet. Until it is, its cost and stock stay as they are."
+msgid "تأمین‌کننده‌ی دیگر پلن «%(plan)s» هنوز آماده نیست. بعد از حذف، قیمت و موجودی این پلن را بررسی کنید."
+msgstr "The other supplier of “%(plan)s” is not ready yet. Check this plan’s price and stock after the delete."
 
 #, python-format
 msgid "فروش %(count)s پلن متوقف است، چون تأمین‌کننده‌ی دیگری نمی‌تواند جایش را بگیرد."
@@ -10237,7 +10237,7 @@ msgid "این شماره برای حسابی ثبت شده است که وارد 
 msgstr "This number belongs to an account that signs in to the panel."
 
 msgid "شرایط این پلن"
-msgstr "This plan's terms"
+msgstr "This plan’s terms"
 
 msgid "مثل محصول"
 msgstr "Same as the product"
@@ -10259,8 +10259,8 @@ msgstr "Delivery within %(hours)s hours"
 msgid "بخش «پیش از خرید» در صفحه‌ی محصول"
 msgstr "The “Before you buy” part of the product page"
 
-msgid "مشتری این متن را به‌جای «تحویل تا … ساعت» می‌بیند."
-msgstr "Customers see this text in place of “Delivery within … hours”."
+msgid "مشتری این متن را به‌جای «تحویل تا … ساعت» می‌بیند. اگر مهلت این پلن را جدا نوشته‌اید، متن محصول برای این پلن نشان داده نمی‌شود."
+msgstr "Customers see this text in place of “Delivery within … hours”. A plan with its own delivery time doesn’t show the product’s text."
 
 msgid "اگر محصول این متن را دارد ولی این پلن نباید، «موضوعیت ندارد» بنویسید."
-msgstr "If the product has this text and this plan should not, write “موضوعیت ندارد”."
+msgstr "If the product has this text and this plan should not, enter the Persian for “not applicable”."

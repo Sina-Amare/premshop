@@ -51,6 +51,8 @@
     if (el.hasAttribute('data-card-price')) {
       var current = el.closest('.pcard').querySelector('.pcard__price-state');
       current.replaceWith(el.content.cloneNode(true));
+      // The next price may be another plan's, with a delivery of its own.
+      el.closest('.pcard').querySelector('.pcard__terms').textContent = el.dataset.terms;
       el.remove();
       return;
     }

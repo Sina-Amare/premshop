@@ -117,4 +117,6 @@
     });
   });
   applyPlan();
+  // Coming back to the page, the browser restores the choice only after this script.
+  window.addEventListener('pageshow', applyPlan);
 })();

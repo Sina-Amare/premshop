@@ -1,3 +1,4 @@
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from decimal import Decimal
@@ -7,9 +8,10 @@ import pytest
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import IntegrityError, close_old_connections, connections, transaction
+from django.db import IntegrityError, close_old_connections, connection, connections, transaction
 from django.db.models import QuerySet
 from django.test import Client, RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from apps.cart.models import Cart, CartItem
@@ -157,6 +159,16 @@ def test_guest_reference_is_not_used_as_authorization(plan, buyer):
     account = request_for(buyer)
     remove_from_cart(account, plan_id=plan.pk)
     assert get_cart(original).items.exists()
+
+
+def test_a_merge_takes_its_products_before_their_plans(plan, buyer):
+    """As the panel's form does. The other way round, each could wait for the other for good."""
+    item = add_to_cart(request_for(), plan_id=plan.pk)
+    with CaptureQueriesContext(connection) as seen:
+        merge_carts(user=buyer, guest_cart_id=item.cart_id)
+    locks = [q["sql"] for q in seen if "FOR UPDATE" in q["sql"]]
+    tables = [re.search(r'FROM "(\w+)"', sql)[1] for sql in locks]
+    assert tables.index("catalog_product") < tables.index("catalog_plan")
 
 
 def test_claim_preserves_rows_and_merge_is_atomic_idempotent_and_capped(plan, buyer):

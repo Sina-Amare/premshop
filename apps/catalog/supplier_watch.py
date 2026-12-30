@@ -2337,19 +2337,17 @@ def remove_supplier_links(supplier_id: int) -> None:
     pairs = dict(links.order_by("plan_id").values_list("plan_id", "plan__product_id"))
     # All of them first and in order, as whoever settles several plans at once takes them.
     list(Product.objects.select_for_update().filter(pk__in=set(pairs.values())).order_by("pk"))
-    list(Plan.objects.select_for_update(of=("self",)).filter(pk__in=pairs).order_by("pk"))
-    rate = usdt_rate_of(get_watch_settings())
-    for plan_id, product_id in pairs.items():
-        plan, state, rows = _lock_plan(plan_id, product_id)
+    plans = Plan.objects.select_for_update(of=("self",)).filter(pk__in=pairs).order_by("pk")
+    # As they are now: a plan may have gone or moved while this waited for it.
+    for held in list(plans):
+        plan, state, rows = _lock_plan(held.pk, held.product_id)
         own = [row for row in rows if row.supplier_item.supplier_id == supplier_id]
-        if 1 < len(own) == len(rows):
-            # Nobody stays. The cheapest goes last: the cost of a dearer one the plan had passed
-            # over must not be what it is left with.
-            last = min(own, key=lambda row: offer_cost(row.supplier_item, rate) or MAX_TOMAN)
-            own.remove(last)
+        if len(own) > 1 and plan.cost_before_stopgap is not None:
+            # The cost to go back to may be that of an offer which goes too, and one dearer than
+            # the offer in use would raise a price that has a least profit, for good.
+            plan.cost_before_stopgap = min(plan.cost_before_stopgap, plan.cost_price)
+        if own:
             _drop_links(plan, state, rows, own)
-            own = [last]
-        _drop_links(plan, state, rows, own)
 
 
 def _iso_or_none(value: datetime | None) -> str | None:

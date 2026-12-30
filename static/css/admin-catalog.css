@@ -178,8 +178,9 @@ html body .row-card { container: plan-row / inline-size; }
   .row-card__part.section-price .field-line > .field-preview { display: none; }
 }
 /* What a box is for is said in the first plan; the same six sentences under every plan were most
-   of the section. A screen reader still hears them in each. */
-#plans-group .form-group ~ .form-group .row-card :is([id$="_helptext"], .placement-note) { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
+   of the section. A screen reader still hears them in each. The terms of a plan keep theirs: they
+   are filled in for the later plans, and say how to leave a text out. */
+#plans-group .form-group ~ .form-group .row-card :is([id$="_helptext"], .placement-note):not(.section-own-terms *) { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .row-card__fold { --field-min: 16rem; }
 /* The handle that moves the row stands before the chevron, and what deletes it at the end, all
    level with the first line of a title of two. */

@@ -1347,6 +1347,10 @@ RENEWAL_CLOSED = "این اشتراک فعلاً تمدید نمی‌شود."
 RENEWAL_OVER = "مهلت تمدید این اشتراک تمام شده است. برای ادامه، اشتراک جدید بخرید."
 
 
+# `Plan.is_renewable` as a condition on order items.
+RENEWABLE = Q(plan__renewable=True) | Q(plan__renewable=None, plan__product__renewable=True)
+
+
 def renewed_items() -> QuerySet[OrderItem]:
     """Items a standing purchase already renews: the next renewal extends that newer item,
     so the old one would only count the same days twice."""

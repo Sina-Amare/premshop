@@ -1562,10 +1562,10 @@ def _delete_losses(supplier: SupplierSnapshot) -> tuple[list[str], Plan | None]:
             text = gettext(
                 "بعد از حذف، پلن «%(plan)s» فروخته نمی‌شود، چون تأمین‌کننده‌ی دیگرش موجودی ندارد."
             )
-        elif plan.pk in stay and not supply.is_decided:
+        elif plan.pk in stay and supply.current_eval is None:
             text = gettext(
-                "تأمین‌کننده‌ی دیگر پلن «%(plan)s» هنوز آماده نیست. تا آماده شود، قیمت تأمین و "
-                "موجودی آن همین می‌ماند که هست."
+                "تأمین‌کننده‌ی دیگر پلن «%(plan)s» هنوز آماده نیست. بعد از حذف، قیمت و موجودی این "
+                "پلن را بررسی کنید."
             )
         elif plan.pk in stay:
             text = gettext(
@@ -1577,7 +1577,7 @@ def _delete_losses(supplier: SupplierSnapshot) -> tuple[list[str], Plan | None]:
                 "پلن «%(plan)s» بدون تأمین‌کننده می‌ماند. قیمت تأمین و موجودی آن دیگر خودکار عوض "
                 "نمی‌شود و تا وقتی «در حال فروش» روشن است، فروخته می‌شود."
             )
-        if plan.pk not in stay or supply.is_stopped or not supply.is_decided:
+        if plan.pk not in stay or supply.is_stopped or supply.current_eval is None:
             left = left or plan
         losses.append(text % {"plan": supplier_offers_admin.plan_name(plan)})
     return losses, left
