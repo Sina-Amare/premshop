@@ -919,7 +919,7 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 :root:has(.cart-page,.acct) .v-footer__grid{padding-block-start:0}
 
 /* A long plan title wraps instead of widening the page. */
-.plan__title{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+.plan__title{flex:1 1 4em;min-width:0;overflow-wrap:anywhere}
 
 /* FAQ: the question and its plus sign belong together; the 1200px box put them a screen apart. */
 .qa{max-inline-size:52rem}
@@ -1699,6 +1699,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .official dd{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin:0;font-size:14px;color:var(--v-ink)}
 .official dd b{font-weight:600}
 .official dd span{font-size:13px;color:var(--v-text)}
+.official__saving :is(dt,dd){font-weight:600;color:var(--color-ok-text)}
 .official__picture{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--v-accent);font-size:13px;font-weight:600}
 .official__picture:hover{color:var(--v-hover)}
 .official__picture .v-icon{width:18px;height:18px}

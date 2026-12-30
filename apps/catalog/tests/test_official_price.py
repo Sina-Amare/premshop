@@ -73,7 +73,7 @@ def compared(client: Client, plan: Plan, chosen: Plan | None = None) -> str:
 # On the page
 
 
-def test_the_official_price_stands_beside_ours_for_the_chosen_plan(
+def test_the_official_price_and_the_saving_are_told_for_the_chosen_plan(
     client: Client, pair: tuple[Plan, Plan]
 ) -> None:
     first, second = pair
@@ -81,12 +81,20 @@ def test_the_official_price_stands_beside_ours_for_the_chosen_plan(
     give(first, official_price_usd=20)
     give(second, official_price_usd="54.50")
     assert compared(client, first) == (
-        "قیمت رسمی ۲۰ دلار حدود ۵,۸۲۰,۰۰۰ تومان قیمت پرم‌شاپ ۱,۴۵۰,۰۰۰ تومان"
+        "قیمت رسمی ۲۰ دلار حدود ۵,۸۲۰,۰۰۰ تومان سود شما از این خرید حدود ۴,۳۷۰,۰۰۰ تومان"
     )
-    # 15,859,500, and the discounted price that is asked now.
+    # 15,859,500, less the discounted price that is asked now.
     assert compared(client, first, second) == (
-        "قیمت رسمی ۵۴٫۵ دلار حدود ۱۵,۸۶۰,۰۰۰ تومان قیمت پرم‌شاپ ۳,۷۸۰,۰۰۰ تومان"
+        "قیمت رسمی ۵۴٫۵ دلار حدود ۱۵,۸۶۰,۰۰۰ تومان سود شما از این خرید حدود ۱۲,۰۸۰,۰۰۰ تومان"
     )
+
+
+def test_the_saving_on_a_plan_sold_in_numbers_is_for_each(
+    client: Client, pair: tuple[Plan, Plan]
+) -> None:
+    rate(291_000)
+    give(pair[0], official_price_usd=20, max_quantity=3)
+    assert "سود شما از هر عدد حدود ۴,۳۷۰,۰۰۰ تومان" in compared(client, pair[0])
 
 
 def test_it_is_no_discount_and_no_old_price(client: Client, pair: tuple[Plan, Plan]) -> None:
@@ -149,7 +157,8 @@ def test_the_price_after_a_discount_waits_on_the_page(
     give(second, official_price_usd=60)
     body = page_of(client, second, second)
     blocks = re.findall(r'<div class="official"[^>]*>.*?</dl>', body, re.S)
-    assert ["۳,۷۸۰,۰۰۰" in blocks[0], "۴,۲۰۰,۰۰۰" in blocks[1]] == [True, True]
+    # 6,000,000 less 3,780,000 today, and less 4,200,000 once the discount is over.
+    assert ["حدود ۲,۲۲۰,۰۰۰" in blocks[0], "حدود ۱,۸۰۰,۰۰۰" in blocks[1]] == [True, True]
     assert [bool(re.match(r"[^>]* hidden>", block)) for block in blocks] == [False, True]
 
 
@@ -171,7 +180,7 @@ def test_an_open_page_gets_a_new_rate_and_a_new_price(
     rate(300_000)
     after = told()
     assert after["official_key"] != before["official_key"]
-    assert "۶,۰۰۰,۰۰۰" in after["official_html"]
+    assert "۶,۰۰۰,۰۰۰" in after["official_html"] and "۴,۵۵۰,۰۰۰" in after["official_html"]
     rate(None)
     assert 'class="official"' not in told()["official_html"]
     rate(300_000)

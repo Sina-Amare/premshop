@@ -77,8 +77,8 @@ def monthly_price_steps(plan: Plan, plans: list[Plan]) -> list[dict[str, Any]]:
 
 @register.filter
 def official_price_steps(plan: Plan, rate: Decimal | None) -> list[dict[str, Any]]:
-    """The maker's price in toman beside ours, now and after the plan's discount ends. A moment
-    at which there is nothing to compare has no step."""
+    """The maker's price in toman and how much less ours is, now and after the plan's discount
+    ends. A moment at which there is nothing to compare has no step."""
     if not plan.is_in_stock:
         return []
     now = timezone.now()
@@ -87,7 +87,7 @@ def official_price_steps(plan: Plan, rate: Decimal | None) -> list[dict[str, Any
     steps: list[dict[str, Any]] = []
     for moment in [now, ends] if discounted and ends else [now]:
         if toman := official_toman(plan, rate, at=moment):
-            steps.append({"toman": toman, "price": effective_price(plan, at=moment)})
+            steps.append({"toman": toman, "saving": toman - effective_price(plan, at=moment)})
     if steps and discounted and ends:
         steps[0]["left"] = max(0, int((ends - now).total_seconds()))
         steps[0]["until"] = int(ends.timestamp())
@@ -98,7 +98,7 @@ def official_price_steps(plan: Plan, rate: Decimal | None) -> list[dict[str, Any
 def official_price_key(plan: Plan, rate: Decimal | None) -> str:
     """What the comparison shows and until when, for the poll to redraw it only on a change."""
     steps = official_price_steps(plan, rate)
-    figures = ["{toman}/{price}@{}".format(step.get("until", ""), **step) for step in steps]
+    figures = ["{toman}/{saving}@{}".format(step.get("until", ""), **step) for step in steps]
     # A picture not saved yet, in the panel's preview, has no name.
     picture = getattr(plan.product.official_price_image, "name", None) or ""
     return " ".join([f"{plan.official_price_usd}", picture, *figures])
