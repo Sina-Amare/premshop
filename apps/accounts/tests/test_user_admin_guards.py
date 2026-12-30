@@ -83,12 +83,32 @@ def test_a_number_that_is_taken_says_by_whom_and_what_to_do(client, helper):
         [error] = client.post(change_url(customer), data).context["adminform"].form.errors["phone"]
         return error
 
+    taken = "این شماره برای حساب دیگری ثبت شده است."
+    may_delete = Permission.objects.get(codename="delete_user")
+    helper.user_permissions.remove(may_delete)
+    assert said() == taken, "a helper who may delete nobody is not told to"
+    helper.user_permissions.add(may_delete)
     assert "سفارشی ندارد" in said() and "پیدا و حذف کنید" in said()
+    # Nor is anyone, of an account the history needs.
+    history = LogEntry.objects.create(
+        user=second,
+        content_type=ContentType.objects.get_for_model(Product),
+        object_id="1",
+        object_repr="Spotify",
+        action_flag=CHANGE,
+    )
+    assert said() == taken
+    history.delete()
     Order.objects.create(user=second, subtotal=0, total_amount=0)
     assert "سفارش دارد" in said() and "حذف کنید" not in said()
     # Of an account that enters the panel only the owner is told more.
     User.objects.filter(pk=second.pk).update(is_staff=True)
-    assert said() == "این شماره برای حساب دیگری ثبت شده است."
+    assert said() == taken
+    owner = User.objects.create_superuser("owner@example.test", PASSWORD, phone="09125556677")
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    data["own_password"] = PASSWORD
+    assert "وارد پنل می‌شود" in said()
+    client.force_login(helper, backend=PASSWORD_BACKEND)
 
     Order.objects.filter(user=second).delete()
     second.delete()

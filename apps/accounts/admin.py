@@ -196,12 +196,18 @@ class UserForm(KeepsNewerValues):
         """A customer with a new number often signs in with it first, which makes a second
         account: the number is free once that one is gone."""
         # Plain text: the form's list of errors makes each one a link to its field.
-        if holder.is_staff and not cast(User, self.request.user).is_superuser:
+        operator = cast(User, self.request.user)
+        if holder.is_staff and operator.is_superuser:
+            return gettext("این شماره برای حسابی ثبت شده است که وارد پنل می‌شود.")
+        if holder.is_staff:
             return gettext("این شماره برای حساب دیگری ثبت شده است.")
         if holder.orders.exists():
             return gettext(
                 "این شماره برای حساب دیگری ثبت شده است که سفارش دارد. دو حساب را نمی‌شود یکی کرد."
             )
+        kept = LogEntry.objects.filter(user=holder).exists()
+        if kept or not operator.has_perm("accounts.delete_user"):
+            return gettext("این شماره برای حساب دیگری ثبت شده است.")
         return gettext(
             "این شماره برای حساب دیگری ثبت شده است که سفارشی ندارد. اگر حساب همین مشتری است، "
             "آن را در فهرست کاربران پیدا و حذف کنید، بعد این فرم را دوباره ذخیره کنید."

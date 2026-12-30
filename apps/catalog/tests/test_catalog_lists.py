@@ -22,7 +22,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
-from apps.cart.models import CartItem
+from apps.cart.models import Cart, CartItem
 from apps.catalog.models import (
     Banner,
     Category,
@@ -33,7 +33,7 @@ from apps.catalog.models import (
     ProductSpec,
     SupplierSnapshot,
 )
-from apps.catalog.tests.test_admin import catalogue, operator  # noqa: F401
+from apps.catalog.tests.test_admin import catalogue, form_of, operator, plan_prefix  # noqa: F401
 from apps.catalog.tests.test_catalog_way_back import helper  # noqa: F401
 from apps.catalog.tests.test_plan_matching import make_offer
 from apps.core.panel_links import RETURN_PARAM
@@ -380,6 +380,20 @@ def test_a_cart_does_not_keep_a_plan_and_an_order_does(client, operator, catalog
     for (model, pk), said in zip(pages, ("فروشش خاموش است", "پیش‌نویس است"), strict=True):
         page = delete_page(client, model, pk)
         assert said in page and "#id_" not in page.split('class="delete-page"', 1)[1], model
+
+
+def test_the_product_form_says_that_a_plan_left_the_carts(
+    client, operator, catalogue  # noqa: F811
+):
+    product = catalogue["live"]
+    plan = Plan.objects.create(product=product, title="۳ ماهه", cost_price=1, sale_price=2)
+    CartItem.objects.create(cart=Cart.objects.create(user=operator), plan=plan, quantity=1)
+    url = reverse("admin:catalog_product_change", args=[product.pk])
+    data = form_of(client, url)
+    data[f"{plan_prefix(data, plan)}-DELETE"] = "on"
+    page = client.post(url, data, follow=True).content.decode()
+    assert not CartItem.objects.exists() and not Plan.objects.filter(pk=plan.pk).exists()
+    assert "پلن حذف‌شده از سبد خرید ۱ مشتری هم برداشته شد." in page
 
 
 def test_of_several_the_page_names_the_ones_that_stay(client, operator, catalogue):  # noqa: F811

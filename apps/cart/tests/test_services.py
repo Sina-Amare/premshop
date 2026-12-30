@@ -25,6 +25,7 @@ from apps.cart.services import (
     set_quantity,
 )
 from apps.cart.tests.test_login import mailed_code, sign_in_by_code
+from apps.catalog.models import Plan
 
 pytestmark = pytest.mark.django_db
 
@@ -433,3 +434,19 @@ def test_a_plan_deleted_in_the_same_moment_is_not_available(plan, buyer, change)
             add_to_cart(request, plan_id=plan_id)
         else:
             set_quantity(request, plan_id=plan_id, quantity=1)
+
+
+def test_a_guest_signs_in_while_a_plan_of_the_cart_is_deleted(buyer, plan, monkeypatch):
+    """The merge reads the lines, waits for the plan, and finds it gone."""
+    request = request_for()
+    add_to_cart(request, plan_id=plan.pk, quantity=1)
+    guest = Cart.objects.get()
+    locked = Plan.objects.select_for_update
+
+    def deleted_meanwhile(*args, **kwargs):
+        Plan.objects.filter(pk=plan.pk).delete()
+        return locked(*args, **kwargs)
+
+    monkeypatch.setattr(Plan.objects, "select_for_update", deleted_meanwhile)
+    assert merge_carts(user=buyer, guest_cart_id=guest.pk) is False
+    assert Cart.objects.get().user_id == buyer.pk and not CartItem.objects.exists()

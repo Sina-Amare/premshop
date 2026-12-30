@@ -995,6 +995,20 @@ def _save_typed_rates(request: HttpRequest) -> bool:
     return True
 
 
+def _say_the_stopped(request: HttpRequest, stopped: set[int], text: str) -> None:
+    if not stopped:
+        return
+    messages.warning(
+        request,
+        format_html(
+            '{} <a href="{}?filter=stopped">{}</a>',
+            text % {"count": formatting.to_panel_digits(len(stopped))},
+            reverse("admin:catalog_product_supplier_watch"),
+            gettext("مشاهده‌ی پلن‌های متوقف"),
+        ),
+    )
+
+
 def _stopped_for_loss() -> set[int]:
     """The plans customers would see on sale if their supplier did not cost more than they pay."""
     return set(
@@ -1021,7 +1035,7 @@ def _say_the_raised(request: HttpRequest, raised: supplier_watch.Raises, text: s
                 supplier_offers_admin.plan_name(plan),
                 gettext("از %(old)s به %(new)s")
                 % {
-                    "old": formatting.panel_toman(was.effective_price),
+                    "old": formatting.panel_toman(was),
                     "new": formatting.panel_toman(plan.effective_price),
                 },
             )
@@ -1040,17 +1054,8 @@ def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decima
         supplier_feed.save_shared_usdt_rate(rate, other_rates=others)
     _say_the_new_rate(request, before, rate, others_changed=others != others_before)
     stopped_now = _stopped_for_loss()
-    if stopped := stopped_now - stopped_before:
-        text = gettext("با این نرخ، %(count)s پلن ضرر می‌دهد و فروششان متوقف شد.")
-        messages.warning(
-            request,
-            format_html(
-                '{} <a href="{}?filter=stopped">{}</a>',
-                text % {"count": formatting.to_panel_digits(len(stopped))},
-                reverse("admin:catalog_product_supplier_watch"),
-                gettext("مشاهده‌ی پلن‌های متوقف"),
-            ),
-        )
+    text = gettext("با این نرخ، %(count)s پلن ضرر می‌دهد و فروششان متوقف شد.")
+    _say_the_stopped(request, stopped_now - stopped_before, text)
     text = gettext("با این نرخ، قیمت سایت %(count)s پلن بالا رفت تا حداقل سودشان بماند.")
     _say_the_raised(request, raised, text)
     # One whose supplier has none left stays closed after the loss.
@@ -1524,7 +1529,7 @@ def _restore_supplier(request: HttpRequest, key: str) -> HttpResponse:
 
 
 def _delete_losses(supplier: SupplierSnapshot) -> tuple[list[str], Plan | None]:
-    """What goes with a supplier, in sentences, and a plan that is left without one."""
+    """What goes with a supplier, in sentences, and a plan that nobody can supply after it."""
     from apps.catalog import supplier_offers_admin
 
     losses = [gettext("مشخصات تأمین‌کننده و توضیحاتی که برایش نوشته‌اید حذف می‌شود.")]
@@ -1534,23 +1539,46 @@ def _delete_losses(supplier: SupplierSnapshot) -> tuple[list[str], Plan | None]:
             % {"count": formatting.to_panel_digits(offers)}
         )
     left = None
-    others = PlanSupplierLink.objects.exclude(supplier_item__supplier=supplier)
-    supplied = set(others.values_list("plan_id", flat=True))
     links = PlanSupplierLink.objects.filter(supplier_item__supplier=supplier)
-    for plan in (
-        Plan.objects.select_related("product").filter(pk__in=links.values("plan")).order_by("pk")
-    ):
-        if plan.pk in supplied:
+    plans = Plan.objects.select_related("product", "watch_state").order_by("pk")
+    stay: dict[int, list[PlanSupplierLink]] = {}
+    for link in supplier_watch.plan_links(links.values_list("plan_id", flat=True)):
+        if link.supplier_item.supplier_id != supplier.pk:
+            stay.setdefault(link.plan_id, []).append(link)
+    rate = supplier_watch.usdt_rate_of(supplier_watch.get_watch_settings())
+    for plan in plans.filter(pk__in=links.values("plan")):
+        supply = supplier_watch.evaluate_plan_supply(
+            plan,
+            stay.get(plan.pk, []),
+            usdt_rate_toman=rate,
+            state=getattr(plan, "watch_state", None),
+        )
+        if plan.pk in stay and supply.supply_state == supplier_watch.STOPPED_FOR_LOSS:
+            text = gettext(
+                "بعد از حذف، پلن «%(plan)s» فروخته نمی‌شود، چون قیمت تأمین‌کننده‌ی دیگرش از قیمت "
+                "فروش بیشتر است."
+            )
+        elif plan.pk in stay and supply.is_stopped:
+            text = gettext(
+                "بعد از حذف، پلن «%(plan)s» فروخته نمی‌شود، چون تأمین‌کننده‌ی دیگرش موجودی ندارد."
+            )
+        elif plan.pk in stay and not supply.is_decided:
+            text = gettext(
+                "تأمین‌کننده‌ی دیگر پلن «%(plan)s» هنوز آماده نیست. تا آماده شود، قیمت تأمین و "
+                "موجودی آن همین می‌ماند که هست."
+            )
+        elif plan.pk in stay:
             text = gettext(
                 "پلن «%(plan)s» تأمین‌کننده‌ی دیگری هم دارد. از این به بعد قیمت تأمین و موجودی آن "
                 "را از همان می‌گیریم."
             )
         else:
-            left = left or plan
             text = gettext(
                 "پلن «%(plan)s» بدون تأمین‌کننده می‌ماند. قیمت تأمین و موجودی آن دیگر خودکار عوض "
                 "نمی‌شود و تا وقتی «در حال فروش» روشن است، فروخته می‌شود."
             )
+        if plan.pk not in stay or supply.is_stopped or not supply.is_decided:
+            left = left or plan
         losses.append(text % {"plan": supplier_offers_admin.plan_name(plan)})
     return losses, left
 
@@ -1568,7 +1596,10 @@ def supplier_delete_view(
     )
     back_url = read_return_to(request) or directory
     if request.method == "POST":
-        # Another supplier may cost more than the one that leaves.
+        # Another supplier may cost more than the one that leaves, or have none.
+        plans = Plan.objects.filter(is_available=True, product__status=Product.Status.ACTIVE)
+        supplied = plans.filter(supplier_links__supplier_item__supplier__key=supplier_key)
+        its_own = set(supplied.values_list("pk", flat=True))
         with supplier_watch.noted_raises(request.user) as raised:
             name = supplier_feed.delete_supplier(supplier_key)
         if name is None:
@@ -1576,6 +1607,11 @@ def supplier_delete_view(
         messages.success(
             request, gettext("تأمین‌کننده‌ی «%(name)s» حذف شد.") % {"name": f"\u2068{name}\u2069"}
         )
+        text = gettext(
+            "فروش %(count)s پلن متوقف است، چون تأمین‌کننده‌ی دیگری نمی‌تواند جایش را بگیرد."
+        )
+        stopped = plans.filter(pk__in=its_own, supplier_stock=0).values_list("pk", flat=True)
+        _say_the_stopped(request, set(stopped), text)
         text = gettext("قیمت سایت %(count)s پلن بالا رفت تا حداقل سودشان بماند.")
         _say_the_raised(request, raised, text)
         # Its own page is gone with it, and so is its row in the list.

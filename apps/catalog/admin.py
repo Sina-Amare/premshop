@@ -81,6 +81,7 @@ from apps.catalog.delete_page import (
     CategoryDeleteMixin,
     PlanDeleteMixin,
     ProductDeleteMixin,
+    cart_loss,
 )
 from apps.catalog.form_layout import cost_source, offer_in_use
 from apps.catalog.models import (
@@ -1924,9 +1925,14 @@ class ProductAdmin(
         return message
 
     def save_formset(self, request: HttpRequest, form: Any, formset: Any, change: bool) -> None:
-        super().save_formset(request, form, formset, change)
         if formset.model is not Plan:
+            super().save_formset(request, form, formset, change)
             return
+        going = [row.instance.pk for row in getattr(formset, "deleted_forms", ())]
+        left = cart_loss(gettext("پلن حذف‌شده از سبد خرید %(count)s مشتری هم برداشته شد."), going)
+        super().save_formset(request, form, formset, change)
+        for text in left:
+            messages.info(request, text)
         for plan_form in edited_plans(formset):
             if changes := price_changes(plan_form):
                 # The plan's own history, beside the product's.
@@ -2119,6 +2125,20 @@ class PlanAdmin(
 ):
     """Prices, stock and availability across the catalogue."""
 
+    def get_deleted_objects(self, objs: Any, request: HttpRequest) -> Any:
+        if request.method == "POST":
+            # The plan before the lines of the carts it is in, as whoever shops takes them.
+            plans = Plan.objects.filter(pk__in=[obj.pk for obj in objs])
+            products = Product.objects.filter(pk__in=plans.values("product_id"))
+            list(products.select_for_update().order_by("pk"))
+            list(plans.select_for_update().order_by("pk"))
+        return super().get_deleted_objects(objs, request)
+
+    @admin.action(permissions=["delete"], description=_("Delete selected %(verbose_name_plural)s"))
+    def delete_selected(self, request: HttpRequest, queryset: QuerySet[Plan]) -> Any:
+        with transaction.atomic():
+            return delete_selected(self, request, queryset)
+
     form = PlanForm
     # The list has no add button: a plan belongs to a product.
     list_before_template = "admin/list_note.html"
@@ -2164,7 +2184,7 @@ class PlanAdmin(
         PlanSupplierFilter.parameter_name,
     )
     empty_text = _("پلن‌ها را در صفحه‌ی هر محصول اضافه می‌کنید و بعد اینجا می‌بینید.")
-    actions = ["confirm_prices"]
+    actions = ["confirm_prices", "delete_selected"]
     search_fields = ["title"]
     search_help_text = _("نام محصول یا پلن")
     list_select_related = ["product"]

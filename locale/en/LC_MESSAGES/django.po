@@ -10212,3 +10212,26 @@ msgstr "This number belongs to another account, which has orders. Two accounts c
 
 msgid "این شماره برای حساب دیگری ثبت شده است که سفارشی ندارد. اگر حساب همین مشتری است، آن را در فهرست کاربران پیدا و حذف کنید، بعد این فرم را دوباره ذخیره کنید."
 msgstr "This number belongs to another account, which has no orders. If it is this customer's, find it in the list of users and delete it, then save this form again."
+
+#, python-format
+msgid "بعد از حذف، پلن «%(plan)s» فروخته نمی‌شود، چون قیمت تأمین‌کننده‌ی دیگرش از قیمت فروش بیشتر است."
+msgstr "After the deletion “%(plan)s” is not sold, because its other supplier costs more than the sale price."
+
+#, python-format
+msgid "بعد از حذف، پلن «%(plan)s» فروخته نمی‌شود، چون تأمین‌کننده‌ی دیگرش موجودی ندارد."
+msgstr "After the deletion “%(plan)s” is not sold, because its other supplier has none in stock."
+
+#, python-format
+msgid "تأمین‌کننده‌ی دیگر پلن «%(plan)s» هنوز آماده نیست. تا آماده شود، قیمت تأمین و موجودی آن همین می‌ماند که هست."
+msgstr "The other supplier of “%(plan)s” is not ready yet. Until it is, its cost and stock stay as they are."
+
+#, python-format
+msgid "فروش %(count)s پلن متوقف است، چون تأمین‌کننده‌ی دیگری نمی‌تواند جایش را بگیرد."
+msgstr "The sale of %(count)s plans is stopped, because no other supplier can take over."
+
+#, python-format
+msgid "پلن حذف‌شده از سبد خرید %(count)s مشتری هم برداشته شد."
+msgstr "The deleted plan was also taken out of %(count)s customers' carts."
+
+msgid "این شماره برای حسابی ثبت شده است که وارد پنل می‌شود."
+msgstr "This number belongs to an account that signs in to the panel."

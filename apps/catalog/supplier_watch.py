@@ -2280,13 +2280,25 @@ def move_plan_link(link_id: int, direction: str) -> PlanSupplierLink:
 
 @transaction.atomic
 def remove_plan_link(link_id: int) -> None:
-    now = timezone.now()
     link, plan, state, links = _lock_link(link_id)
-    links.remove(link)
-    _put_link_alerts_away(link, now=now)
-    if link.pk == state.current_link_id:
-        state.current_link = None
-    link.delete()
+    _drop_links(plan, state, links, [link])
+
+
+def _drop_links(
+    plan: Plan,
+    state: PlanWatchState,
+    links: list[PlanSupplierLink],
+    dropped: Sequence[PlanSupplierLink],
+) -> None:
+    """Take these off the plan and settle it once, by what is left: an offer that goes as well
+    must not lend it a cost for a moment, which a least profit would keep in the price."""
+    now = timezone.now()
+    for link in dropped:
+        links.remove(link)
+        _put_link_alerts_away(link, now=now)
+        if link.pk == state.current_link_id:
+            state.current_link = None
+        link.delete()
     if links:
         # The last count stays until one of the others is known to have it: without one the plan
         # would be sold without end, and a stopped sale would start.
@@ -2322,15 +2334,22 @@ def remove_plan_link(link_id: int) -> None:
 def remove_supplier_links(supplier_id: int) -> None:
     """Take every offer of a supplier off its plans. Called while locks 1 -> 2 are held."""
     links = PlanSupplierLink.objects.filter(supplier_item__supplier_id=supplier_id)
-    plan_ids = set(links.values_list("plan_id", flat=True))
-    product_ids = set(Plan.objects.filter(pk__in=plan_ids).values_list("product_id", flat=True))
+    pairs = dict(links.order_by("plan_id").values_list("plan_id", "plan__product_id"))
     # All of them first and in order, as whoever settles several plans at once takes them.
-    list(Product.objects.select_for_update().filter(pk__in=product_ids).order_by("pk"))
-    list(Plan.objects.select_for_update(of=("self",)).filter(pk__in=plan_ids).order_by("pk"))
-    # From the last one of a plan: an offer that goes too would else be used for a moment, and
-    # with a dearer one a least profit raises the price for good.
-    for link_id in list(links.order_by("plan_id", "-priority", "-pk").values_list("pk", flat=True)):
-        remove_plan_link(link_id)
+    list(Product.objects.select_for_update().filter(pk__in=set(pairs.values())).order_by("pk"))
+    list(Plan.objects.select_for_update(of=("self",)).filter(pk__in=pairs).order_by("pk"))
+    rate = usdt_rate_of(get_watch_settings())
+    for plan_id, product_id in pairs.items():
+        plan, state, rows = _lock_plan(plan_id, product_id)
+        own = [row for row in rows if row.supplier_item.supplier_id == supplier_id]
+        if 1 < len(own) == len(rows):
+            # Nobody stays. The cheapest goes last: the cost of a dearer one the plan had passed
+            # over must not be what it is left with.
+            last = min(own, key=lambda row: offer_cost(row.supplier_item, rate) or MAX_TOMAN)
+            own.remove(last)
+            _drop_links(plan, state, rows, own)
+            own = [last]
+        _drop_links(plan, state, rows, own)
 
 
 def _iso_or_none(value: datetime | None) -> str | None:
@@ -2429,12 +2448,13 @@ def public_change_message(raw: str, *, with_cost: bool) -> str:
 
 
 # A plan as it was before its price went up, and as it is.
-type Raises = dict[int, tuple[Plan, Plan]]
+type Raises = dict[int, tuple[Decimal, Plan]]
 
 
 @contextmanager
 def noted_raises(user: Any, *plan_ids: int | None) -> Iterator[Raises]:
-    """The plans, of these or of all, whose site price goes up inside, by their keys.
+    """The plans, of these or of all, whose price goes up inside, by their keys, each with its old
+    price. A price that was up for the time being and has come to stay counts from the plan's own.
 
     Only a least profit raises a price, and it stays up when what raised it is taken back. So the
     page that asked for it says the old price, and the plan's history keeps it."""
@@ -2446,9 +2466,14 @@ def noted_raises(user: Any, *plan_ids: int | None) -> Iterator[Raises]:
     yield raised
     for plan in least.all():
         was = before.get(plan.pk)
-        if was is None or plan.effective_price <= was.effective_price:
+        if was is None:
             continue
-        raised[plan.pk] = (was, plan)
+        if plan.effective_price > was.effective_price:
+            raised[plan.pk] = (was.effective_price, plan)
+        elif plan.sale_price > was.sale_price:
+            raised[plan.pk] = (was.sale_price, plan)
+        else:
+            continue
         # One that is up for the time being comes down by itself.
         if plan.sale_price != was.sale_price:
             log_price_change(

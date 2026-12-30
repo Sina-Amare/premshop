@@ -2544,6 +2544,24 @@ def test_a_phone_photo_with_a_second_picture_inside_is_taken(
         assert (stored.format, stored.size[0]) == ("WEBP", 256)
 
 
+@pytest.mark.parametrize("page", ["product", "plan"])
+def test_the_preview_keeps_a_plan_that_is_off_beside_one_that_is_on(
+    client, operator, catalogue, page
+):
+    """The shop leaves it out, but the fields of its form are pointed at in the preview."""
+    live = catalogue["live"]
+    off = Plan.objects.create(
+        product=live, title="۳ ماهه", cost_price=1, sale_price=2, is_available=False
+    )
+    shop = client.get(live.get_absolute_url()).content.decode()
+    assert "۱ ماهه" in shop and "۳ ماهه" not in shop
+    owner = live if page == "product" else off
+    data = form_of(client, reverse(f"admin:catalog_{page}_change", args=[owner.pk]), f"{page}_form")
+    answer = client.post(reverse(f"admin:catalog_{page}_preview", args=[owner.pk]), data)
+    assert answer.status_code == 200, answer.content.decode()[:2000]
+    assert "۳ ماهه" in answer.content.decode()
+
+
 def test_an_svg_logo_is_refused_in_persian(client, operator, catalogue, media):
     """SVG can carry script, and a logo is served from the shop's own origin."""
     live = catalogue["live"]

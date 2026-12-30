@@ -75,7 +75,7 @@
     </div>
   </details>
 
-  {% if not configured_count %}
+  {% if not configured_count and not removed_suppliers %}
     <p class="supply-lead">{% translate "هیچ فهرستی خودکار به‌روز نمی‌شود. آدرس و کلید API تأمین‌کننده‌ها را در تنظیمات سرور ثبت کنید." %}</p>
   {% endif %}
 

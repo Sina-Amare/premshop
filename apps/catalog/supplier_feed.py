@@ -1375,6 +1375,11 @@ def create_supplier(
     with transaction.atomic():
         settings_row = _get_or_create_locked_settings()
         existing_count = SupplierSnapshot.objects.count()
+        removed = dict(settings_row.removed_suppliers or {})
+        if removed.pop(cleaned_key, None) is not None:
+            # A deleted supplier had this key, and its connection has left the server since.
+            settings_row.removed_suppliers = removed
+            settings_row.save(update_fields=["removed_suppliers", "updated_at"])
         row = SupplierSnapshot(
             key=cleaned_key,
             display_name=clean_name,
@@ -1406,7 +1411,7 @@ def delete_supplier(key: str) -> str | None:
     from apps.catalog import supplier_watch
 
     settings_row = _get_or_create_locked_settings()
-    row = SupplierSnapshot.objects.select_for_update().filter(key=key).first()
+    row = SupplierSnapshot.objects.select_for_update(no_key=True).filter(key=key).first()
     if row is None:
         return None
     supplier_watch.remove_supplier_links(row.pk)

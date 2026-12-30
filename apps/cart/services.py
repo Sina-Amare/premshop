@@ -240,7 +240,8 @@ def merge_carts(*, user: User, guest_cart_id: int) -> bool:
     }
     reduced = False
     for item in guest_items:
-        plan = plans[item.plan_id]
+        if (plan := plans.get(item.plan_id)) is None:
+            continue  # Deleted while this waited for it, and the line went with it.
         existing = _line(account, item.plan_id) if account else None
         if existing and _closed_renewal(existing):
             existing.renews, existing.quantity = item.renews, 0

@@ -176,6 +176,8 @@ class PreviewAdminMixin(ModelAdmin):
                 if snapshot.pk is None:
                     snapshot.pk = -1
                 context = product_context(snapshot)
+                # Its fields are pointed at here, also of a plan the page itself leaves out.
+                context["plans"] = list(snapshot.plans.all())
                 template = "catalog/product.html"
             elif isinstance(snapshot, Plan):
                 parent_admin = self.admin_site._registry[Product]
@@ -195,6 +197,7 @@ class PreviewAdminMixin(ModelAdmin):
                 )
                 cast(Any, snapshot).preview_key = "plan"
                 context = product_context(parent)
+                context["plans"] = list(parent.plans.all())
                 template = "catalog/product.html"
             else:
                 products = list(_for_cards().in_category(snapshot)) if snapshot.pk else []

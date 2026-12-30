@@ -1658,7 +1658,7 @@ def _after_link_action(
     tone = "done"
     if not error and plan_id is not None:
         # What the action has made of the plan stands behind what was done.
-        was = raised[plan_id][0].effective_price if raised and plan_id in raised else None
+        was = raised[plan_id][0] if raised and plan_id in raised else None
         text, tone = outcome(plan_id, price_was=was)
         notice = f"{notice} {text}"
     next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback="")

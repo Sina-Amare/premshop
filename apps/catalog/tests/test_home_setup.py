@@ -93,7 +93,8 @@ def test_a_finished_step_is_marked_and_a_finished_setup_disappears(client, owner
 
 
 def test_what_is_retired_or_bought_by_hand_does_not_keep_the_setup_open(client, owner):
-    """A sold product is never deleted, so a draft or a plan switched off is where it stays."""
+    """A sold product is never deleted, so a draft or a plan switched off is where it stays. One
+    that was published without a supplier is bought by hand, also when a list has it."""
     retired, stopped = _make_plan(slug="retired"), _make_plan(slug="stopped")
     by_hand = _make_plan(slug="by-hand")
     Product.objects.filter(pk=by_hand.product_id).update(name="Mastodon")
@@ -104,9 +105,13 @@ def test_what_is_retired_or_bought_by_hand_does_not_keep_the_setup_open(client, 
     _make_plan(slug="new", status="draft")
     found = steps(home(client, owner))
     assert not found["offers"].is_done
-    assert found["drafts"].left == "۱ محصول هنوز در فروشگاه نیست."
+    assert found["offers"].left == "از ۳ پلن، ۱ پلن هنوز تأمین‌کننده ندارد."
+    # As many as the list behind the link.
+    assert found["drafts"].left == "۲ محصول هنوز در فروشگاه نیست."
+    assert client.get(found["drafts"].url).context["cl"].result_count == 2
 
-    Product.objects.filter(slug="new").delete()
+    Product.objects.filter(slug="new").update(status=Product.Status.ACTIVE)
+    assert home(client, owner).context["setup_steps"] == []
     Plan.objects.filter(pk__in=[retired.pk, stopped.pk]).update(is_available=False)
     response = home(client, owner)
     assert response.context["setup_steps"] == []
@@ -115,8 +120,13 @@ def test_what_is_retired_or_bought_by_hand_does_not_keep_the_setup_open(client, 
     assert "Mastodon" in [group["product"].name for group in page.context["unsupplied_groups"]]
 
 
+def test_no_supplier_is_chosen_before_a_list_has_come(client, owner):
+    _make_plan(slug="new", status="draft")
+    assert not steps(home(client, owner))["offers"].is_done
+
+
 def test_a_list_that_never_came_does_not_hold_back_the_plans(client, owner, monkeypatch):
-    _make_plan(slug="plan")
+    _make_plan(slug="plan", status="draft")
     monkeypatch.setattr(supplier_feed, "is_api_configured_for", lambda key: key in ("good", "bad"))
     SupplierSnapshot.objects.all().delete()
     _make_supplier_and_item(key="good", product_id="1")

@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import re
+import threading
+import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
+from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Permission
+from django.db import connections
 from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import Page
@@ -26,6 +31,7 @@ from apps.catalog.models import (
 )
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_plan_follows_supplier import Suppliers, _link, _now
+from apps.catalog.tests.test_plan_follows_supplier import order as order
 from apps.catalog.tests.test_plan_follows_supplier import plan as plan
 from apps.catalog.tests.test_plan_follows_supplier import suppliers as suppliers
 
@@ -157,23 +163,164 @@ def test_the_page_says_which_plan_is_left_without_a_supplier(
     assert not PlanSupplierLink.objects.exists()
 
 
+def _twin(item: SupplierItem, price: int, **facts: Any) -> SupplierItem:
+    """Another offer of the same supplier."""
+    twin = SupplierItem.objects.get(pk=item.pk)
+    twin.pk, twin.product_id = None, f"twin-{price}"
+    twin.price_amount = twin.usd_equivalent_price = price
+    for name, value in facts.items():
+        setattr(twin, name, value)
+    twin.save()
+    return twin
+
+
+@pytest.mark.parametrize("after", [False, True], ids=["nobody after it", "another after it"])
 def test_an_offer_that_goes_too_never_moves_the_price(
+    panel: Client, suppliers: Suppliers, plan: Plan, after: bool
+) -> None:
+    """A dearer offer of the same supplier, whose count nobody knows, stands before the one in
+    use. Used for a moment while that one goes, it would raise the price for good."""
+    used = suppliers.says("kali", 7, 3)
+    dear = _twin(used, 20, available=None, stock_status="unknown")
+    others = [suppliers.says("rainy", 8, None)] if after else []
+    Plan.objects.filter(pk=plan.pk).update(min_profit=1_000_000)
+    _link(plan, used, dear, *others)
+    twin = PlanSupplierLink.objects.get(supplier_item=dear)
+    supplier_watch.move_plan_link(twin.pk, "up")
+    assert _now(plan) == (2_030_000, 3, "kali")
+    before = plan.sale_price
+    panel.post(_delete("kali"))
+    assert _now(plan)[0] == (2_320_000 if after else 2_030_000)
+    assert plan.sale_price == before
+
+
+def test_a_sold_out_offer_that_goes_too_closes_no_sale(
     panel: Client, suppliers: Suppliers, plan: Plan
 ) -> None:
-    """The dearer second offer of the same supplier stands before the one that stays. Used for a
-    moment while the first goes, it would raise the price for good."""
-    first = suppliers.says("kali", 7, 3)
-    dear = SupplierItem.objects.get(pk=first.pk)
-    dear.pk, dear.product_id, dear.price_amount = None, "dear", 11
-    dear.usd_equivalent_price = 11
-    dear.save()
-    Plan.objects.filter(pk=plan.pk).update(min_profit=1_000_000)
-    _link(plan, first, dear, suppliers.says("rainy", 8, 5))
-    assert _now(plan)[2] == "kali"
-    before = Plan.objects.get(pk=plan.pk).sale_price
+    used, other = suppliers.says("kali", 7, 3), suppliers.says("rainy", 8, 5)
+    _link(plan, _twin(used, 9, available=0, stock_status="out_of_stock"), used, other)
+    PlanSupplierLink.objects.filter(supplier_item=other).update(verified_at=None)
+    suppliers.says("rainy", 8, 5, name="ChatGPT Plus 3 months")
+    assert _now(plan) == (2_030_000, 3, "kali")
     panel.post(_delete("kali"))
-    assert _now(plan) == (2_320_000, 5, "rainy")
-    assert plan.sale_price == before
+    assert _now(plan)[1] == 3
+
+
+def test_the_cost_of_an_offer_that_was_never_used_is_not_left_behind(
+    panel: Client, suppliers: Suppliers, plan: Plan
+) -> None:
+    used = suppliers.says("kali", 7, 3)
+    _link(plan, _twin(used, 20), used)
+    assert _now(plan) == (2_030_000, 3, "kali")
+    panel.post(_delete("kali"))
+    assert _now(plan) == (2_030_000, None, "")
+
+
+@pytest.mark.parametrize("stopped_already", [False, True])
+def test_the_page_and_the_answer_say_which_sale_stops(
+    panel: Client, suppliers: Suppliers, plan: Plan, stopped_already: bool
+) -> None:
+    _link(plan, suppliers.says("kali", 7, 3), suppliers.says("rainy", 8, 0))
+    asked = _read(panel.get(_delete("kali")))
+    assert "فروخته نمی‌شود، چون تأمین‌کننده‌ی دیگرش موجودی ندارد" in asked
+    assert "از همان می‌گیریم" not in asked
+    if stopped_already:
+        # Its alert goes with the supplier, so the answer is all that is left to say it.
+        suppliers.says("kali", 7, 0)
+    answer = _read(panel.post(_delete("kali"), follow=True))
+    assert _now(plan)[1] == 0
+    assert "فروش ۱ پلن متوقف است" in answer and "مشاهده‌ی پلن‌های متوقف" in answer
+
+
+def test_a_supplier_too_dear_to_take_over_is_said_too(
+    panel: Client, suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("kali", 7, 3), suppliers.says("rainy", 20, 5))
+    asked = _read(panel.get(_delete("kali")))
+    assert "فروخته نمی‌شود، چون قیمت تأمین‌کننده‌ی دیگرش از قیمت فروش بیشتر است" in asked
+    assert "فروش ۱ پلن متوقف است" in _read(panel.post(_delete("kali"), follow=True))
+
+
+def test_a_supplier_that_waits_for_a_word_does_not_take_over(
+    panel: Client, suppliers: Suppliers, plan: Plan
+) -> None:
+    other = suppliers.says("rainy", 8, 5)
+    _link(plan, suppliers.says("kali", 7, 3), other)
+    PlanSupplierLink.objects.filter(supplier_item=other).update(verified_at=None)
+    suppliers.says("rainy", 8, 5, name="ChatGPT Plus 3 months")
+    asked = _read(panel.get(_delete("kali")))
+    assert "هنوز آماده نیست" in asked and "از همان می‌گیریم" not in asked
+
+
+def test_a_price_that_was_up_for_a_while_and_stays_is_said(
+    panel: Client, suppliers: Suppliers, plan: Plan, order: Callable[..., Any]
+) -> None:
+    """The site's price does not move, so nobody heard that the plan's own one was gone."""
+    Plan.objects.filter(pk=plan.pk).update(min_profit=1_000_000, sale_price=3_100_000)
+    _link(plan, suppliers.says("kali", 7, 1), suppliers.says("rainy", 12, 5))
+    order(plan)
+    supplier_watch.evaluate_periodic_watch_conditions()
+    plan.refresh_from_db()
+    assert (plan.sale_price, plan.effective_price) == (3_100_000, 4_480_000)
+    answer = _read(panel.post(_delete("kali"), follow=True))
+    assert "از ۳,۱۰۰,۰۰۰ تومان به ۴,۴۸۰,۰۰۰ تومان" in answer
+    [line] = LogEntry.objects.filter(content_type__model="plan", object_id=str(plan.pk))
+    assert "۳,۱۰۰,۰۰۰" in line.get_change_message()
+
+
+def test_a_name_used_again_is_a_supplier_like_any_other(
+    panel: Client, suppliers: Suppliers, settings: Any
+) -> None:
+    suppliers.says("kali", 7, 3)
+    panel.post(_delete("kali"))
+    connections, settings.SUPPLIER_CONNECTIONS = settings.SUPPLIER_CONNECTIONS, {}
+    assert supplier_feed.create_supplier(display_name="Kali", kind="website").key == "kali"
+    settings.SUPPLIER_CONNECTIONS = connections
+    assert supplier_feed.list_configured_keys() == ["kali"]
+    assert not panel.get(DIRECTORY).context["removed_suppliers"]
+
+
+def test_with_every_supplier_deleted_there_is_nothing_to_refresh(
+    panel: Client, suppliers: Suppliers
+) -> None:
+    suppliers.says("kali", 7, 3)
+    panel.post(_delete("kali"))
+    offers = panel.get(reverse("admin:catalog_product_supplier_offers"))
+    assert offers.context["configured_count"] == 0
+    assert "آدرس و کلید" not in _read(panel.get(DIRECTORY))
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_delete_waits_for_a_check_that_writes_an_alert(
+    suppliers: Suppliers, plan: Plan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The alert of a sale that stops points at the supplier's row, which the delete holds."""
+    _link(plan, suppliers.says("kali", 7, 3))
+    SupplierItem.objects.update(available=0, stock_status="out_of_stock")
+    entered, release = threading.Event(), threading.Event()
+    settle = supplier_watch._settle_locked
+
+    def slowly(*args: Any, **kwargs: Any) -> int:
+        entered.set()
+        release.wait(10)
+        return settle(*args, **kwargs)
+
+    monkeypatch.setattr(supplier_watch, "_settle_locked", slowly)
+
+    def run(work: Callable[[], Any]) -> Any:
+        try:
+            return work()
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(2) as pool:
+        check = pool.submit(run, supplier_watch.evaluate_periodic_watch_conditions)
+        assert entered.wait(10)
+        delete = pool.submit(run, lambda: supplier_feed.delete_supplier("kali"))
+        time.sleep(0.5)  # The delete has its supplier and waits for the product.
+        release.set()
+        assert check.result(15) and delete.result(15)
+    assert not SupplierSnapshot.objects.exists()
 
 
 def test_a_list_that_arrives_after_the_delete_brings_nothing_back(

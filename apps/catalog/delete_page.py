@@ -103,10 +103,10 @@ def _supplier_links(request: HttpRequest, **plans: Any) -> int:
     return PlanSupplierLink.objects.filter(**plans).count()
 
 
-def _cart_loss(**plans: Any) -> list[str]:
-    """The line on the customers' carts these plans are in, when there are any."""
-    carts = Plan.objects.filter(**plans).aggregate(n=Count("cartitem__cart", distinct=True))["n"]
-    return [_count(gettext("از سبد خرید %(count)s مشتری هم برداشته می‌شود."), carts)] * bool(carts)
+def cart_loss(text: str, plans: Any) -> list[str]:
+    """`text` with how many customers have one of these plans in the cart, when anyone has."""
+    found = Plan.objects.filter(pk__in=plans).aggregate(n=Count("cartitem__cart", distinct=True))
+    return [_count(text, found["n"])] if found["n"] else []
 
 
 class ProductDeleteMixin(DeletePageMixin):
@@ -120,7 +120,8 @@ class ProductDeleteMixin(DeletePageMixin):
             losses.append(_count(gettext("%(count)s پلن با قیمت و تخفیف آن حذف می‌شود."), plans))
         if links := _supplier_links(request, plan__product=obj):
             losses.append(_count(gettext("%(count)s اتصال به تأمین‌کننده حذف می‌شود."), links))
-        losses += _cart_loss(product=obj)
+        text = gettext("از سبد خرید %(count)s مشتری هم برداشته می‌شود.")
+        losses += cart_loss(text, obj.plans.values("pk"))
         texts = [
             _count(label, count)
             for label, count in (
@@ -175,7 +176,8 @@ class PlanDeleteMixin(DeletePageMixin):
         ]
         if links := _supplier_links(request, plan=obj):
             losses.append(_count(gettext("%(count)s اتصال به تأمین‌کننده حذف می‌شود."), links))
-        losses += _cart_loss(pk=obj.pk)
+        text = gettext("از سبد خرید %(count)s مشتری هم برداشته می‌شود.")
+        losses += cart_loss(text, [obj.pk])
         if not any(plan.is_in_stock for plan in obj.product.plans.exclude(pk=obj.pk)):
             losses.append(
                 gettext(
