@@ -20,8 +20,10 @@ MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 MAX_TOTAL_FEED_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 25
 MAX_ITEMS_PER_SUPPLIER = 10_000
-TOTAL_FETCH_DEADLINE_SECONDS = 45.0
-PER_REQUEST_TIMEOUT_SECONDS = 25.0
+# A long list on a slow road has all of this time. Only a connection that sends nothing for the
+# length of the silence is given up earlier, and asked again.
+TOTAL_FETCH_DEADLINE_SECONDS = 75.0
+SILENCE_TIMEOUT_SECONDS = 25.0
 BALANCE_FETCH_TIMEOUT_SECONDS = 8.0
 MAX_PRICE_USD = Decimal("1000000")
 MAX_PRICE_AMOUNT = Decimal("10000000000")
@@ -236,6 +238,7 @@ class FetchCallable(Protocol):
         query_params: dict[str, str | int] | None = None,
         timeout: float | None = None,
         max_bytes: int = MAX_RESPONSE_BYTES,
+        packed: bool = True,
     ) -> UpstreamResponse: ...
 
 
@@ -815,14 +818,11 @@ def fetch_checked(
     fetcher: FetchCallable,
     url: str,
     deadline: float,
-    timeout_cap: float = PER_REQUEST_TIMEOUT_SECONDS,
+    timeout_cap: float = TOTAL_FETCH_DEADLINE_SECONDS,
     query_params: dict[str, str | int] | None = None,
     max_bytes: int = MAX_RESPONSE_BYTES,
 ) -> bytes:
-    """One answer of a supplier, asked for again while it may still come within the deadline.
-
-    A timeout takes more than half of the deadline, so there is room for one more try after it.
-    """
+    """One answer of a supplier, asked for again while it may still come within the deadline."""
     extra_kwargs: dict[str, Any] = {}
     if conn.auth_scheme == "hmac_sha256":
         extra_kwargs["auth_scheme"] = conn.auth_scheme
@@ -841,9 +841,12 @@ def fetch_checked(
         )
         if not response.error_code:
             return response.body
+        packed_badly = response.detail in ("cut", "encoding") and "packed" not in extra_kwargs
+        if packed_badly:
+            extra_kwargs["packed"] = False
         if (
             not waits
-            or not _may_answer_next_time(response)
+            or not (packed_badly or _may_answer_next_time(response))
             or deadline - time.monotonic() <= waits[0] + 1
         ):
             detail = response.detail or (f"http:{response.status}" if response.status else "")

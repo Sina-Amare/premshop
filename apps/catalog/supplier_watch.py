@@ -75,6 +75,12 @@ ALERT_LEASE_SECONDS = 30
 ALERT_MAX_AUTO_ATTEMPTS = 6
 ALERT_BACKOFF_SECONDS = (60, 300, 900, 3600, 21600)
 CONSECUTIVE_FAILURE_ALERT_THRESHOLD = 2
+# A supplier that did not answer, or answered in part, is asked again this often for this long:
+# every three minutes, since the program looks once a minute. Only then is it told to the
+# operator and left to the usual interval.
+PASSING_FAILURE_CODES = frozenset({"timeout", "upstream_error", "incomplete_feed"})
+PASSING_FAILURE_RETRY = timedelta(minutes=2, seconds=30)
+PASSING_FAILURE_LASTS = timedelta(minutes=10)
 MIN_WATCH_INTERVAL_MINUTES = 5
 MAX_WATCH_INTERVAL_MINUTES = 120
 MIN_ALERT_THRESHOLD_PERCENT = 1
@@ -1841,6 +1847,17 @@ def _lock_and_settle_plans(
     )
 
 
+def _may_pass(supplier: SupplierSnapshot, error_code: str, at: datetime | None) -> bool:
+    """Whether a failure at this moment is one after which the supplier is asked again soon, and
+    the operator not told yet. The alert and the next read both go by it."""
+    return (
+        error_code in PASSING_FAILURE_CODES
+        and at is not None
+        and supplier.first_failed_at is not None
+        and timedelta() <= at - supplier.first_failed_at < PASSING_FAILURE_LASTS
+    )
+
+
 def evaluate_supplier_after_refresh(
     supplier: SupplierSnapshot,
     *,
@@ -1908,6 +1925,7 @@ def evaluate_supplier_after_refresh(
         should_alert = (
             serves_the_shop
             and supplier.consecutive_failures >= CONSECUTIVE_FAILURE_ALERT_THRESHOLD
+            and not _may_pass(supplier, error_code, finished)
             and supplier.unverified_alerted_at is None
         )
         if should_alert:
@@ -2680,7 +2698,8 @@ def save_sale_price(
 
 
 def enqueue_due_linked_refreshes(*, now: datetime | None = None) -> list[SupplierRefreshJob]:
-    """Queue a refresh of every supplier with a linked plan whose last one is an interval ago.
+    """Queue a refresh of every supplier with a linked plan whose last one is an interval ago,
+    or a few minutes ago when it failed in a way that may pass.
 
     Drafts count too: a product goes on sale with the cost its supplier has on that day.
     """
@@ -2698,6 +2717,8 @@ def enqueue_due_linked_refreshes(*, now: datetime | None = None) -> list[Supplie
         int(getattr(settings, "SUPPLIER_WORKER_THREADS", 2)),
         math.ceil(len(snapshots) / interval) + 1,
     )
+    # The minute's own work, the alerts among it, waits in the same queue as these.
+    most -= SupplierRefreshJob.objects.filter(status=SupplierRefreshJob.Status.QUEUED).count()
     batch_id = uuid.uuid4().hex
     queued: list[SupplierRefreshJob] = []
     for snap in snapshots:
@@ -2707,8 +2728,11 @@ def enqueue_due_linked_refreshes(*, now: datetime | None = None) -> list[Supplie
             continue
         if supplier_feed._has_active_claim(snap, ref):
             continue
+        wait = timedelta(minutes=interval)
+        if _may_pass(snap, snap.last_error_code, snap.last_error_at):
+            wait = min(wait, PASSING_FAILURE_RETRY)
         if snap.last_attempted_at is not None and (
-            timedelta() <= ref - snap.last_attempted_at < timedelta(minutes=interval)
+            timedelta() <= ref - snap.last_attempted_at < wait
         ):
             continue
         try:

@@ -527,12 +527,13 @@ def _ask(clock: Clock, answers: list[UpstreamResponse], *, cost: float = 0.2) ->
         nonlocal asked
         answer = answers[min(asked, len(answers) - 1)]
         asked += 1
-        clock.now += timeout if answer.error_code == "timeout" else cost
+        silent = min(timeout, base.SILENCE_TIMEOUT_SECONDS)
+        clock.now += silent if answer.error_code == "timeout" else cost
         return answer
 
     try:
         outcome: Any = get_adapter("flat_catalog_v1").fetch_catalog(
-            _conn(), fetcher=fetch, deadline=clock.now + 45
+            _conn(), fetcher=fetch, deadline=clock.now + base.TOTAL_FETCH_DEADLINE_SECONDS
         )
     except SupplierAdapterError as error:
         outcome = (error.code, error.detail)
@@ -575,26 +576,36 @@ def test_an_answer_that_will_not_change_is_not_asked_for_again(clock: Clock, fai
     assert (asked, outcome[0], clock.waits) == (1, failure.error_code, [])
 
 
-def test_a_timeout_is_tried_once_more_and_within_the_deadline(clock: Clock) -> None:
+def test_an_answer_may_take_nearly_all_of_the_time(clock: Clock) -> None:
+    def fetch(*, timeout: float, **_: Any) -> UpstreamResponse:
+        clock.now += min(timeout, 60)
+        return GOOD if timeout > 60 else _failure(code="timeout", detail="timeout")
+
+    deadline = clock.now + base.TOTAL_FETCH_DEADLINE_SECONDS
+    result = get_adapter("flat_catalog_v1").fetch_catalog(_conn(), fetcher=fetch, deadline=deadline)
+    assert len(result.items) == 1
+
+
+def test_a_silent_service_is_asked_again_within_the_deadline(clock: Clock) -> None:
     late = _failure(code="timeout", detail="timeout")
     asked, result = _ask(clock, [late, GOOD])
     assert (asked, len(result.items)) == (2, 1)
 
     started = clock.now
     asked, outcome = _ask(clock, [late])
-    assert (asked, outcome) == (2, ("timeout", "timeout"))
-    assert clock.now - started <= 45
+    assert (asked, outcome) == (3, ("timeout", "timeout"))
+    assert clock.now - started <= base.TOTAL_FETCH_DEADLINE_SECONDS
 
 
 def test_nothing_is_tried_again_when_no_time_is_left(clock: Clock) -> None:
     started = clock.now
-    asked, outcome = _ask(clock, [_failure(503)], cost=22)
+    asked, outcome = _ask(clock, [_failure(503)], cost=37)
     assert (asked, outcome) == (2, ("upstream_error", "http:503"))
-    assert clock.now - started == 45
+    assert clock.now - started == base.TOTAL_FETCH_DEADLINE_SECONDS
 
 
 def test_a_catalog_of_many_pages_stays_within_one_deadline(clock: Clock) -> None:
-    """Every page fails twice first. The tries of all of them share the 45 seconds."""
+    """Every page fails twice first. The tries of all of them share one deadline."""
     asked: dict[int, int] = {}
 
     def fetch(*, query_params: dict[str, Any] | None = None, **_: Any) -> UpstreamResponse:
@@ -633,12 +644,16 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("SSL_CERT_FILE", str(certificate))
     stops = []
 
-    def start(answer: Callable[[bytes], bytes]) -> tuple[SupplierConnection, list[bytes]]:
+    def start(answer: Callable[..., Any]) -> tuple[SupplierConnection, list[bytes]]:
         requests: list[bytes] = []
+        writes_itself = answer.__code__.co_argcount == 2
 
         def handle(conn: ssl.SSLSocket) -> None:
             requests.append(conn.recv(8192))
-            conn.sendall(answer(requests[-1]))
+            if writes_itself:
+                answer(requests[-1], conn)
+            else:
+                conn.sendall(answer(requests[-1]))
 
         port, stop = _start_tls_server(certificate, key, handle)
         stops.append(stop)
@@ -711,6 +726,81 @@ def test_ordinary_ways_to_send_a_list(service: Any, answer: bytes) -> None:
 )
 def test_ordinary_shapes_of_a_list(envelope: dict[str, Any]) -> None:
     assert len(_read(json.dumps(envelope).encode()).items) == 2
+
+
+def test_the_list_is_asked_for_packed(service: Any) -> None:
+    """Over a slow road the same list takes a tenth of the time. A service that cannot pack it
+    sends it as it is."""
+
+    def answer(request: bytes) -> bytes:
+        packed = gzip.compress(PLAIN.encode())
+        if b"accept-encoding: gzip\r\n" in request.lower():
+            return _http(packed, "Content-Encoding: gzip")
+        return _http(b"", status="406 Not packed")
+
+    conn, _requests = service(answer)
+    assert _over_the_wire(conn).items[0].name == "Café"
+
+
+PACKED = gzip.compress(PLAIN.encode())
+
+
+@pytest.mark.parametrize(
+    "packed_badly",
+    [
+        _http(PACKED, f"Content-Length: {len(PLAIN.encode())}", length=False),
+        _http(PACKED),
+        _http(gzip.compress(PACKED), "Content-Encoding: gzip"),
+        _http(gzip.compress(PLAIN.encode()[:20]) + gzip.compress(b"x"), "Content-Encoding: gzip"),
+        _http(PACKED, "Content-Encoding: gzip", "Content-Encoding: gzip"),
+        _http(PACKED[:20] + b"?" * 30, "Content-Encoding: gzip"),
+    ],
+    ids=["length of the plain list", "not said", "twice", "in two parts", "said twice", "broken"],
+)
+def test_a_service_that_packs_badly_is_asked_for_the_plain_list(
+    service: Any, packed_badly: bytes
+) -> None:
+    conn, requests = service(
+        lambda request: (
+            packed_badly if b"gzip" in request.lower() else _http(PLAIN.encode(), status="200 OK")
+        )
+    )
+    assert _over_the_wire(conn).items[0].name == "Café"
+    assert len(requests) == 2
+
+
+def test_a_slow_list_is_waited_for_and_a_silent_service_is_not(
+    service: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supplier_feed, "SILENCE_TIMEOUT_SECONDS", 1.0)
+    whole = _http(PLAIN.encode())
+    piece = len(whole) // 5 + 1
+
+    def slowly(_request: bytes, conn: ssl.SSLSocket) -> None:
+        for start in range(0, len(whole), piece):
+            conn.sendall(whole[start : start + piece])
+            base.time.sleep(0.4)
+
+    conn, requests = service(slowly)
+    begun = base.time.monotonic()
+    assert len(_over_the_wire(conn).items) == 1
+    assert (len(requests), base.time.monotonic() - begun > 1.5) == (1, True)
+
+    def silent_once(_request: bytes, conn: ssl.SSLSocket) -> None:
+        if len(requests) == 1:
+            base.time.sleep(2)
+        else:
+            conn.sendall(whole)
+
+    conn, requests = service(silent_once)
+    assert len(_over_the_wire(conn).items) == 1
+    assert len(requests) == 2
+
+
+def test_a_read_ends_well_before_its_claim_does() -> None:
+    """Whatever is read after the claim is thrown away, and a deploy waits two minutes for it."""
+    longest = base.TOTAL_FETCH_DEADLINE_SECONDS + base.BALANCE_FETCH_TIMEOUT_SECONDS
+    assert longest + 30 <= supplier_feed.CLAIM_TTL_SECONDS <= 120
 
 
 def test_a_packed_answer_is_held_to_the_same_limits(service: Any) -> None:

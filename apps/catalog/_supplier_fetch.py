@@ -21,6 +21,7 @@ import zlib
 from urllib.parse import urlencode, urljoin, urlsplit
 
 CHUNK_SIZE = 16_384
+GZIP = b"\x1f\x8b"  # how every packed body begins, and no JSON does
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 ALLOWED_AUTH_PREFIXES = frozenset({"", "Bearer "})
 ALLOWED_AUTH_SCHEMES = frozenset({"", "header", "bearer", "hmac_sha256"})
@@ -107,7 +108,7 @@ def _slash_only(location: str, *, url: str) -> str:
 def _unpacked(body: bytes, encoding: str, *, max_bytes: int) -> tuple[bytes, str]:
     """The body without the packing some services add unasked, or why it cannot be had."""
     if encoding in ("", "identity"):
-        return body, ""
+        return (b"", "encoding") if body.startswith(GZIP) else (body, "")
     if body[:64].decode(json.detect_encoding(body), "ignore").lstrip()[:1] in ("{", "["):
         # Some services write "utf-8" here, or name a packing they have not done.
         return body, ""
@@ -121,6 +122,8 @@ def _unpacked(body: bytes, encoding: str, *, max_bytes: int) -> tuple[bytes, str
         return b"", "encoding"
     if len(plain) > max_bytes:
         return b"", "too_large"
+    if plain.startswith(GZIP) or unpacker.unused_data.startswith(GZIP):
+        return b"", "encoding"
     return (plain, "") if unpacker.eof else (b"", "cut")
 
 
@@ -234,6 +237,7 @@ def main() -> int:
                 header_name: f"{auth_prefix}{api_key}",
                 # Without the second part, a service that calls its JSON something else says 406.
                 "Accept": "application/json, */*;q=0.5",
+                "Accept-Encoding": "gzip" if params.get("packed", True) else "identity",
                 "User-Agent": "PremShop/1.0",
                 "Connection": "close",
             }
