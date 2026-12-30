@@ -1474,6 +1474,62 @@ def test_every_linked_supplier_is_read_again_and_again(suppliers: Suppliers, pla
     assert _now(plan) == (2_320_000, 5, "main")
 
 
+@pytest.mark.parametrize(
+    ("code", "tries", "told_at"),
+    [("timeout", [3, 6, 9, 12, 27], 12), ("auth_failed", [15], 15)],
+)
+def test_a_failure_that_may_pass_is_asked_again_within_minutes(
+    suppliers: Suppliers,
+    plan: Plan,
+    clock: time_machine.Coordinates,
+    code: str,
+    tries: list[int],
+    told_at: int,
+) -> None:
+    """A slow answer is no reason to sell at an old price for a quarter of an hour. A refused key
+    is not asked about more often, and either way the operator hears within that quarter."""
+    _link(plan, suppliers.says("main", 7, 5))
+
+    def asked() -> bool:
+        jobs = supplier_watch.enqueue_due_linked_refreshes()
+        for job in jobs:
+            supplier_feed.run_supplier_refresh_job(job.pk)
+        return bool(jobs)
+
+    clock.shift(timedelta(minutes=15))
+    suppliers.lists["main"] = UpstreamResponse(error_code=code)
+    assert asked()
+    seen, told = [], []
+    for minute in range(1, 28):
+        clock.shift(timedelta(minutes=1))
+        if asked():
+            seen.append(minute)
+        if SupplierAlert.objects.exists():
+            told.append(minute)
+    assert (seen[: len(tries)], told[0]) == (tries, told_at)
+    assert SupplierAlert.objects.get().kind == "supplier_unverified"
+
+
+def test_a_supplier_that_answers_the_second_time_troubles_nobody(
+    suppliers: Suppliers, plan: Plan, clock: time_machine.Coordinates
+) -> None:
+    _link(plan, suppliers.says("main", 7, 5))
+    clock.shift(timedelta(minutes=15))
+    answer, suppliers.lists["main"] = suppliers.lists["main"], UpstreamResponse(
+        error_code="timeout"
+    )
+    for minutes in (0, 3):
+        clock.shift(timedelta(minutes=minutes))
+        (job,) = supplier_watch.enqueue_due_linked_refreshes()
+        supplier_feed.run_supplier_refresh_job(job.pk)
+        answer[0]["price"] = 8  # type: ignore[index, call-overload]
+        suppliers.lists["main"] = answer
+    assert _now(plan) == (2_320_000, 5, "main")
+    assert not SupplierAlert.objects.filter(plan=None).exists()
+    clock.shift(timedelta(minutes=14))
+    assert supplier_watch.enqueue_due_linked_refreshes() == [], "back to its own interval"
+
+
 def test_the_program_does_all_of_it_every_minute_by_itself(
     suppliers: Suppliers, plan: Plan, settings: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
