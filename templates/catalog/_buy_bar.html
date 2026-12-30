@@ -6,6 +6,6 @@ cannot buy, so it gets none.
 {% endcomment %}{% if not snapshot and product.status != "unavailable" %}
 <section class="buy-bar" aria-label="خرید سریع" data-buy-bar hidden>
   <p class="buy-bar__plan"><span class="buy-bar__title"><bdi></bdi></span><span class="price"></span></p>
-  <button type="submit" form="buy-form" class="btn btn--primary">افزودن به سبد خرید</button>
+  <button type="submit" form="buy-form" class="btn btn--primary" aria-describedby="important-note">افزودن به سبد خرید</button>
 </section>
 {% endif %}

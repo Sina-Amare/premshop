@@ -283,6 +283,14 @@ class ProductRowsFormSet(NewerRowsFormSet):
         return form.instance.pk is not None or form.has_changed()
 
 
+class OneParagraphWidget(UnfoldAdminTextareaWidget):
+    """Shown to the customer as one paragraph, so its lines are joined before they are counted."""
+
+    def value_from_datadict(self, data: Any, files: Any, name: str) -> str | None:
+        value = super().value_from_datadict(data, files, name)
+        return None if value is None else " ".join(value.split())
+
+
 class ProductForm(KeepsNewerValues):
     """The product's own fields; Product.clean() asks the publishing rule of them.
 
@@ -298,7 +306,10 @@ class ProductForm(KeepsNewerValues):
     plans_on_page: ClassVar[bool] = True
 
     class Meta:
-        widgets = {"additional_categories": UnfoldAdminCheckboxSelectMultipleWidget}
+        widgets = {
+            "additional_categories": UnfoldAdminCheckboxSelectMultipleWidget,
+            "important_note": OneParagraphWidget(attrs={"rows": 3}),
+        }
         # Said here and not on the model, where a changed word is a migration.
         help_texts = {
             "renewable": _(
@@ -313,6 +324,15 @@ class ProductForm(KeepsNewerValues):
             "refund_note": _(
                 "اگر شرایط بازگشت وجه این محصول با بقیه‌ی فروشگاه فرق دارد، فرقش را در "
                 "یک جمله بنویسید."
+            ),
+            "important_note": _(
+                "مشتری این را بالای دکمه‌ی خرید، در سبد خرید و کنار سفارشش می‌بیند. اگر "
+                "نکته‌ای ندارید، خالی بگذارید."
+            ),
+            "official_price_image": _(
+                "عکس قیمت در سایت سازنده، برای همه‌ی پلن‌ها. مشتری آن را کنار «قیمت رسمی» پلن "
+                "می‌بیند، پس آن قیمت را هم بنویسید. فقط بخش قیمت در عکس باشد تا روی موبایل "
+                "خوانده شود."
             ),
             # What the date is for stands in the note under it (placements.py).
             "facts_checked_on": "",
@@ -404,6 +424,7 @@ OWN_TERMS = (
             ("warranty", "renewable"),
             "delivery_note",
             "refund_note",
+            "important_note",
             "usage_notes",
             "delivery_template",
         ],
@@ -422,6 +443,21 @@ class PlanForm(KeepsNewerValues):
     class Meta:
         # Said here and not on the model, where a changed word is a migration.
         labels = {"is_available": _("در حال فروش")}
+        # Dollars and cents, where every other price of the panel is a whole toman.
+        widgets = {
+            "official_price_usd": UnfoldAdminTextInputWidget(
+                attrs={"inputmode": "decimal", "dir": "ltr", "data-format": "decimal"}
+            ),
+            "important_note": OneParagraphWidget(attrs={"rows": 3}),
+        }
+        error_messages = {
+            "official_price_usd": {
+                "invalid": _("فقط عدد بنویسید، مثل 19.99."),
+                "max_digits": _("عدد خیلی بزرگ است."),
+                "max_whole_digits": _("عدد خیلی بزرگ است."),
+                "max_decimal_places": _("تا دو رقم اعشار بنویسید."),
+            }
+        }
         help_texts = {
             "duration_days": _(
                 "برای گیفت کارت یا لایسنس دائمی که تاریخ پایان ندارد، خالی بگذارید."
@@ -429,6 +465,10 @@ class PlanForm(KeepsNewerValues):
             "cost_price": _("سود فروش با این عدد حساب می‌شود. مشتری آن را نمی‌بیند."),
             "min_profit": _(
                 "اگر سود از این کمتر شود، قیمت فروش خودش بالا می‌رود. اگر نمی‌خواهید، خالی بگذارید."
+            ),
+            "official_price_usd": _(
+                "قیمت همین مدت در سایت سازنده. مشتری آن را وقتی می‌بیند که نرخ تتر ثبت شده باشد "
+                "و این قیمت به تومان از قیمت ما بیشتر باشد."
             ),
             "promo_starts_at": _("اگر تخفیف باید همین حالا شروع شود، خالی بگذارید."),
             "promo_ends_at": _(
@@ -453,6 +493,7 @@ class PlanForm(KeepsNewerValues):
                 "نوشته‌اید، متن محصول برای این پلن نشان داده نمی‌شود."
             ),
             "refund_note": NOT_FOR_THIS_PLAN,
+            "important_note": NOT_FOR_THIS_PLAN,
             "usage_notes": NOT_FOR_THIS_PLAN,
             "delivery_template": _("این یادداشت را موقع تحویل سفارش، کنار فرم تحویل می‌بینید."),
         }
@@ -648,7 +689,7 @@ class PlanInline(StackedInline):
             {
                 "fields": [
                     ("title", "duration_days"),
-                    ("cost_price", "sale_price", "min_profit"),
+                    ("cost_price", "sale_price", "min_profit", "official_price_usd"),
                     ("stock_version", "stock_quantity", "max_quantity", "is_available"),
                     # A row of its own: Unfold hides the whole row that holds
                     # the ordering field, and while it shared one with title
@@ -1237,6 +1278,7 @@ class ProductAdmin(
                 "fields": [
                     ("delivery_type", "delivery_hours"),
                     ("warranty", "renewable"),
+                    "important_note",
                     "delivery_note",
                     "delivery_template",
                 ],
@@ -1261,7 +1303,13 @@ class ProductAdmin(
                 "classes": ["section-terms", "folded"],
             },
         ),
-        (_("تصویر و رنگ"), {"fields": ["image", "brand_colour"], "classes": ["section-media"]}),
+        (
+            _("تصویر و رنگ"),
+            {
+                "fields": ["image", "brand_colour", "official_price_image"],
+                "classes": ["section-media"],
+            },
+        ),
         (_("نام‌های جستجو"), {"fields": ["aliases"], "classes": ["section-aliases", "folded"]}),
         (
             _("نمایش در نتایج جستجو"),
@@ -2205,7 +2253,10 @@ class PlanAdmin(
     stock_levels = staticmethod(stock_levels)
     fieldsets = [
         (_("پلن"), {"fields": ["product", ("title", "duration_days"), "sort_order"]}),
-        (_("قیمت"), {"fields": [("cost_price", "sale_price", "min_profit")]}),
+        (
+            _("قیمت"),
+            {"fields": [("cost_price", "sale_price", "min_profit", "official_price_usd")]},
+        ),
         (
             _("قیمت تخفیفی"),
             {

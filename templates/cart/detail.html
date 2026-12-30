@@ -48,6 +48,7 @@
           {% endif %}
           <form method="post" action="{% url 'cart-remove' %}" class="cart-remove-form">{% csrf_token %}<input type="hidden" name="plan" value="{{ line.plan_id }}"><button type="submit" class="cart-remove" aria-label="حذف {% if line.plan %}{{ line.plan.product.name }}، {{ line.plan.title }}{% else %}سرویس ناموجود{% endif %}">{% include 'storefront/icon.html' with name='trash' %}<span>حذف</span></button></form>
         </div>
+        {% if line.plan.terms.important_note %}{% include 'storefront/notice.html' with tone='info' css='cart-line__note' label='نکته‌ی مهم:' body=line.plan.terms.important_note|bdi only %}{% endif %}
         <p class="notice cart-line__error" data-notice="error" role="alert" hidden>{% include 'storefront/notice_cue.html' with tone='error' only %}<span data-notice-body></span></p>
       </article>
     {% endfor %}

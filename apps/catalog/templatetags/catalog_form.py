@@ -15,7 +15,7 @@ from apps.catalog import form_layout
 from apps.catalog.admin_guide import manage_supply_url
 from apps.catalog.admin_lists import unsupplied
 from apps.catalog.models import Plan, ProductQuestion, ProductSection
-from apps.core.formatting import panel_jalali, panel_moment, panel_toman, to_panel_digits
+from apps.core.formatting import panel_decimal, panel_jalali, panel_moment, to_panel_digits
 from apps.core.panel_links import page_address
 
 register = template.Library()
@@ -47,7 +47,7 @@ def kept_value(field: Any) -> str:
 
 def _written(value: Any) -> str:
     if isinstance(value, Decimal):
-        return panel_toman(value, with_unit=False)
+        return panel_decimal(value)
     if isinstance(value, int) and not isinstance(value, bool):
         return to_panel_digits(value)
     if isinstance(value, datetime):

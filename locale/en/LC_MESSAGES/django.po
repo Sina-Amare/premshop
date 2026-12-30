@@ -10264,3 +10264,39 @@ msgstr "Customers see this text in place of “Delivery within … hours”. A p
 
 msgid "اگر محصول این متن را دارد ولی این پلن نباید، «موضوعیت ندارد» بنویسید."
 msgstr "If the product has this text and this plan should not, enter the Persian for “not applicable”."
+
+msgid "نکته‌ی مهم پیش از خرید"
+msgstr "Important note before buying"
+
+msgid "مشتری این را بالای دکمه‌ی خرید، در سبد خرید و کنار سفارشش می‌بیند. اگر نکته‌ای ندارید، خالی بگذارید."
+msgstr "Customers see this above the buy button, in the cart and with their order. Leave it empty if there is nothing to note."
+
+msgid "بالای دکمه‌ی خرید در صفحه‌ی محصول"
+msgstr "Above the buy button on the product page"
+
+msgid "قیمت رسمی (دلار)"
+msgstr "Official price (USD)"
+
+msgid "قیمت همین مدت در سایت سازنده. مشتری آن را وقتی می‌بیند که نرخ تتر ثبت شده باشد و این قیمت به تومان از قیمت ما بیشتر باشد."
+msgstr "The price of this same length on the maker’s site. Customers see it when the Tether rate is set and it comes to more in toman than our price."
+
+msgid "فقط عدد بنویسید، مثل 19.99."
+msgstr "Enter a number only, such as 19.99."
+
+msgid "قیمت رسمی باید بیشتر از صفر باشد."
+msgstr "The official price must be above zero."
+
+msgid "تا دو رقم اعشار بنویسید."
+msgstr "Enter at most two decimal places."
+
+msgid "کنار قیمت ما، بالای دکمه‌ی خرید"
+msgstr "Beside our price, above the buy button"
+
+msgid "عکس قیمت رسمی"
+msgstr "Picture of the official price"
+
+msgid "عکس قیمت در سایت سازنده، برای همه‌ی پلن‌ها. مشتری آن را کنار «قیمت رسمی» پلن می‌بیند، پس آن قیمت را هم بنویسید. فقط بخش قیمت در عکس باشد تا روی موبایل خوانده شود."
+msgstr "The price on the maker’s site, one picture for every plan. Customers see it beside a plan’s official price, so enter that price too. Crop it to the price so it can be read on a phone."
+
+msgid "کنار قیمت رسمی، بالای دکمه‌ی خرید"
+msgstr "Beside the official price, above the buy button"

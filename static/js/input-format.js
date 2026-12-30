@@ -16,6 +16,8 @@
     amount: /[^0-9.\-]/g,
     // A panel number or price: the same, ungrouped, for a field that reads plain digits.
     number: /[^0-9.\-]/g,
+    // A price with cents: a comma or a space stays too, for the server to refuse. Dropped, 19,99 read as 1999.
+    decimal: /[^0-9.,\s\-]/g,
     phone: /[^0-9+]/g,
     date: /[^0-9\/]/g,
     time: /[^0-9:]/g,
@@ -72,6 +74,7 @@
     s = latinDigits(s);
     if (kind === 'date') s = s.replace(/[-.]/g, '/');
     if (kind === 'amount' || kind === 'number') s = s.replace(/٫/g, '.');
+    if (kind === 'decimal') s = s.replace(/[٫\/]/g, '.').replace(/[٬،]/g, ',');
     s = s.replace(DROP[kind], '');
     if (kind === 'email' || kind === 'username') s = s.trim();
     if (kind === 'phone') s = s.charAt(0) + s.slice(1).replace(/\+/g, '');
@@ -206,13 +209,15 @@
     var value = clean(kind, typed);
     if (value === typed) return;
     var caret = caretOf(field);
-    var kept = caret == null ? 0 : clean(kind, typed.slice(0, caret)).replace(/,/g, '').length;
+    var before = caret == null ? '' : clean(kind, typed.slice(0, caret));
+    // Only in an amount are the commas ours. Anywhere else one was typed, and counts.
+    var kept = (kind === 'amount' ? before.replace(/,/g, '') : before).length;
     field.value = value;
     if (caret == null) return;
     // The caret stays after the same characters it followed, whatever was dropped or grouped.
     var at = 0;
     for (var seen = 0; at < value.length && seen < kept; at++) {
-      if (value.charAt(at) !== ',') seen++;
+      if (kind !== 'amount' || value.charAt(at) !== ',') seen++;
     }
     setRange(field, at);
   });

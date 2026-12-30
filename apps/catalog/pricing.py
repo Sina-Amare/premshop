@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 
 THOUSAND = Decimal("1E3")
+TEN_THOUSAND = Decimal("1E4")
 # The largest whole thousand a price column holds.
 MAX_PRICE = Decimal("999999999000")
 
@@ -64,6 +65,26 @@ def is_dearer_for_now(plan: Plan, price: Decimal) -> bool:
     """Whether ``price``, as the site asks it, comes down when the supplier that stands in goes."""
     before = plan.cost_before_stopgap
     return before is not None and before < plan.cost_price and price > plan.sale_price
+
+
+def usdt_rate(plans: Iterable[Plan]) -> Decimal | None:
+    """The shop's Tether rate, read only where one of `plans` has a price in dollars."""
+    from apps.catalog.models import SupplierSettings
+
+    if not any(plan.official_price_usd for plan in plans):
+        return None
+    rates = SupplierSettings.objects.filter(pk=1).values_list("usdt_rate_toman", flat=True)
+    return rates.first()
+
+
+def official_toman(plan: Plan, rate: Decimal | None, at: datetime | None = None) -> Decimal | None:
+    """What the maker asks for the plan, in toman to the nearest 10,000. None where the price or
+    the rate is unknown, and where a customer pays no less than that here."""
+    if not plan.official_price_usd or not rate:
+        return None
+    exact = plan.official_price_usd * rate
+    toman = Decimal(int(exact.quantize(TEN_THOUSAND, rounding=ROUND_HALF_UP)))
+    return toman if min(exact, toman) > effective_price(plan, at) else None
 
 
 class MonthlyPrice(NamedTuple):

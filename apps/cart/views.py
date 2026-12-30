@@ -12,7 +12,8 @@ from redis.exceptions import RedisError
 
 from apps.cart import services
 from apps.catalog.models import Plan, Product
-from apps.catalog.templatetags.prices import monthly_price_key
+from apps.catalog.pricing import usdt_rate
+from apps.catalog.templatetags.prices import monthly_price_key, official_price_key
 from apps.core import ratelimit
 from apps.core.formatting import format_toman, to_persian_digits
 from apps.orders import holiday
@@ -129,6 +130,7 @@ def _change(request: HttpRequest, operation: Callable[..., object]) -> HttpRespo
 def _state(request: HttpRequest, plans: list[Plan]) -> dict[str, object]:
     count = services.cart_count(request)
     cart = services.get_cart(request)
+    rate = usdt_rate(plans)
     return {
         "revision": cart.updated_at.isoformat() if cart else "",
         "count": count,
@@ -153,6 +155,10 @@ def _state(request: HttpRequest, plans: list[Plan]) -> dict[str, object]:
                     "catalog/_monthly_price.html", {"plan": option.plan, "plans": plans}
                 ).strip(),
                 "monthly_key": monthly_price_key(option.plan, plans),
+                "official_html": render_to_string(
+                    "catalog/_official_price.html", {"plan": option.plan, "rate": rate}
+                ).strip(),
+                "official_key": official_price_key(option.plan, rate),
                 "price_key": (
                     format_toman(option.plan.effective_price, with_unit=False)
                     + "|"
@@ -176,7 +182,11 @@ def availability(request: HttpRequest) -> HttpResponse:
     values = request.GET.getlist("plan")
     if len(values) > 50 or any(not value.isdecimal() or len(value) > 10 for value in values):
         return JsonResponse({"message": "صفحه را دوباره باز کنید."}, status=400)
-    plans = list(Plan.objects.filter(pk__in=values, product__in=Product.objects.public()))
+    plans = list(
+        Plan.objects.filter(pk__in=values, product__in=Product.objects.public()).select_related(
+            "product"
+        )
+    )
     return JsonResponse(_state(request, plans))
 
 

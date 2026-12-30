@@ -9,7 +9,8 @@ from django import template
 from django.utils import timezone
 
 from apps.catalog.models import Plan, Product
-from apps.catalog.pricing import effective_price, monthly_price
+from apps.catalog.pricing import effective_price, monthly_price, official_toman
+from apps.core.formatting import to_persian_digits
 
 register = template.Library()
 
@@ -72,6 +73,40 @@ def monthly_price_steps(plan: Plan, plans: list[Plan]) -> list[dict[str, Any]]:
             steps[-1]["until"] = int(moment.timestamp())
         steps.append({"value": value, "left": None})
     return steps if any(step["value"] for step in steps) else []
+
+
+@register.filter
+def official_price_steps(plan: Plan, rate: Decimal | None) -> list[dict[str, Any]]:
+    """The maker's price in toman beside ours, now and after the plan's discount ends. A moment
+    at which there is nothing to compare has no step."""
+    if not plan.is_in_stock:
+        return []
+    now = timezone.now()
+    ends = plan.promo_ends_at
+    discounted = plan.promo_price is not None and plan.promo_window_open_at(now)
+    steps: list[dict[str, Any]] = []
+    for moment in [now, ends] if discounted and ends else [now]:
+        if toman := official_toman(plan, rate, at=moment):
+            steps.append({"toman": toman, "price": effective_price(plan, at=moment)})
+    if steps and discounted and ends:
+        steps[0]["left"] = max(0, int((ends - now).total_seconds()))
+        steps[0]["until"] = int(ends.timestamp())
+    return steps
+
+
+@register.filter
+def official_price_key(plan: Plan, rate: Decimal | None) -> str:
+    """What the comparison shows and until when, for the poll to redraw it only on a change."""
+    steps = official_price_steps(plan, rate)
+    figures = ["{toman}/{price}@{}".format(step.get("until", ""), **step) for step in steps]
+    # A picture not saved yet, in the panel's preview, has no name.
+    picture = getattr(plan.product.official_price_image, "name", None) or ""
+    return " ".join([f"{plan.official_price_usd}", picture, *figures])
+
+
+@register.filter
+def dollars(value: Decimal) -> str:
+    return to_persian_digits(f"{value.normalize():,f}".replace(".", "٫")) + " دلار"
 
 
 @register.filter

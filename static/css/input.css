@@ -800,8 +800,9 @@
   .tile--lg.tile--mono { font-size: 28px; }
 
   /* --- Product page ---------------------------------------------------------- */
+  /* Rows: a buy box taller than the text beside it leaves its room under the text, not over it. */
   .pdp { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: var(--spacing-5) var(--spacing-7);
-         grid-template-areas: "head buy" "main buy"; align-items: start; }
+         grid-template-areas: "head buy" "main buy"; grid-template-rows: auto 1fr; align-items: start; }
   .pdp__head { grid-area: head; }
   .pdp__main { grid-area: main; }
   .pdp__buy { grid-area: buy; align-self: start; }
@@ -834,7 +835,7 @@
   .pdp__checked { margin: var(--spacing-6) 0 0; }
   .pdp__img { display: block; max-inline-size: 100%; block-size: auto; margin-block-start: var(--spacing-4);
               border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
-  .pdp__buy { position: sticky; top: calc(var(--hdr-h) + var(--spacing-5)); }
+  .pdp__buy { position: sticky; top: min(calc(var(--hdr-h) + var(--spacing-5)), calc(100vh - var(--buy-h, 0px) - var(--spacing-5))); }
   @media (max-width: 900px) {
     .pdp { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "buy" "main"; }
     .pdp__buy { position: static; }
