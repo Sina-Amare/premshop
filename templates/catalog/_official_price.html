@@ -1,0 +1,15 @@
+{% load fa prices %}{% comment %}
+What the maker asks for this plan and what that is in toman, beside our price. It is no old price
+of ours, so it is never struck through or counted as a discount. With a discount running there is a
+step for after it, which the countdown brings in (`data-promotion`, deadlines.js). A new rate or
+price comes with the availability poll, which redraws the wrapper when its key changes (cart.js).
+Params: plan, rate, hidden.
+{% endcomment %}{% if plan.official_price_usd or snapshot %}<div data-plan-terms="{{ plan.pk }}" data-official-key="{{ plan|official_price_key:rate }}"{% if snapshot %} data-preview-row="{{ plan.preview_key }}" data-preview-field="official_price_usd"{% endif %}{% if hidden %} hidden{% endif %}>
+{% for step in plan|official_price_steps:rate %}<div class="official" data-promotion{% if step.left is not None %} data-left="{{ step.left }}"{% endif %}{% if not forloop.first %} hidden{% endif %}>
+  <dl>
+    <div><dt>قیمت رسمی</dt><dd><b>{{ plan.official_price_usd|dollars }}</b> <span>حدود {{ step.toman|toman }}</span></dd></div>
+    <div><dt>قیمت پرم‌شاپ</dt><dd><b>{{ step.price|toman }}</b></dd></div>
+  </dl>
+  {% if plan.product.official_price_image %}<a class="official__picture" href="{{ plan.product.official_price_image.url }}" target="_blank" rel="noopener" data-official-picture{% if snapshot %} data-preview-field="official_price_image"{% endif %}>{% include 'storefront/icon.html' with name='frame' only %}<span>دیدن عکس قیمت رسمی</span></a>{% endif %}
+</div>{% endfor %}
+</div>{% endif %}

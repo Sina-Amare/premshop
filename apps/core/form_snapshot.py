@@ -40,6 +40,7 @@ from django.utils.translation import gettext_lazy as _
 from unfold.forms import PaginationInlineFormSet
 
 from apps.core.formatting import (
+    panel_decimal,
     panel_jalali,
     panel_join,
     panel_moment,
@@ -107,7 +108,9 @@ def shown(row: models.Model, name: str) -> str:
     if isinstance(value, bool):
         return gettext("بله") if value else gettext("خیر")
     if isinstance(value, Decimal):
-        return panel_toman(value)
+        # Only a price in dollars has a fraction.
+        in_dollars = cast(Any, row._meta.get_field(name)).decimal_places
+        return panel_decimal(value) if in_dollars else panel_toman(value)
     if isinstance(value, datetime):
         return panel_moment(value)
     if isinstance(value, date):

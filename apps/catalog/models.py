@@ -778,6 +778,7 @@ class Product(ChecksNameTheirField, models.Model):
         "card_tags",
         "usage_notes",
         "refund_note",
+        "important_note",
         "delivery_note",
         "seo_title",
         "seo_description",
@@ -847,6 +848,10 @@ class Product(ChecksNameTheirField, models.Model):
         help_text=_(
             "لوگوی محصول، PNG،\u200f JPEG یا WebP. مربع، با حاشیه‌ی شفاف. سایت آن را در اندازه‌ی ثابت نشان می‌دهد."
         ),
+    )
+    # The maker's own price page. Shown from a plan's official price, never without one.
+    official_price_image = ReencodedImageField(
+        _("عکس قیمت رسمی"), upload_to="official-prices/", null=True, blank=True, webp=True
     )
     brand_colour = models.CharField(
         _("رنگ برند"),
@@ -928,6 +933,13 @@ class Product(ChecksNameTheirField, models.Model):
         blank=True,
         default="",
         help_text=_("فقط تفاوت با شرایط بازگشت وجه فروشگاه، در یک جمله."),
+    )
+    # What a buyer must know before paying.
+    important_note = models.CharField(
+        _("نکته‌ی مهم پیش از خرید"),
+        max_length=300,
+        blank=True,
+        default="",
     )
     sources = models.TextField(
         _("منبع‌ها"),
@@ -1403,6 +1415,15 @@ class Plan(ChecksNameTheirField, PageRow):
         blank=True,
         help_text=_("باید از قیمت فروش کمتر باشد."),
     )
+    # What the maker asks for this same length. No price of ours: it is only shown beside it, so
+    # it is not in PRICE_FIELDS (`pricing.official_toman`).
+    official_price_usd = models.DecimalField(
+        _("قیمت رسمی (دلار)"),
+        max_digits=7,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
     promo_starts_at = models.DateTimeField(
         _("شروع تخفیف"),
         null=True,
@@ -1505,6 +1526,9 @@ class Plan(ChecksNameTheirField, PageRow):
     renewable = models.BooleanField(_("قابل تمدید"), null=True, blank=True)
     delivery_note = models.CharField(_("متن دلخواه مهلت"), max_length=120, blank=True, default="")
     refund_note = models.CharField(_("استثنای بازگشت وجه"), max_length=300, blank=True, default="")
+    important_note = models.CharField(
+        _("نکته‌ی مهم پیش از خرید"), max_length=300, blank=True, default=""
+    )
     usage_notes = models.TextField(_("نکات استفاده"), blank=True, default="")
     delivery_template = models.TextField(_("قالب تحویل"), blank=True, default="")
 
@@ -1515,6 +1539,7 @@ class Plan(ChecksNameTheirField, PageRow):
         "renewable",
         "delivery_note",
         "refund_note",
+        "important_note",
         "usage_notes",
         "delivery_template",
     )
@@ -1523,6 +1548,7 @@ class Plan(ChecksNameTheirField, PageRow):
         "customer_input_label",
         "delivery_note",
         "refund_note",
+        "important_note",
         "usage_notes",
     )
     # The field the operator would change to satisfy each CHECK.
@@ -1538,6 +1564,7 @@ class Plan(ChecksNameTheirField, PageRow):
         "plan_input_type_known": "input_type",
         "plan_reviewed_input_consistent": "input_type",
         "plan_delivery_hours_1_to_48": "delivery_hours",
+        "plan_official_price_positive": "official_price_usd",
     }
 
     class Meta:
@@ -1630,6 +1657,11 @@ class Plan(ChecksNameTheirField, PageRow):
                 | (Q(delivery_hours__gte=1) & Q(delivery_hours__lte=48)),
                 name="plan_delivery_hours_1_to_48",
                 violation_error_message=_("مهلت تحویل باید بین ۱ تا ۴۸ ساعت باشد."),
+            ),
+            models.CheckConstraint(
+                condition=Q(official_price_usd__isnull=True) | Q(official_price_usd__gt=0),
+                name="plan_official_price_positive",
+                violation_error_message=_("قیمت رسمی باید بیشتر از صفر باشد."),
             ),
         ]
 

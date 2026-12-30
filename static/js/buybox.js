@@ -116,6 +116,20 @@
       applyPlan();
     });
   });
+  // The maker's own price page, large. Without this, or in a new tab, its link opens the file.
+  var picture = document.getElementById('official-picture');
+  if (picture && picture.showModal) {
+    form.addEventListener('click', function (event) {
+      if (!event.target.closest('[data-official-picture]') || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault();
+      picture.showModal();
+      document.body.classList.add('quick-plans-open');
+    });
+    picture.querySelector('button').addEventListener('click', function () { picture.close(); });
+    // A click beside the sheet lands on the dialog itself: its children fill it.
+    picture.addEventListener('click', function (event) { if (event.target === picture) picture.close(); });
+    picture.addEventListener('close', function () { document.body.classList.remove('quick-plans-open'); });
+  }
   applyPlan();
   // Coming back to the page, the browser restores the choice only after this script.
   window.addEventListener('pageshow', applyPlan);

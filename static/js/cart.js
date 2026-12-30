@@ -144,6 +144,14 @@
         if (unavailable) unavailable.hidden = !radio.disabled;
         const monthly = row.querySelector('[data-plan-monthly]');
         if (option && monthly && monthly.dataset.monthlyKey !== option.monthly_key) monthly.outerHTML = option.monthly_html;
+        const official = form.querySelector(`[data-official-key][data-plan-terms="${radio.value}"]`);
+        if (option && official && official.dataset.officialKey !== option.official_key) {
+          const fresh = document.createElement('template');
+          fresh.innerHTML = option.official_html;
+          // Which plan is chosen is the page's to know (buybox.js).
+          if (fresh.content.firstElementChild) fresh.content.firstElementChild.hidden = official.hidden;
+          official.replaceWith(fresh.content);
+        }
       });
       if (!form.querySelector('[name=plan]:checked:not(:disabled)')) {
         const first = form.querySelector('[name=plan]:not(:disabled)');

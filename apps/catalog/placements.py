@@ -60,6 +60,8 @@ def field_placements(model: str) -> dict[str, tuple[str, str, bool]]:
                     "ندارد، «موضوعیت ندارد» بنویسید تا چیزی نشان داده نشود."
                 ),
             ),
+            ("important_note", "important-note", _("بالای دکمه‌ی خرید در صفحه‌ی محصول")),
+            ("official_price_image", "official-price", _("کنار قیمت رسمی، بالای دکمه‌ی خرید")),
             ("time_sensitive", "", _("مشتری این را در سایت نمی‌بیند.")),
             (
                 "facts_checked_on",
@@ -117,6 +119,8 @@ def field_placements(model: str) -> dict[str, tuple[str, str, bool]]:
             ),
             ("delivery_note", "questions", _("خلاصه‌ی شرایط و توضیح تحویل در صفحه‌ی محصول")),
             ("refund_note,usage_notes", "before-buying", _("بخش «پیش از خرید» در صفحه‌ی محصول")),
+            ("important_note", "important-note", _("بالای دکمه‌ی خرید در صفحه‌ی محصول")),
+            ("official_price_usd", "official-price", _("کنار قیمت ما، بالای دکمه‌ی خرید")),
             ("sort_order", "plans", _("ترتیب پلن‌ها در صفحه‌ی محصول")),
         ],
         "specs": [

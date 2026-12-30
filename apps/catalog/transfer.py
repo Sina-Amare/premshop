@@ -49,13 +49,16 @@ log = logging.getLogger(__name__)
 PRODUCT = (
     *("name", "short_description", "card_tags", "brand_colour", "delivery_type", "aliases"),
     *("warranty", "delivery_hours", "delivery_note", "renewable", "usage_notes", "refund_note"),
-    *("sources", "facts_checked_on", "time_sensitive", "seo_title", "seo_description"),
+    *("important_note", "sources", "facts_checked_on", "time_sensitive"),
+    *("seo_title", "seo_description"),
 )
 PLAN = (
     *("title", "duration_days", "cost_price", "sale_price", "min_profit", "promo_price"),
     *("promo_starts_at", "promo_ends_at", "max_quantity", "input_type", "telegram_required"),
-    *("customer_input_label", "supplier_url"),
+    *("customer_input_label", "supplier_url", "official_price_usd"),
 )
+# The product's own pictures, and what kind of file each is.
+PICTURES = {"image": "product", "official_price_image": "official_price"}
 ROWS: dict[str, tuple[type[models.Model], tuple[str, ...], tuple[str, ...]]] = {
     "sections": (
         ProductSection,
@@ -82,6 +85,7 @@ MAX_ROWS = 100
 # What a file is for: the field that says how large it may be, and where it is kept.
 FILES: dict[str, tuple[type[models.Model], str, str]] = {
     "product": (Product, "image", "products/"),
+    "official_price": (Product, "official_price_image", "official-prices/"),
     "section": (ProductSection, "image", "sections/"),
     "poster": (ProductSection, "poster", "videos/{slug}/"),
     "video": (ProductSection, "video", "videos/{slug}/"),
@@ -131,14 +135,17 @@ def _plain(value: Any) -> Any:
 def _mark(content: dict[str, Any]) -> str:
     """The version a change starts from. The shop itself follows the cost of a supplied plan."""
     kept = {name: value for name, value in content.items() if name not in ("base", "status")}
+    # What is newer than a file made earlier is left out while it is empty: that file has none.
+    for name in ("official_price_image", "important_note"):
+        if not kept.get(name):
+            kept.pop(name, None)
     if "plans" in kept:
-        # A plan's empty terms are left out: a file made before plans had any holds none.
         kept["plans"] = [
             {
                 n: v
                 for n, v in plan.items()
                 if not (n == "cost_price" and plan["supplier_linked"])
-                and not (n in Plan.TERMS and v in ("", None))
+                and not (n in (*Plan.TERMS, "official_price_usd") and v in ("", None))
             }
             for plan in kept["plans"]
         ]
@@ -174,7 +181,7 @@ def product_content(product: Product) -> dict[str, Any]:
         "status": product.status,
         "category": product.category.slug,
         "additional_categories": sorted(c.slug for c in product.additional_categories.all()),
-        **files(product, ("image",)),
+        **files(product, tuple(PICTURES)),
         **told(product, PRODUCT),
         "plans": [
             told(plan, PLAN + Plan.TERMS) | {"supplier_linked": bool(plan.supplier_links.all())}
@@ -366,7 +373,7 @@ def _category(slug: str) -> Category:
 def save_product(content: dict[str, Any]) -> Product:
     """Save one draft as sent. The panel publishes it only after its page was opened again."""
     slug = content["slug"]
-    allowed = {"slug", "base", "status", "category", "additional_categories", "image", "plans"}
+    allowed = {"slug", "base", "status", "category", "additional_categories", "plans", *PICTURES}
     if unknown := set(content) - allowed - set(PRODUCT) - set(ROWS):
         raise Refused(f"unknown in product: {', '.join(sorted(unknown))}")
     content = content | {key: _whole_rows(key, content[key]) for key in ROWS if key in content}
@@ -384,12 +391,14 @@ def save_product(content: dict[str, Any]) -> Product:
             raise Refused(f"its base is now {now['base']}: read it again")
         product = product or Product(slug=slug)
         rows = list(product.sections.all()) if product.pk else []
-        files = [product.image, *(f for row in rows for f in (row.image, row.video, row.poster))]
+        files = [getattr(product, name) for name in PICTURES]
+        files += [f for row in rows for f in (row.image, row.video, row.poster)]
         own = {str(file.name) for file in files if file}
         product.category = _category(content["category"])
         _fill(product, {n: v for n, v in content.items() if n in PRODUCT}, PRODUCT, set())
-        if "image" in content:
-            product.image = _known(content["image"], "product", own)
+        for name, kind in PICTURES.items():
+            if name in content:
+                setattr(product, name, _known(content[name], kind, own))
         product.outside_saved_at = timezone.now()
         product.full_clean()
         product.save()

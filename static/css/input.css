@@ -800,8 +800,9 @@
   .tile--lg.tile--mono { font-size: 28px; }
 
   /* --- Product page ---------------------------------------------------------- */
+  /* Rows: a buy box taller than the text beside it leaves its room under the text, not over it. */
   .pdp { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: var(--spacing-5) var(--spacing-7);
-         grid-template-areas: "head buy" "main buy"; align-items: start; }
+         grid-template-areas: "head buy" "main buy"; grid-template-rows: auto 1fr; align-items: start; }
   .pdp__head { grid-area: head; }
   .pdp__main { grid-area: main; }
   .pdp__buy { grid-area: buy; align-self: start; }

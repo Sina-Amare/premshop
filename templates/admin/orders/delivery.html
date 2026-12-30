@@ -131,6 +131,7 @@ focus. What is typed is stored nowhere before it is recorded: leaving with it as
             {% include "admin/orders/_note_box.html" with action="cancel" %}
             <div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<div class="panel-notice__body">
               {% if mode == "replace" and item.product_snapshot.refund_note %}<p><strong>{% translate "استثنای بازگشت وجه" %}:</strong> {{ item.product_snapshot.refund_note|bdi }}</p>{% endif %}
+              {% if mode == "replace" and item.product_snapshot.important_note %}<p><strong>{% translate "نکته‌ی مهم پیش از خرید" %}:</strong> {{ item.product_snapshot.important_note|bdi }}</p>{% endif %}
               {% if cancel_options.0.2 %}<p><strong>{% translate "مبلغ بازپرداخت" %}: {{ cancel_options.0.2|panel_toman }}</strong></p>
               <p>{% translate "لغو برگشت ندارد و اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم. این مبلغ «در انتظار واریز» می‌ماند تا واریزش را ثبت کنید." %}</p>{% else %}<p><strong>{% translate "مبلغ بازپرداخت: ندارد." %}</strong></p>
               <p>{% translate "لغو برگشت ندارد و اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم." %}</p>{% endif %}

@@ -1124,6 +1124,7 @@ def _snapshot(plan: Plan) -> dict[str, Any]:
         "duration_days": plan.duration_days,
         "usage_notes": terms.usage_notes,
         "refund_note": terms.refund_note,
+        "important_note": terms.important_note,
         "requires_customer_input": plan.requires_customer_input,
         "input_type": plan.input_type,
         "telegram_required": plan.telegram_required,

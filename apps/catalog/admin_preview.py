@@ -172,7 +172,8 @@ class PreviewAdminMixin(ModelAdmin):
                         cache[relation] = (
                             list(getattr(snapshot, relation).all()) if snapshot.pk else []
                         )
-                preview_image(snapshot, "image", form.cleaned_data.get("image"))
+                for name in ("image", "official_price_image"):
+                    preview_image(snapshot, name, form.cleaned_data.get(name))
                 if snapshot.pk is None:
                     snapshot.pk = -1
                 context = product_context(snapshot)

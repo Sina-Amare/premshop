@@ -23,7 +23,7 @@ from apps.catalog.models import (
     ProductQuerySet,
     category_product_count,
 )
-from apps.catalog.pricing import effective_price
+from apps.catalog.pricing import effective_price, usdt_rate
 from apps.catalog.search import without_filler
 from apps.catalog.seo import breadcrumb_schema, product_breadcrumb, product_metadata, website_schema
 from apps.core import ratelimit
@@ -246,6 +246,7 @@ def product_context(obj: Product, *, related: list[Product] | None = None) -> di
         "available_plans": available,
         "any_plan_takes_more_than_one": max(ceilings) > 1,
         "max_quantity": max(ceilings),
+        "usdt_rate": usdt_rate(plans),
         "specs": list(obj.specs.all()),
         "related": related or [],
         # The facts the operator marked important enough to print beside

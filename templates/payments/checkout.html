@@ -85,6 +85,7 @@
             </ul>
             {% if line.plan.terms.usage_notes_shown %}<details><summary>نکات استفاده</summary><div>{{ line.plan.terms.usage_notes_shown|markdown:"" }}</div></details>{% endif %}
             {% if line.snapshot.refund_note %}<details><summary>شرایط لغو و بازگشت وجه</summary><div>{{ line.snapshot.refund_note|markdown:"" }}</div></details>{% endif %}
+            {% if line.snapshot.important_note %}{% include 'storefront/notice.html' with tone='info' css='checkout-telegram' body=line.snapshot.important_note|bdi only %}{% endif %}
             {% if line.snapshot.telegram_required %}{% include 'storefront/notice.html' with tone='info' css='checkout-telegram' body='پس از پرداخت، برای فعال‌سازی باید در تلگرام با پشتیبانی هماهنگ کنید.' only %}{% endif %}
           </article>
           {% endfor %}
