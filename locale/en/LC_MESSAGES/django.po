@@ -10292,8 +10292,8 @@ msgstr "Beside our price, above the buy button"
 msgid "عکس قیمت رسمی"
 msgstr "Picture of the official price"
 
-msgid "عکس قیمت در سایت سازنده، برای همه‌ی پلن‌ها. تا «قیمت رسمی» پلن را ننویسید، مشتری آن را نمی‌بیند. فقط بخش قیمت در عکس باشد تا روی موبایل خوانده شود."
-msgstr "The price on the maker’s site, one picture for every plan. Customers don’t see it until a plan has an official price. Crop it to the price so it can be read on a phone."
+msgid "عکس قیمت در سایت سازنده، برای همه‌ی پلن‌ها. مشتری آن را کنار «قیمت رسمی» پلن می‌بیند و بدون آن قیمت، عکس پنهان می‌ماند. فقط بخش قیمت در عکس باشد تا روی موبایل خوانده شود."
+msgstr "The price on the maker’s site, one picture for every plan. Customers see it beside a plan’s official price; without that price it stays hidden. Crop it to the price so it can be read on a phone."
 
 msgid "کنار قیمت رسمی، بالای دکمه‌ی خرید"
 msgstr "Beside the official price, above the buy button"

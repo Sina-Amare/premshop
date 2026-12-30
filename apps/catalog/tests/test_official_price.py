@@ -236,7 +236,7 @@ def test_the_panel_says_when_it_is_shown_and_stores_the_picture_redrawn(
 ) -> None:
     live = catalogue["live"]
     form = client.get(change_url(live)).content.decode()
-    assert "تا «قیمت رسمی» پلن را ننویسید، مشتری آن را نمی‌بیند." in form
+    assert "مشتری آن را کنار «قیمت رسمی» پلن می‌بیند و بدون آن قیمت، عکس پنهان می‌ماند." in form
     assert "اگر به تومان از قیمت ما بیشتر نباشد یا نرخ تتر ثبت نشده باشد" in form
     data = form_of(client, change_url(live))
     upload = SimpleUploadedFile("price.png", picture((3200, 2000)), content_type="image/png")
