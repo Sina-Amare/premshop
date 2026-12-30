@@ -195,19 +195,16 @@ class UserForm(KeepsNewerValues):
     def _taken_by(self, holder: User) -> str:
         """A customer with a new number often signs in with it first, which makes a second
         account: the number is free once that one is gone."""
+        # Plain text: the form's list of errors makes each one a link to its field.
         if holder.is_staff and not cast(User, self.request.user).is_superuser:
             return gettext("این شماره برای حساب دیگری ثبت شده است.")
-        text = gettext("این شماره برای حساب دیگری ثبت شده است و آن حساب سفارشی ندارد.")
-        advice = gettext("اگر حساب همین مشتری است، حذفش کنید و دوباره همین فرم را ذخیره کنید.")
         if holder.orders.exists():
-            text = gettext("این شماره برای حساب دیگری ثبت شده است که سفارش دارد.")
-            advice = gettext("دو حساب را نمی‌شود یکی کرد.")
-        return format_html(
-            '{} <a href="{}">{}</a>. {}',
-            text,
-            reverse("admin:accounts_user_change", args=[holder.pk]),
-            gettext("مشاهده‌ی آن حساب"),
-            advice,
+            return gettext(
+                "این شماره برای حساب دیگری ثبت شده است که سفارش دارد. دو حساب را نمی‌شود یکی کرد."
+            )
+        return gettext(
+            "این شماره برای حساب دیگری ثبت شده است که سفارشی ندارد. اگر حساب همین مشتری است، "
+            "آن را در فهرست کاربران پیدا و حذف کنید، بعد این فرم را دوباره ذخیره کنید."
         )
 
     def clean(self) -> dict[str, Any]:

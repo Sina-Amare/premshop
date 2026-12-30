@@ -78,17 +78,17 @@ def test_a_number_that_is_taken_says_by_whom_and_what_to_do(client, helper):
     customer = User.objects.create_user(phone="09121112233")
     second = User.objects.create_user(phone="09124445566")
     data = {"phone": "09124445566", "is_active": "on", **OWN}
-    page = client.post(change_url(customer), data).content.decode()
-    assert change_url(second) in page and "حذفش کنید" in page
 
+    def said() -> str:
+        [error] = client.post(change_url(customer), data).context["adminform"].form.errors["phone"]
+        return error
+
+    assert "سفارشی ندارد" in said() and "پیدا و حذف کنید" in said()
     Order.objects.create(user=second, subtotal=0, total_amount=0)
-    page = client.post(change_url(customer), data).content.decode()
-    assert change_url(second) in page and "سفارش دارد" in page and "حذفش کنید" not in page
-
-    # An account that enters the panel is the owner's to open.
+    assert "سفارش دارد" in said() and "حذف کنید" not in said()
+    # Of an account that enters the panel only the owner is told more.
     User.objects.filter(pk=second.pk).update(is_staff=True)
-    page = client.post(change_url(customer), data).content.decode()
-    assert change_url(second) not in page and "برای حساب دیگری ثبت شده است" in page
+    assert said() == "این شماره برای حساب دیگری ثبت شده است."
 
     Order.objects.filter(user=second).delete()
     second.delete()

@@ -1959,7 +1959,10 @@ class BannerForm(KeepsNewerValues):
         widgets = {"target": UnfoldAdminTextInputWidget(attrs={"dir": "ltr"})}
         help_texts = {
             "starts_at": _("ساعت به وقت تهران است."),
-            "ends_at": _("ساعت به وقت تهران است."),
+            "ends_at": _(
+                "ساعت به وقت تهران است. اگر می‌خواهید بنر همین حالا برداشته شود، «امروز» و بعد "
+                "«اکنون» را بزنید."
+            ),
         }
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:

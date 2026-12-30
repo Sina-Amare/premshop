@@ -10204,17 +10204,11 @@ msgstr "“%(category)s” is now the main category of %(count)s products."
 msgid "این شماره برای حساب دیگری ثبت شده است."
 msgstr "This number belongs to another account."
 
-msgid "این شماره برای حساب دیگری ثبت شده است و آن حساب سفارشی ندارد."
-msgstr "This number belongs to another account, which has no orders."
+msgid "ساعت به وقت تهران است. اگر می‌خواهید بنر همین حالا برداشته شود، «امروز» و بعد «اکنون» را بزنید."
+msgstr "Times are in Tehran time. To take the banner down right away, press “Today” and then “Now”."
 
-msgid "اگر حساب همین مشتری است، حذفش کنید و دوباره همین فرم را ذخیره کنید."
-msgstr "If it is this customer's, delete it and save this form again."
+msgid "این شماره برای حساب دیگری ثبت شده است که سفارش دارد. دو حساب را نمی‌شود یکی کرد."
+msgstr "This number belongs to another account, which has orders. Two accounts cannot be joined."
 
-msgid "این شماره برای حساب دیگری ثبت شده است که سفارش دارد."
-msgstr "This number belongs to another account, which has orders."
-
-msgid "دو حساب را نمی‌شود یکی کرد."
-msgstr "Two accounts cannot be joined."
-
-msgid "مشاهده‌ی آن حساب"
-msgstr "Open that account"
+msgid "این شماره برای حساب دیگری ثبت شده است که سفارشی ندارد. اگر حساب همین مشتری است، آن را در فهرست کاربران پیدا و حذف کنید، بعد این فرم را دوباره ذخیره کنید."
+msgstr "This number belongs to another account, which has no orders. If it is this customer's, find it in the list of users and delete it, then save this form again."
