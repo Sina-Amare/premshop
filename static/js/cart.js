@@ -145,6 +145,8 @@
         const monthly = row.querySelector('[data-plan-monthly]');
         if (option && monthly && monthly.dataset.monthlyKey !== option.monthly_key) monthly.outerHTML = option.monthly_html;
         const official = form.querySelector(`[data-official-key][data-plan-terms="${radio.value}"]`);
+        // Taken off sale, it has no price of ours to stand beside.
+        if (!option && official) { official.replaceChildren(); official.dataset.officialKey = ''; }
         if (option && official && official.dataset.officialKey !== option.official_key) {
           const fresh = document.createElement('template');
           fresh.innerHTML = option.official_html;

@@ -15,7 +15,11 @@ class Migration(migrations.Migration):
             model_name="plan",
             name="important_note",
             field=models.CharField(
-                blank=True, default="", max_length=300, verbose_name="نکته\u200cی مهم پیش از خرید"
+                blank=True,
+                db_default="",
+                default="",
+                max_length=300,
+                verbose_name="نکته\u200cی مهم پیش از خرید",
             ),
         ),
         migrations.AddField(
@@ -33,7 +37,11 @@ class Migration(migrations.Migration):
             model_name="product",
             name="important_note",
             field=models.CharField(
-                blank=True, default="", max_length=300, verbose_name="نکته\u200cی مهم پیش از خرید"
+                blank=True,
+                db_default="",
+                default="",
+                max_length=300,
+                verbose_name="نکته\u200cی مهم پیش از خرید",
             ),
         ),
         migrations.AddField(

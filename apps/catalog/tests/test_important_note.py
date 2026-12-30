@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import expect
@@ -44,6 +45,16 @@ def said(body: str) -> str:
     return re.sub(r"[\u2066-\u2069]", "", in_sight(body))
 
 
+def test_the_release_before_this_one_can_still_add_a_product_and_a_plan() -> None:
+    """A rollback runs it on this schema, and its inserts name no note (docs/runbooks/deploy.md)."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT table_name FROM information_schema.columns "
+            "WHERE column_name = 'important_note' AND column_default IS NOT NULL"
+        )
+        assert {row[0] for row in cursor} == {"catalog_product", "catalog_plan"}
+
+
 # The product page
 
 
@@ -61,6 +72,10 @@ def test_the_note_stands_between_the_price_and_the_button(
         body.index(mark) for mark in ("buybox__selection", "buybox__important", "buybox__cta")
     ]
     assert places == sorted(places)
+    # It is told from the everyday notices beside it, by eye and by ear.
+    assert "نکته‌ی مهم: " + NOTE in said(body)
+    button = re.search(r"<button[^>]*buybox__cta[^>]*>", body)[0]
+    assert 'aria-describedby="important-note"' in button and 'id="important-note"' in body
 
 
 def test_a_plans_own_note_takes_the_place_of_its_products(
@@ -178,6 +193,24 @@ def test_the_forms_take_the_note_of_the_product_and_of_a_plan(
     assert plan.own_terms == {} and plan.terms.important_note == NOTE
 
 
+def test_a_note_of_several_lines_is_one_paragraph_and_nothing_to_say_is_nothing(
+    client: Client, operator: User, catalogue: dict[str, Product]
+) -> None:
+    live = catalogue["live"]
+    data = form_of(client, change_url(live)) | {"_save": ["1"]}
+    lines = ["ن" * 99, "ن" * 99, "ن" * 100]
+    sent = data | {"important_note": ["\r\n".join(lines)]}
+    assert client.post(change_url(live), sent).status_code == 302
+    live.refresh_from_db()
+    assert live.important_note == " ".join(lines)
+    # What the panel teaches for the notes on use, written here, is shown to no customer.
+    nothing = dict.fromkeys(("important_note", "refund_note"), ["موضوعیت ندارد"])
+    data = form_of(client, change_url(live)) | {"_save": ["1"]} | nothing
+    assert client.post(change_url(live), data).status_code == 302
+    live.refresh_from_db()
+    assert (live.important_note, live.refund_note) == ("", "")
+
+
 def test_a_note_is_300_characters_at_most_and_holds_no_placeholder(
     catalogue: dict[str, Product],
 ) -> None:
@@ -257,3 +290,23 @@ def test_choosing_a_plan_on_a_phone_changes_its_note_and_its_official_price(
         page.locator(".cart-toast a").click()
         expect(page.locator(".cart-line [data-notice=info]").first).to_contain_text("Grok AI")
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
+def test_without_a_script_no_plan_wears_another_plans_note_or_price(
+    browser: Any, live_server: Any, pair: tuple[Plan, Plan]
+) -> None:
+    from apps.catalog.models import SupplierSettings
+
+    first, second = pair
+    SupplierSettings.objects.update_or_create(pk=1, defaults={"usdt_rate_toman": 291_000})
+    give(first, official_price_usd=20, important_note=OWN)
+    with browser.new_context(java_script_enabled=False) as context:
+        page = context.new_page()
+        page.goto(live_server.url + first.product.get_absolute_url())
+        told = page.locator(".buybox__important, .official")
+        expect(told).to_have_count(2)
+        for chosen, shown in ((first, 2), (second, 0), (first, 2)):
+            page.locator(f".plan:has(input[value='{chosen.pk}'])").click()
+            expect(told.locator("visible=true")).to_have_count(shown)

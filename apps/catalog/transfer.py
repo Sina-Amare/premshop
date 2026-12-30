@@ -291,6 +291,18 @@ def _known(ref: str, kind: str, own: set[str]) -> str:
     return path
 
 
+def _in_dollars(plan: dict[str, Any]) -> dict[str, Any]:
+    """Its official price as the shop stores it, however the file writes it: 19.9 or "19.90"."""
+    price = plan.get("official_price_usd")
+    if price in (None, ""):
+        return plan
+    try:
+        price = Plan._meta.get_field("official_price_usd").clean(str(price), None)
+    except ValidationError:
+        return plan  # `_fill` says what is wrong with it.
+    return plan | {"official_price_usd": _plain(price.quantize(Decimal("0.01")))}
+
+
 def _save_plans(product: Product, sent: list[dict[str, Any]]) -> list[int]:
     """Says which plans have another price now."""
     titles = [str(values["title"]).strip() for values in sent]
@@ -377,6 +389,8 @@ def save_product(content: dict[str, Any]) -> Product:
     if unknown := set(content) - allowed - set(PRODUCT) - set(ROWS):
         raise Refused(f"unknown in product: {', '.join(sorted(unknown))}")
     content = content | {key: _whole_rows(key, content[key]) for key in ROWS if key in content}
+    if "plans" in content:
+        content["plans"] = [_in_dollars(plan) for plan in _list(content["plans"], "plans")]
     with transaction.atomic():
         product = Product.objects.select_for_update().filter(slug=slug).first()
         if product is None and not SLUG.fullmatch(slug):
@@ -409,7 +423,7 @@ def save_product(content: dict[str, Any]) -> Product:
             raise Refused("the main category is among the additional ones")
         repriced = []
         if "plans" in content:
-            repriced = _save_plans(product, _list(content["plans"], "plans"))
+            repriced = _save_plans(product, content["plans"])
         for key in ROWS:
             if key in content:
                 _save_rows(product, key, content[key], own)

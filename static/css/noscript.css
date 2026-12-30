@@ -9,3 +9,8 @@
 .buybox__form:not(:has(input[data-telegram]:checked)) #telegram-note {
   display: none !important;
 }
+
+/* Nor do these two follow it. They leave with the plan the server chose: the cart has the rest. */
+.buybox__form:has([name="plan"]:checked:not([checked])) :is(.buybox__official, .buybox__important[data-plan-terms]) {
+  display: none !important;
+}

@@ -940,6 +940,7 @@ class Product(ChecksNameTheirField, models.Model):
         max_length=300,
         blank=True,
         default="",
+        db_default="",
     )
     sources = models.TextField(
         _("منبع‌ها"),
@@ -1061,6 +1062,10 @@ class Product(ChecksNameTheirField, models.Model):
                 errors["slug"] = [
                     _("نام محصول لاتین نیست، پس نامک را خودتان بنویسید، مثل «chatgpt-plus».")
                 ]
+        # The panel asks for this phrase in the notes on use. In these two it would be shown.
+        for name in ("important_note", "refund_note"):
+            if is_not_applicable(getattr(self, name)):
+                setattr(self, name, "")
         collect(errors, check_slug_is_latin, self)
         collect(errors, check_seo_title, self)
         collect(errors, check_no_typed_discount, self, "name", "seo_title", "seo_description")
@@ -1527,7 +1532,7 @@ class Plan(ChecksNameTheirField, PageRow):
     delivery_note = models.CharField(_("متن دلخواه مهلت"), max_length=120, blank=True, default="")
     refund_note = models.CharField(_("استثنای بازگشت وجه"), max_length=300, blank=True, default="")
     important_note = models.CharField(
-        _("نکته‌ی مهم پیش از خرید"), max_length=300, blank=True, default=""
+        _("نکته‌ی مهم پیش از خرید"), max_length=300, blank=True, default="", db_default=""
     )
     usage_notes = models.TextField(_("نکات استفاده"), blank=True, default="")
     delivery_template = models.TextField(_("قالب تحویل"), blank=True, default="")

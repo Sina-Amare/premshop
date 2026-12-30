@@ -33,6 +33,14 @@ SCRIPT = Path(settings.BASE_DIR) / "static" / "js" / "input-format.js"
         ("number", "-10", "-10"),
         ("number", "150000.00", "150000.00"),
         ("number", "1,500,000", "1500000"),
+        # A price with cents: a slash is a point in Iran, and a comma stays for the server to refuse.
+        # Dropped, 19,99 was saved as 1999 dollars.
+        ("decimal", "۱۹٫۹۹", "19.99"),
+        ("decimal", "۱۹/۹۹", "19.99"),
+        ("decimal", "$19.99", "19.99"),
+        ("decimal", "19,99", "19,99"),
+        ("decimal", "۱۹،۹۹", "19,99"),
+        ("decimal", "19 99", "19 99"),
         # A valid Iranian mobile in any server-accepted spelling normalises; a bad paste stays for the server.
         ("phone", "+98 994 123 4567", "09941234567"),
         ("phone", "\u202a+98 (938) 123-45-67\u202c", "09381234567"),

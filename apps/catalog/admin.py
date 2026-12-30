@@ -283,6 +283,14 @@ class ProductRowsFormSet(NewerRowsFormSet):
         return form.instance.pk is not None or form.has_changed()
 
 
+class OneParagraphWidget(UnfoldAdminTextareaWidget):
+    """Shown to the customer as one paragraph, so its lines are joined before they are counted."""
+
+    def value_from_datadict(self, data: Any, files: Any, name: str) -> str | None:
+        value = super().value_from_datadict(data, files, name)
+        return None if value is None else " ".join(value.split())
+
+
 class ProductForm(KeepsNewerValues):
     """The product's own fields; Product.clean() asks the publishing rule of them.
 
@@ -300,7 +308,7 @@ class ProductForm(KeepsNewerValues):
     class Meta:
         widgets = {
             "additional_categories": UnfoldAdminCheckboxSelectMultipleWidget,
-            "important_note": UnfoldAdminTextareaWidget(attrs={"rows": 3}),
+            "important_note": OneParagraphWidget(attrs={"rows": 3}),
         }
         # Said here and not on the model, where a changed word is a migration.
         help_texts = {
@@ -323,8 +331,8 @@ class ProductForm(KeepsNewerValues):
             ),
             "official_price_image": _(
                 "عکس قیمت در سایت سازنده، برای همه‌ی پلن‌ها. مشتری آن را کنار «قیمت رسمی» پلن "
-                "می‌بیند و بدون آن قیمت، عکس پنهان می‌ماند. فقط بخش قیمت در عکس باشد تا روی "
-                "موبایل خوانده شود."
+                "می‌بیند، پس آن قیمت را هم بنویسید. فقط بخش قیمت در عکس باشد تا روی موبایل "
+                "خوانده شود."
             ),
             # What the date is for stands in the note under it (placements.py).
             "facts_checked_on": "",
@@ -438,12 +446,13 @@ class PlanForm(KeepsNewerValues):
         # Dollars and cents, where every other price of the panel is a whole toman.
         widgets = {
             "official_price_usd": UnfoldAdminTextInputWidget(
-                attrs={"inputmode": "decimal", "dir": "ltr", "data-format": "number"}
+                attrs={"inputmode": "decimal", "dir": "ltr", "data-format": "decimal"}
             ),
-            "important_note": UnfoldAdminTextareaWidget(attrs={"rows": 3}),
+            "important_note": OneParagraphWidget(attrs={"rows": 3}),
         }
         error_messages = {
             "official_price_usd": {
+                "invalid": _("فقط عدد بنویسید، مثل 19.99."),
                 "max_digits": _("عدد خیلی بزرگ است."),
                 "max_whole_digits": _("عدد خیلی بزرگ است."),
                 "max_decimal_places": _("تا دو رقم اعشار بنویسید."),
@@ -458,8 +467,8 @@ class PlanForm(KeepsNewerValues):
                 "اگر سود از این کمتر شود، قیمت فروش خودش بالا می‌رود. اگر نمی‌خواهید، خالی بگذارید."
             ),
             "official_price_usd": _(
-                "قیمت همین مدت در سایت سازنده. اگر به تومان از قیمت ما بیشتر نباشد یا نرخ تتر "
-                "ثبت نشده باشد، مشتری آن را نمی‌بیند."
+                "قیمت همین مدت در سایت سازنده. مشتری آن را وقتی می‌بیند که نرخ تتر ثبت شده باشد "
+                "و این قیمت به تومان از قیمت ما بیشتر باشد."
             ),
             "promo_starts_at": _("اگر تخفیف باید همین حالا شروع شود، خالی بگذارید."),
             "promo_ends_at": _(

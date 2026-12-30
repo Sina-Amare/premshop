@@ -16,6 +16,8 @@
     amount: /[^0-9.\-]/g,
     // A panel number or price: the same, ungrouped, for a field that reads plain digits.
     number: /[^0-9.\-]/g,
+    // A price with cents: a comma or a space stays too, for the server to refuse. Dropped, 19,99 read as 1999.
+    decimal: /[^0-9.,\s\-]/g,
     phone: /[^0-9+]/g,
     date: /[^0-9\/]/g,
     time: /[^0-9:]/g,
@@ -72,6 +74,7 @@
     s = latinDigits(s);
     if (kind === 'date') s = s.replace(/[-.]/g, '/');
     if (kind === 'amount' || kind === 'number') s = s.replace(/٫/g, '.');
+    if (kind === 'decimal') s = s.replace(/[٫\/]/g, '.').replace(/[٬،]/g, ',');
     s = s.replace(DROP[kind], '');
     if (kind === 'email' || kind === 'username') s = s.trim();
     if (kind === 'phone') s = s.charAt(0) + s.slice(1).replace(/\+/g, '');

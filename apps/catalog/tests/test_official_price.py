@@ -24,7 +24,7 @@ from playwright.sync_api import expect
 
 from apps.accounts.models import User
 from apps.catalog import transfer
-from apps.catalog.models import Plan, Product, SupplierSettings
+from apps.catalog.models import Plan, Product, ProductSection, SupplierSettings
 from apps.catalog.tests.test_admin import (  # noqa: F401
     catalogue,
     change_url,
@@ -110,6 +110,8 @@ def test_it_is_no_discount_and_no_old_price(client: Client, pair: tuple[Plan, Pl
         (72_000, {"official_price_usd": 20}),
         # The same as here, once rounded.
         (72_300, {"official_price_usd": 20}),
+        # 1,446,500 toman: less than here, though it rounds to 1,450,000.
+        (72_325, {"official_price_usd": 20, "sale_price": 1_449_000}),
     ],
 )
 def test_nothing_is_drawn_when_there_is_nothing_to_say(
@@ -236,8 +238,8 @@ def test_the_panel_says_when_it_is_shown_and_stores_the_picture_redrawn(
 ) -> None:
     live = catalogue["live"]
     form = client.get(change_url(live)).content.decode()
-    assert "مشتری آن را کنار «قیمت رسمی» پلن می‌بیند و بدون آن قیمت، عکس پنهان می‌ماند." in form
-    assert "اگر به تومان از قیمت ما بیشتر نباشد یا نرخ تتر ثبت نشده باشد" in form
+    assert "مشتری آن را کنار «قیمت رسمی» پلن می‌بیند، پس آن قیمت را هم بنویسید." in form
+    assert "نرخ تتر ثبت شده باشد و این قیمت به تومان از قیمت ما بیشتر باشد" in form
     data = form_of(client, change_url(live))
     upload = SimpleUploadedFile("price.png", picture((3200, 2000)), content_type="image/png")
     assert client.post(change_url(live), data | {"official_price_image": upload}).status_code == 302
@@ -361,6 +363,18 @@ def test_a_save_from_outside_carries_the_price_and_the_picture_and_wipes_neither
     saved = transfer.save_product(after | {"name": "Claude Max"})
     assert saved.name == "Claude Max" and saved.official_price_image
     assert str(saved.plans.all()[0].official_price_usd) == "19.99"
+    # However a file writes the price, it is saved, and sent again after a lost answer it is done.
+    for written, kept in ((19.99, "19.99"), ("19.9", "19.90"), (20.5, "20.50"), ("20.00", "20.00")):
+        sent = told()
+        sent["plans"][0]["official_price_usd"] = written
+        for _time in range(2):
+            saved = transfer.save_product(json.loads(json.dumps(sent)))
+            assert str(saved.plans.all()[0].official_price_usd) == kept
+    for wrong in (19.999, "19,99", "19 99"):
+        sent = told()
+        sent["plans"][0]["official_price_usd"] = wrong
+        with pytest.raises(transfer.Refused, match="official_price_usd"):
+            transfer.save_product(sent)
     # A film or another product's logo is no such picture.
     logo = transfer.save_file("claude-pro", "product", picture())
     with pytest.raises(transfer.Refused):
@@ -442,3 +456,37 @@ def test_an_open_page_follows_the_rate(
         rate(None)
         page.clock.run_for(16_000)
         expect(block).to_have_count(0)
+        # Taken off sale, there is no price of ours to compare. Back on sale, there is.
+        rate(291_000)
+        page.clock.run_for(16_000)
+        expect(block).to_contain_text("۵,۸۲۰,۰۰۰")
+        for status, shown in (("unavailable", 0), ("active", 1)):
+            Product.objects.filter(pk=first.product_id).update(status=status)
+            page.clock.run_for(16_000)
+            expect(block).to_have_count(shown)
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
+def test_a_buy_box_taller_than_the_window_still_shows_its_button(
+    browser: Any, live_server: Any, pair: tuple[Plan, Plan]
+) -> None:
+    first, second = pair
+    rate(291_000)
+    for plan in pair:
+        give(plan, official_price_usd=60)
+    product = with_picture(first.product)
+    Product.objects.filter(pk=product.pk).update(
+        important_note="این اشتراک فقط Claude را باز می‌کند. " * 6
+    )
+    ProductSection.objects.create(product=product, kind="benefits", body="متن\n\n" * 120)
+    with browser.new_page(viewport={"width": 1366, "height": 640}) as page:
+        page.goto(live_server.url + product.get_absolute_url())
+        box, button = page.locator(".pdp__buy"), page.locator(".buybox__cta")
+        assert box.bounding_box()["height"] > 640
+        page.evaluate("scrollTo({top: 900, behavior: 'instant'})")
+        expect(button).to_be_in_viewport(ratio=1)
+        # One that fits stays under the header.
+        page.set_viewport_size({"width": 1366, "height": 1300})
+        expect(box).to_be_in_viewport(ratio=1)
+        assert box.bounding_box()["y"] >= page.locator(".v-header").bounding_box()["height"]

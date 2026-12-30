@@ -84,7 +84,7 @@ def official_toman(plan: Plan, rate: Decimal | None, at: datetime | None = None)
         return None
     exact = plan.official_price_usd * rate
     toman = Decimal(int(exact.quantize(TEN_THOUSAND, rounding=ROUND_HALF_UP)))
-    return toman if toman > effective_price(plan, at) else None
+    return toman if min(exact, toman) > effective_price(plan, at) else None
 
 
 class MonthlyPrice(NamedTuple):

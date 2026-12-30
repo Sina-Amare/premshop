@@ -130,6 +130,11 @@
     picture.addEventListener('click', function (event) { if (event.target === picture) picture.close(); });
     picture.addEventListener('close', function () { document.body.classList.remove('quick-plans-open'); });
   }
+  // Taller than the window, the box sticks by its lower end, where the button is (input.css).
+  var box = document.querySelector('.pdp__buy');
+  if (box && window.ResizeObserver) {
+    new ResizeObserver(function () { box.style.setProperty('--buy-h', box.offsetHeight + 'px'); }).observe(box);
+  }
   applyPlan();
   // Coming back to the page, the browser restores the choice only after this script.
   window.addEventListener('pageshow', applyPlan);
