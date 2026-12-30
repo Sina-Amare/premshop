@@ -335,6 +335,21 @@ def test_at_zero_a_plans_title_keeps_its_line_on_a_phone(browser, live_server, d
         context.close()
 
 
+@pytest.mark.parametrize("width", [320, 360])
+def test_a_plans_title_stays_whole_beside_two_long_prices(browser, live_server, discounted, width):
+    """In millions the two prices left the title no room: «۱» over «ماهـ» over «ـه»."""
+    Plan.objects.filter(product__slug="netflix").update(sale_price=3_800_000, promo_price=3_500_000)
+    context = browser.new_context(viewport={"width": width, "height": 844})
+    page = context.new_page()
+    try:
+        page.goto(f"{live_server.url}/p/netflix/")
+        assert page.evaluate(STYLED)
+        assert page.locator(".plan__title bdi").first.evaluate(LINES) == 1
+        assert page.evaluate("document.documentElement.scrollWidth") <= width
+    finally:
+        context.close()
+
+
 # The lines an inline element is set on. Its rectangles are one per bidi run,
 # not one per line, so they are counted by their tops.
 LINES = "e => new Set([...e.getClientRects()].map(r => Math.round(r.top))).size"
