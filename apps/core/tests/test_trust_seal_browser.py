@@ -1,4 +1,4 @@
-"""The seal's picture comes from Enamad's own server, which does not answer from abroad."""
+"""Enamad's own server draws the seal and does not answer from abroad: the shop's copy stands in."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ PIXEL = (
 
 @pytest.mark.parametrize("answer", ["silence", "refusal", "picture"])
 @pytest.mark.usefixtures("seal")
-def test_a_seal_that_does_not_come_leaves_its_name_and_a_finished_page(
+def test_the_seal_is_seen_and_the_page_finishes_whatever_its_server_does(
     browser: Any, live_server: Any, answer: str
 ) -> None:
     def answers(route: Route) -> None:
@@ -36,17 +36,18 @@ def test_a_seal_that_does_not_come_leaves_its_name_and_a_finished_page(
         page.route(f"{HOST}/**", answers)
         page.goto(live_server.url + reverse("faq"), wait_until="domcontentloaded")
         link = page.locator(".v-footer__seal a")
+        picture = link.locator("img")
+        behind = "el => getComputedStyle(el).backgroundImage"
         if answer == "silence":
-            expect(link.locator("img")).to_have_count(1)
             assert page.evaluate("document.readyState") == "interactive", "the tab still loads"
+            assert "enamad" in picture.evaluate(behind), "the copy is there before any answer"
         page.clock.fast_forward(20_000)
         page.wait_for_load_state("load", timeout=5_000)
         expect(link).to_have_attribute("href", f"{HOST}/?id=123456&Code=AbC123")
-        expect(link.locator("img")).to_have_count(1 if answer == "picture" else 0)
-        name = page.locator(".v-footer__seal").get_by_text("نماد اعتماد الکترونیکی")
-        expect(name).to_have_count(1)
-        expect(name).to_be_visible()
-        if answer != "picture":
-            expect(page.get_by_role("link", name="نماد اعتماد الکترونیکی")).to_be_visible()
+        shown = picture.evaluate("async el => { await el.decode(); return el.currentSrc; }")
+        assert shown.startswith(HOST if answer == "picture" else f"{live_server.url}/static/")
+        if answer == "picture":
+            assert picture.evaluate(behind) == "none", "nothing shows through Enamad's own"
+        expect(picture).to_be_visible()
     finally:
         context.close()

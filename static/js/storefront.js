@@ -307,19 +307,18 @@
   });
 })();
 
-// Enamad's own server draws its seal and does not answer from abroad, which keeps the tab loading
-// for as long as the browser waits. Its code has to stay as issued, so it is given up here: the
-// name beside it becomes the link.
+// Enamad's own server draws its seal and often does not answer from abroad, which keeps the tab
+// loading for as long as the browser waits. Its code has to stay as issued, so the shop's own copy
+// takes the picture's place here.
 (() => {
   const picture = document.querySelector('.v-footer__seal img');
   if (!picture) return;
-  const giveUp = () => {
-    if (picture.naturalWidth || !picture.isConnected) return;
-    const link = picture.parentElement;
-    picture.removeAttribute('src');
-    link.replaceChildren(link.nextElementSibling);
+  const settle = () => {
+    if (picture.naturalWidth) { picture.classList.add('has-come'); return; }
+    picture.removeEventListener('error', settle);
+    picture.src = picture.closest('[data-picture]').dataset.picture;
   };
-  picture.addEventListener('error', giveUp);
-  if (picture.complete) giveUp();
-  setTimeout(giveUp, 8000);
+  picture.addEventListener('load', settle);
+  picture.addEventListener('error', settle);
+  if (picture.complete) settle(); else setTimeout(settle, 5000);
 })();

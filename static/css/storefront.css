@@ -542,14 +542,11 @@ html body .v-search input:focus{box-shadow:none}
 .v-footer .v-footer__legal{display:flex;flex-direction:row;flex-wrap:wrap;gap:12px 24px;padding-block:24px;border-block-start:1px solid var(--color-on-deep-line)}
 .v-footer__legal a{color:inherit;text-decoration:none;font-size:14px}
 .v-footer__legal a:hover{text-decoration:underline}
-/* White, since the seal is drawn for a white page. The name stands beside it, and is the link when no picture comes (storefront.js). */
+/* White, since the seal is drawn for a white page. The shop's own copy stands behind it until Enamad's comes, which abroad it often does not (storefront.js). */
 .v-footer__seal{display:flex;align-items:center;gap:14px;margin-block-start:20px;font-size:13px}
 .v-footer__seal a{flex:none}
-.v-footer__seal .v-icon{display:none;width:22px;height:22px}
-.v-footer__seal a>span{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 16px;border:1px solid rgb(255 255 255/.28);border-radius:10px;color:#fff;font-weight:600}
-.v-footer__seal a>span:hover{border-color:#fff}
-.v-footer__seal a .v-icon{display:block}
-.v-footer__seal img{display:block;inline-size:88px;block-size:96px;padding:6px;border-radius:10px;background:#fff;object-fit:contain}
+.v-footer__seal img{display:block;inline-size:88px;block-size:96px;padding:6px;border-radius:10px;background:#fff url('../img/enamad.png') center/contain no-repeat content-box;object-fit:contain}
+.v-footer__seal .has-come{background-image:none}
 .v-footer nav a:has(.v-icon--telegram){display:flex;align-items:center;gap:7px}
 .v-footer nav .v-icon--telegram{width:16px;height:16px}
 html body [aria-invalid=true]:focus,html body .field--error :is(input,textarea,select):focus{border-color:var(--color-danger,#bd2d35);box-shadow:0 0 0 1px var(--color-danger,#bd2d35)}
