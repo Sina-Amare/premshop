@@ -975,7 +975,7 @@ def supplier_offers_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
         "stale_count": freshness.behind,
         "stale_url": freshness.url,
         "refresh_all_url": reverse("admin:catalog_product_supplier_refresh_all"),
-        "configured_count": len(supplier_feed.list_configured_keys()),
+        "configured_count": len(supplier_feed.configured_connections()),
         "has_active_jobs": running,
         **supplier_admin.refresh_program(request),
         "status_url": status_url,

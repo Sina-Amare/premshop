@@ -2303,6 +2303,20 @@ def remove_plan_link(link_id: int) -> None:
     _put_supply_alerts_away([plan], now=now)
 
 
+def remove_supplier_links(supplier_id: int) -> None:
+    """Take every offer of a supplier off its plans. Called while locks 1 -> 2 are held."""
+    links = PlanSupplierLink.objects.filter(supplier_item__supplier_id=supplier_id)
+    plan_ids = set(links.values_list("plan_id", flat=True))
+    product_ids = set(Plan.objects.filter(pk__in=plan_ids).values_list("product_id", flat=True))
+    # All of them first and in order, as whoever settles several plans at once takes them.
+    list(Product.objects.select_for_update().filter(pk__in=product_ids).order_by("pk"))
+    list(Plan.objects.select_for_update(of=("self",)).filter(pk__in=plan_ids).order_by("pk"))
+    # From the last one of a plan: an offer that goes too would else be used for a moment, and
+    # with a dearer one a least profit raises the price for good.
+    for link_id in list(links.order_by("plan_id", "-priority", "-pk").values_list("pk", flat=True)):
+        remove_plan_link(link_id)
+
+
 def _iso_or_none(value: datetime | None) -> str | None:
     return value.isoformat() if value is not None else None
 

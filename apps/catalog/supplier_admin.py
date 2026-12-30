@@ -707,6 +707,7 @@ def _supplier_card_data(
         "refresh_one_url": reverse(
             "admin:catalog_product_supplier_refresh_one", kwargs={"supplier_key": snapshot.key}
         ),
+        "delete_url": _delete_url(snapshot.key),
     }
 
 
@@ -757,6 +758,8 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
     }
     if request.method == "POST":
         action = request.POST.get("action", "")
+        if action == "restore_supplier":
+            return _restore_supplier(request, request.POST.get("key", ""))
         if action != "add_supplier":
             return HttpResponseBadRequest()
         for field in form_values:
@@ -862,7 +865,7 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
     for card in cards:
         # A supplier's page leads back to its row, in the list as it is filtered here.
         row_url = f"{return_url}#supplier-{card['key']}"
-        for key in ("detail_url", "drop_review_url"):
+        for key in ("detail_url", "drop_review_url", "delete_url"):
             card[key] = with_return_to(card[key], row_url)
 
     def tab_url(status: str) -> str:
@@ -894,6 +897,9 @@ def supplier_directory_view(admin_instance: Any, request: HttpRequest) -> HttpRe
         "dir_url": dir_url,
         "overview": overview,
         "pending_slots": pending_slots,
+        "removed_suppliers": [
+            {"key": key, "name": name} for key, name in supplier_feed.removed_suppliers().items()
+        ],
         "configured_count": len(configured_keys),
         "has_active_jobs": has_active_jobs,
         **refresh_program(request),
@@ -1228,9 +1234,11 @@ def _status_overview_counts(
     payload_suppliers: list[dict[str, Any]],
     snapshots: Sequence[SupplierSnapshot],
 ) -> dict[str, Any]:
-    configured_keys = supplier_feed.list_configured_keys()
-    existing_keys = {row["key"] for row in payload_suppliers}
-    pending_count = sum(1 for key in configured_keys if key not in existing_keys)
+    pending = supplier_feed.configured_connections().keys() - {
+        row["key"] for row in payload_suppliers
+    }
+    if pending:
+        pending -= supplier_feed.removed_suppliers().keys()
     connected = [row for row in payload_suppliers if row["api_connected"]]
     return {
         "total_suppliers": len(payload_suppliers),
@@ -1243,7 +1251,7 @@ def _status_overview_counts(
         "manual_count": sum(1 for row in payload_suppliers if row["status_bucket"] == "manual"),
         "failed_connected_count": (
             sum(1 for row in connected if row["has_error"] or row["fetched_at"] is None)
-            + pending_count
+            + len(pending)
         ),
         "total_offers": sum(int(row["item_count"]) for row in payload_suppliers),
         "total_available": sum(int(row["available_count"]) for row in payload_suppliers),
@@ -1478,6 +1486,91 @@ def supplier_status_view(admin_instance: Any, request: HttpRequest) -> HttpRespo
     )
 
 
+def _delete_url(supplier_key: str) -> str:
+    return reverse("admin:catalog_product_supplier_delete", kwargs={"supplier_key": supplier_key})
+
+
+def _restore_supplier(request: HttpRequest, key: str) -> HttpResponse:
+    if not supplier_feed.restore_supplier(key):
+        # The list was open since before, and it is back already.
+        return redirect("admin:catalog_product_supplier")
+    messages.success(
+        request, _("تأمین‌کننده برگشت. «به‌روزرسانی فهرست» را بزنید تا پیشنهادهایش را ببینید.")
+    )
+    return redirect("admin:catalog_product_supplier_detail", supplier_key=key)
+
+
+def _delete_losses(supplier: SupplierSnapshot) -> tuple[list[str], Plan | None]:
+    """What goes with a supplier, in sentences, and a plan that is left without one."""
+    from apps.catalog import supplier_offers_admin
+
+    losses = [gettext("مشخصات تأمین‌کننده و توضیحاتی که برایش نوشته‌اید حذف می‌شود.")]
+    if offers := supplier.catalog_items.count():
+        losses.append(
+            gettext("%(count)s پیشنهاد آن با تاریخچه‌ی تغییرات و هشدارهایش حذف می‌شود.")
+            % {"count": formatting.to_panel_digits(offers)}
+        )
+    left = None
+    others = PlanSupplierLink.objects.exclude(supplier_item__supplier=supplier)
+    supplied = set(others.values_list("plan_id", flat=True))
+    links = PlanSupplierLink.objects.filter(supplier_item__supplier=supplier)
+    for plan in (
+        Plan.objects.select_related("product").filter(pk__in=links.values("plan")).order_by("pk")
+    ):
+        if plan.pk in supplied:
+            text = gettext(
+                "پلن «%(plan)s» تأمین‌کننده‌ی دیگری هم دارد. از این به بعد قیمت تأمین و موجودی آن "
+                "را از همان می‌گیریم."
+            )
+        else:
+            left = left or plan
+            text = gettext(
+                "پلن «%(plan)s» بدون تأمین‌کننده می‌ماند. قیمت تأمین و موجودی آن دیگر خودکار عوض "
+                "نمی‌شود و تا وقتی «در حال فروش» روشن است، فروخته می‌شود."
+            )
+        losses.append(text % {"plan": supplier_offers_admin.plan_name(plan)})
+    return losses, left
+
+
+def supplier_delete_view(
+    admin_instance: Any, request: HttpRequest, *, supplier_key: str
+) -> HttpResponse:
+    """Ask, with what goes and what becomes of its plans, and delete the supplier."""
+    _require_owner(request)
+    if request.method not in ("GET", "POST"):
+        return HttpResponseNotAllowed(["GET", "POST"])
+    directory = reverse("admin:catalog_product_supplier")
+    own_page = reverse(
+        "admin:catalog_product_supplier_detail", kwargs={"supplier_key": supplier_key}
+    )
+    back_url = read_return_to(request) or directory
+    if request.method == "POST":
+        name = supplier_feed.delete_supplier(supplier_key)
+        if name is None:
+            raise Http404
+        messages.success(
+            request, gettext("تأمین‌کننده‌ی «%(name)s» حذف شد.") % {"name": f"\u2068{name}\u2069"}
+        )
+        # Its own page is gone with it, and so is its row in the list.
+        return redirect(directory if back_url.startswith(own_page) else back_url.partition("#")[0])
+    supplier = supplier_feed.get_snapshot(key=supplier_key)
+    if supplier is None:
+        raise Http404
+    losses, left = _delete_losses(supplier)
+    context = {
+        **admin_instance.admin_site.each_context(request),
+        "opts": admin_instance.opts,
+        "title": _("حذف تأمین‌کننده"),
+        "supplier": supplier,
+        "losses": losses,
+        "comes_back": supplier_feed.is_api_configured_for(supplier_key),
+        "supply_url": left
+        and reverse("admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": left.pk}),
+        "back_url": back_url,
+    }
+    return _private(render(request, "admin/catalog/supplier_delete.html", context))
+
+
 def supplier_catalog_view(
     admin_instance: Any, request: HttpRequest, *, supplier_key: str = supplier_feed.SNAPSHOT_KEY
 ) -> HttpResponse:
@@ -1492,7 +1585,10 @@ def supplier_catalog_view(
 
     snapshot = supplier_feed.get_snapshot(key=supplier_key)
     configured = supplier_feed.is_api_configured_for(supplier_key)
-    if snapshot is None and not configured and supplier_key != supplier_feed.SNAPSHOT_KEY:
+    if snapshot is None and (
+        supplier_key in supplier_feed.removed_suppliers()
+        or (not configured and supplier_key != supplier_feed.SNAPSHOT_KEY)
+    ):
         raise Http404
 
     profile_error = ""
@@ -1662,6 +1758,9 @@ def supplier_catalog_view(
         "batch_summary": batch_summary,
         **refresh_program(request),
         "changes_url": f"{reverse('admin:catalog_product_supplier_changes')}?{urlencode({'supplier': supplier_key})}",
+        "delete_url": (
+            with_return_to(_delete_url(supplier_key), request.get_full_path()) if snapshot else ""
+        ),
         "kind_choices": SupplierSnapshot.Kind.choices,
         "profile_values": profile_values,
         "profile_error": profile_error,

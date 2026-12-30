@@ -10103,3 +10103,50 @@ msgid ""
 msgstr ""
 "The product this plan belongs to now was changed from outside the panel. Open "
 "that product's page, review it and save it first."
+
+msgid "تأمین‌کننده برگشت. «به‌روزرسانی فهرست» را بزنید تا پیشنهادهایش را ببینید."
+msgstr "The supplier is back. Press “Refresh the list” to see its offers."
+
+msgid "مشخصات تأمین‌کننده و توضیحاتی که برایش نوشته‌اید حذف می‌شود."
+msgstr "The supplier's details and the notes you wrote about it are deleted."
+
+#, python-format
+msgid "%(count)s پیشنهاد آن با تاریخچه‌ی تغییرات و هشدارهایش حذف می‌شود."
+msgstr "Its %(count)s offers are deleted, with the history of their changes and its alerts."
+
+#, python-format
+msgid "پلن «%(plan)s» تأمین‌کننده‌ی دیگری هم دارد. از این به بعد قیمت تأمین و موجودی آن را از همان می‌گیریم."
+msgstr "The plan “%(plan)s” has another supplier. From now on its cost and stock come from that one."
+
+#, python-format
+msgid "پلن «%(plan)s» بدون تأمین‌کننده می‌ماند. قیمت تأمین و موجودی آن دیگر خودکار عوض نمی‌شود و تا وقتی «در حال فروش» روشن است، فروخته می‌شود."
+msgstr "The plan “%(plan)s” is left without a supplier. Its cost and stock no longer change by themselves, and it is sold for as long as “On sale” is on."
+
+#, python-format
+msgid "تأمین‌کننده‌ی «%(name)s» حذف شد."
+msgstr "The supplier “%(name)s” was deleted."
+
+msgid "حذف تأمین‌کننده"
+msgstr "Delete supplier"
+
+#, python-format
+msgid "تأمین‌کننده‌ی «%(name)s» حذف شود؟"
+msgstr "Delete the supplier “%(name)s”?"
+
+msgid "اتصال آن در تنظیمات سرور می‌ماند، ولی دیگر فهرستش را نمی‌گیریم. اگر دوباره لازمش داشتید، از صفحه‌ی تأمین‌کننده‌ها برش گردانید."
+msgstr "Its connection stays in the server's settings, but its list is no longer read. If you need it again, put it back from the suppliers' page."
+
+msgid "اگر می‌خواهید تأمین‌کننده‌ی دیگری جایش را بگیرد، اول آن را به پلن متصل کنید."
+msgstr "If another supplier should take its place, link that one to the plan first."
+
+msgid "حذف"
+msgstr "Delete"
+
+msgid "تأمین‌کننده‌های حذف‌شده"
+msgstr "Deleted suppliers"
+
+msgid "اتصال این‌ها هنوز در تنظیمات سرور است، ولی فهرستشان را نمی‌گیریم."
+msgstr "The server's settings still hold their connection, but their lists are not read."
+
+msgid "برگرداندن"
+msgstr "Put back"

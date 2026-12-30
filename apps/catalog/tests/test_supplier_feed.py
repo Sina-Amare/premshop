@@ -3514,7 +3514,8 @@ class TestSupplierDirectoryRecovery:
         )
 
         # Single atomic SQL query fetches snapshots + latest job together (plus session/auth + batch check).
-        with django_assert_num_queries(4):
+        # The last one asks whether the connected supplier without a list was deleted.
+        with django_assert_num_queries(5):
             resp = client.get(reverse("admin:catalog_product_supplier_status"))
         assert resp.status_code == 200
         payload = resp.json()

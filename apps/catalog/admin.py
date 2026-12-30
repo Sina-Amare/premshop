@@ -1204,6 +1204,7 @@ class ProductAdmin(
             supplier_avatar_view,
             supplier_catalog_view,
             supplier_changes_view,
+            supplier_delete_view,
             supplier_directory_view,
             supplier_refresh_all_view,
             supplier_refresh_one_view,
@@ -1249,6 +1250,15 @@ class ProductAdmin(
                     )
                 ),
                 name="catalog_product_supplier_refresh_one",
+            ),
+            path(
+                "supplier/<slug:supplier_key>/delete/",
+                self.admin_site.admin_view(
+                    lambda request, supplier_key: supplier_delete_view(
+                        self, request, supplier_key=supplier_key
+                    )
+                ),
+                name="catalog_product_supplier_delete",
             ),
             path(
                 "supplier/<slug:supplier_key>/",

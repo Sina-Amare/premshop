@@ -1951,6 +1951,9 @@ class SupplierSettings(models.Model):
     usdt_rate_at = models.DateTimeField(_("زمان ثبت نرخ تتر"), null=True, blank=True)
     # Units of another currency for one Tether, by its code: {"RUB": "81.5"}.
     currency_rates = models.JSONField(_("نرخ ارزهای دیگر"), null=True, blank=True)
+    # Deleted in the panel while the server's settings still hold their connection, by key with
+    # the name each had: {"kali": "Kali Store"}. No list of theirs is asked for.
+    removed_suppliers = models.JSONField(null=True, blank=True, editable=False)
     # Unread since the check is always on. An older release still asks for it.
     watch_enabled = models.BooleanField(
         _("پایش زمان‌بندی‌شده"),
