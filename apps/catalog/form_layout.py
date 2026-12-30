@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from django.utils.text import Truncator
 from django.utils.translation import gettext
@@ -100,6 +100,23 @@ def _activation_note(form: Any) -> str:
     return panel_join((note, gettext("تلگرام لازم است"))) if plan.telegram_required else note
 
 
+def _own_terms_note(form: Any) -> str:
+    plan: Plan = form.instance
+    own = plan.own_terms
+    if not own:
+        return gettext("مثل محصول")
+    said = {
+        "delivery_type": plan.get_delivery_type_display(),
+        "delivery_hours": gettext("تحویل تا %(hours)s ساعت")
+        % {"hours": to_panel_digits(plan.delivery_hours or "")},
+        "warranty": gettext("گارانتی: %(warranty)s") % {"warranty": plan.get_warranty_display()},
+        "renewable": gettext("قابل تمدید") if plan.renewable else gettext("بدون تمدید"),
+    }
+    return panel_join(
+        said.get(name) or str(cast(Any, Plan._meta.get_field(name)).verbose_name) for name in own
+    )
+
+
 def _terms_note(form: Any) -> str:
     product: Any = form.instance
     parts = [
@@ -133,6 +150,7 @@ def _seo_note(form: Any) -> str:
 FOLD_NOTES: dict[str, Callable[[Any], str]] = {
     "section-promo": _promo_note,
     "section-activation": _activation_note,
+    "section-own-terms": _own_terms_note,
     "section-terms": _terms_note,
     "section-aliases": _aliases_note,
     "section-seo": _seo_note,

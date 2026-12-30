@@ -830,7 +830,9 @@ def _unsupplied_groups(products: Any, plans: Any, *, list_url: str) -> list[dict
     rows = plans.filter(product_id__in=[product.pk for product in shown]).order_by(
         "sort_order", "id"
     )
-    for plan in rows.only("id", "title", "sale_price", "is_available", "product_id"):
+    for plan in rows.only(
+        "id", "title", "sale_price", "is_available", "supplier_url", "product_id"
+    ):
         by_product.setdefault(plan.product_id, []).append(
             {
                 "plan": plan,

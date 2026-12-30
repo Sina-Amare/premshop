@@ -394,6 +394,24 @@ def ask_for_activation(form: forms.ModelForm) -> None:
         form.add_error("input_type", unreviewed_input(form.instance))
 
 
+NOT_FOR_THIS_PLAN = _("اگر محصول این متن را دارد ولی این پلن نباید، «موضوعیت ندارد» بنویسید.")
+
+OWN_TERMS = (
+    _("شرایط این پلن"),
+    {
+        "fields": [
+            ("delivery_type", "delivery_hours"),
+            ("warranty", "renewable"),
+            "delivery_note",
+            "refund_note",
+            "usage_notes",
+            "delivery_template",
+        ],
+        "classes": ["section-own-terms", "folded"],
+    },
+)
+
+
 class PlanForm(KeepsNewerValues):
     """A plan on its own page and as a row of its product's form.
 
@@ -430,6 +448,10 @@ class PlanForm(KeepsNewerValues):
             ),
             "supplier_url": _("لینک صفحه‌ای که این محصول را از آن می‌خرید. مشتری آن را نمی‌بیند."),
             "sort_order": _("هرچه عدد کمتر باشد، پلن در صفحه‌ی محصول بالاتر می‌آید."),
+            "delivery_note": _("مشتری این متن را به‌جای «تحویل تا … ساعت» می‌بیند."),
+            "refund_note": NOT_FOR_THIS_PLAN,
+            "usage_notes": NOT_FOR_THIS_PLAN,
+            "delivery_template": _("این یادداشت را موقع تحویل سفارش، کنار فرم تحویل می‌بینید."),
         }
 
     form_mark = None  # type: ignore[assignment]  # its place is taken by the next line
@@ -458,6 +480,10 @@ class PlanForm(KeepsNewerValues):
                     _("مدت پلن نمی‌تواند بیشتر از ۱۰ سال (۳۶۶۰ روز) باشد."),
                 )
             )
+        self._say_what_empty_terms_follow()
+        if "supplier_url" in self.fields:
+            # Django's own link under the box would leave the form. The section has a button.
+            self.fields["supplier_url"].widget.template_name = "django/forms/widgets/url.html"
         if "cost_price" in self.fields and self.instance.pk:
             box = self.add_prefix("cost_price")
             offer, cost = offer_in_use(self.instance)
@@ -475,6 +501,33 @@ class PlanForm(KeepsNewerValues):
                 data = cast(Any, self.data).copy()
                 data[box] = str(self.instance.cost_price)
                 self.data = data
+
+    def _say_what_empty_terms_follow(self) -> None:
+        """An empty term is the product's. On the plan's own page that one is not on screen."""
+        product = self.instance.product if self.prefix is None and self.instance.pk else None
+        same = gettext("مثل محصول")
+        for name in Plan.TERMS:
+            if name not in self.fields:
+                continue
+            label = same
+            if product and name in ("delivery_type", "warranty", "delivery_hours", "renewable"):
+                value: Any = getattr(product, name)
+                if name == "renewable":
+                    value = gettext("بله") if value else gettext("خیر")
+                elif name == "delivery_hours":
+                    value = to_panel_digits(value)
+                else:
+                    value = getattr(product, f"get_{name}_display")()
+                label = f"{same} ({value})" if value else same
+            widget: Any = self.fields[name].widget
+            if name == "renewable":
+                yes, no = ("true", gettext("بله")), ("false", gettext("خیر"))
+                widget.choices = [("unknown", label), yes, no]
+            elif name in ("delivery_type", "warranty"):
+                field = cast(Any, self.fields[name])
+                field.choices = [("", label), *(pair for pair in field.choices if pair[0])]
+            else:
+                widget.attrs["placeholder"] = label
 
     def clean_sale_price(self) -> Decimal | None:
         # The shop calls a plan at zero «رایگان» and puts it in the cart at once, so one
@@ -616,6 +669,7 @@ class PlanInline(StackedInline):
                 "classes": ["section-activation", "folded"],
             },
         ),
+        OWN_TERMS,
         (
             _("تأمین‌کننده"),
             {"fields": ["supplier_url"], "classes": ["section-supply"]},
@@ -2169,6 +2223,7 @@ class PlanAdmin(
             _("اطلاعات فعال‌سازی"),
             {"fields": [("input_type", "telegram_required"), "customer_input_label"]},
         ),
+        OWN_TERMS,
         (_("تأمین‌کننده"), {"fields": ["supplier_url"], "classes": ["section-supply"]}),
     ]
     list_filter = [

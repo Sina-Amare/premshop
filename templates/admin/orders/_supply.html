@@ -15,10 +15,10 @@
       </dl>
     </li>{% endfor %}</ul>
     {% if more_sources %}<p><a href="{{ sources_href }}">{% blocktranslate with shown=more_sources|panel_digits %}مشاهده‌ی {{ shown }} پیشنهاد دیگر این پلن{% endblocktranslate %}</a></p>{% endif %}
-  {% elif offers_href %}<p>{% translate "برای این پلن هنوز تأمین‌کننده‌ای انتخاب نکرده‌اید." %}</p>
+  {% elif offers_href and not supplier_url %}<p>{% translate "برای این پلن هنوز تأمین‌کننده‌ای انتخاب نکرده‌اید." %}</p>
   <p><a class="order-input-action" href="{{ offers_href }}">{% translate "انتخاب تأمین‌کننده" %}</a></p>
-  {% elif not item.plan.product.delivery_template %}<p>{% translate "محل خرید این محصول را از مدیر فروشگاه بپرسید." %}</p>{% endif %}
+  {% elif not supplier_url and not delivery_template %}<p>{% translate "محل خرید این محصول را از مدیر فروشگاه بپرسید." %}</p>{% endif %}
   {% if supplier_url %}<p><a class="order-input-action" href="{{ supplier_url }}" rel="noopener noreferrer" target="_blank">{% translate "صفحه‌ی تأمین‌کننده" %}</a></p>{% endif %}
-  {% if item.plan.product.delivery_template %}<p class="delivery-template">{{ item.plan.product.delivery_template }}</p>{% endif %}
+  {% if delivery_template %}<p class="delivery-template">{{ delivery_template }}</p>{% endif %}
   </div>
 </section>

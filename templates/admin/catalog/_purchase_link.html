@@ -1,0 +1,1 @@
+{% load i18n %}{% comment %}The page the owner buys this plan from, in a tab of its own: a form half filled in stays where it is.{% endcomment %}{% if plan.supplier_url %}<a href="{{ plan.supplier_url }}" class="{{ css|default:"supplier-link-btn" }}" target="_blank" rel="noopener noreferrer">{% translate "باز کردن صفحه‌ی خرید" %}</a>{% endif %}

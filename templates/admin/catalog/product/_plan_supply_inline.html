@@ -22,10 +22,12 @@
     {% if summary.margin_note %}<span class="plan-supply__note">{{ summary.margin_note }}</span>{% endif %}
     <a href="{{ summary.plan_watch_url }}" class="supplier-link-btn">{% translate "تأمین و سود پلن" %}</a>
     <a href="{{ summary.choose_url }}" class="supplier-link-btn">{% translate "افزودن تأمین‌کننده‌ی جایگزین" %}</a>
+    {% include "admin/catalog/_purchase_link.html" with plan=summary.plan %}
   </p>
 {% else %}
   <p class="plan-supply__foot">
     <span class="plan-supply__empty">{% translate "هنوز هیچ تأمین‌کننده‌ای به این پلن متصل نیست." %}</span>
     <a href="{{ summary.choose_url }}" class="supplier-link-btn">{% translate "انتخاب تأمین‌کننده" %}</a>
+    {% include "admin/catalog/_purchase_link.html" with plan=summary.plan %}
   </p>
 {% endif %}

@@ -332,7 +332,7 @@ class CartSummary:
         sentence, which is true of every product."""
         if not self.lines or any(line.plan is None for line in self.lines):
             return ""
-        hours = max(line.plan.product.delivery_hours for line in self.lines if line.plan)
+        hours = max(line.plan.terms.delivery_hours for line in self.lines if line.plan)
         return f"تحویل تا {to_persian_digits(hours)} ساعت پس از تأیید پرداخت"
 
     @property

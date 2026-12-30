@@ -173,7 +173,7 @@ html body .row-card { container: plan-row / inline-size; }
 .row-card__part .field-row:not(.hidden) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .row-card__part .field-row > .field-line:only-child { grid-column: 1 / -1; }
 @container plan-row (max-width: 33.99rem) {
-  .section-promo .field-line, .section-activation .field-line { grid-column: 1 / -1; }
+  .section-promo .field-line, .section-activation .field-line, .section-own-terms .field-line { grid-column: 1 / -1; }
   /* Half a phone wide, a label has no room beside it. «پیش‌نمایش» in the save bar is as near. */
   .row-card__part.section-price .field-line > .field-preview { display: none; }
 }

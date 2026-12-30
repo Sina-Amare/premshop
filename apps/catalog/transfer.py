@@ -171,7 +171,10 @@ def product_content(product: Product) -> dict[str, Any]:
         **files(product, ("image",)),
         **told(product, PRODUCT),
         "plans": [
-            told(plan, PLAN) | {"supplier_linked": bool(plan.supplier_links.all())}
+            # Its own terms only where it has some: the rest are the product's.
+            told(plan, PLAN)
+            | {name: _plain(value) for name, value in plan.own_terms.items()}
+            | {"supplier_linked": bool(plan.supplier_links.all())}
             for plan in product.plans.all()
         ],
         **{
@@ -292,7 +295,7 @@ def _save_plans(product: Product, sent: list[dict[str, Any]]) -> list[int]:
         before = {name: _plain(getattr(plan, name)) for name in PLAN}
         linked = plan.pk is not None and bool(plan.supplier_links.all())
         kept = {name: v for name, v in values.items() if not (linked and name == "cost_price")}
-        _fill(plan, kept, PLAN, {"supplier_linked"})
+        _fill(plan, kept, PLAN + Plan.TERMS, {"supplier_linked"})
         changed = {name for name in PLAN if _plain(getattr(plan, name)) != before[name]}
         # What the panel's form asks as well.
         if plan.sale_price is not None and plan.sale_price <= 0:

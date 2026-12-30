@@ -112,6 +112,7 @@ def customer_orders(user: User) -> QuerySet[Order]:
                 "plan__stock_quantity",
                 "plan__supplier_stock",
                 "plan__max_quantity",
+                "plan__renewable",
                 "plan__product",
                 "plan__product__name",
                 "plan__product__slug",

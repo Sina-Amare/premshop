@@ -10235,3 +10235,32 @@ msgstr "The deleted plan was also taken out of %(count)s customers' carts."
 
 msgid "این شماره برای حسابی ثبت شده است که وارد پنل می‌شود."
 msgstr "This number belongs to an account that signs in to the panel."
+
+msgid "شرایط این پلن"
+msgstr "This plan's terms"
+
+msgid "مثل محصول"
+msgstr "Same as the product"
+
+msgid "بدون تمدید"
+msgstr "Not renewable"
+
+msgid "باز کردن صفحه‌ی خرید"
+msgstr "Open the purchase page"
+
+#, python-format
+msgid "گارانتی: %(warranty)s"
+msgstr "Warranty: %(warranty)s"
+
+#, python-format
+msgid "تحویل تا %(hours)s ساعت"
+msgstr "Delivery within %(hours)s hours"
+
+msgid "بخش «پیش از خرید» در صفحه‌ی محصول"
+msgstr "The “Before you buy” part of the product page"
+
+msgid "مشتری این متن را به‌جای «تحویل تا … ساعت» می‌بیند."
+msgstr "Customers see this text in place of “Delivery within … hours”."
+
+msgid "اگر محصول این متن را دارد ولی این پلن نباید، «موضوعیت ندارد» بنویسید."
+msgstr "If the product has this text and this plan should not, write “موضوعیت ندارد”."

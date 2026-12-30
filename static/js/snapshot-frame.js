@@ -51,7 +51,8 @@
     const rowTarget = rowSelector && (root.matches(rowSelector) ? root : root.querySelector(rowSelector));
     const needsRow = row && (['plans','specs','sections','questions'].includes(key) || (key==='header' && row.startsWith('specs-')));
     let target = rowTarget || root;
-    const exact = field && `[data-preview-field~="${CSS.escape(field)}"]`;
+    // Not the term of a plan that is not the chosen one.
+    const exact = field && `[data-preview-field~="${CSS.escape(field)}"]:not([data-plan-terms][hidden],[data-plan-terms][hidden] *)`;
     if (exact) target = target.matches(exact) ? target : target.querySelector(exact) || target;
     if (needsRow && !rowTarget) {
       target = document.createElement(key==='specs' ? 'tr' : 'div');

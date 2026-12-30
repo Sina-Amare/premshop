@@ -545,7 +545,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .unsupplied__plans li{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;min-block-size:56px;font-size:14px;line-height:1.7;color:var(--panel-ink)}
 .unsupplied__plan{overflow-wrap:anywhere}
 .unsupplied__price{white-space:nowrap}
-.unsupplied__plans .supplier-btn{justify-self:end}
+.unsupplied__ways{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 @container(max-width:700px){
   .unsupplied>.unsupplied__head{display:none}
   .unsupplied__head+.unsupplied__product{border-block-start:0}
@@ -554,7 +554,7 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
   .unsupplied__plans{grid-column:1;grid-template-columns:minmax(0,1fr)}
   .unsupplied__plans li{grid-template-columns:minmax(0,1fr) auto;gap:0 16px;padding-block:8px}
   .unsupplied__price{grid-row:2}
-  .unsupplied__plans .supplier-btn{grid-column:2;grid-row:1/3}
+  .unsupplied__ways{grid-column:2;grid-row:1/3;flex-direction:column}
 }
 
 .supplier-page.plan-page{gap:0}

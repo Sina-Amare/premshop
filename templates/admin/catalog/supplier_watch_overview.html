@@ -74,7 +74,10 @@
                 <li>
                   <span class="unsupplied__plan"><bdi>{{ entry.plan.title }}</bdi>{% if not entry.plan.is_available %} <span class="offer__minor">{% translate "فروش متوقف" %}</span>{% endif %}</span>
                   <span class="unsupplied__price">{{ entry.sale_price_display }}</span>
+                  <span class="unsupplied__ways">
+                  {% include "admin/catalog/_purchase_link.html" with plan=entry.plan css="supplier-btn supplier-btn--secondary" %}
                   <a class="supplier-btn supplier-btn--secondary" href="{{ entry.offers_url }}">{% translate "انتخاب تأمین‌کننده" %}<span class="sr-only">: {{ group.product.name }}{% translate "،" %} {{ entry.plan.title }}</span></a>
+                  </span>
                 </li>
               {% endfor %}
             </ul>

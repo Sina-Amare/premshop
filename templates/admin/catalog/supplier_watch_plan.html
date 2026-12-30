@@ -16,6 +16,7 @@
       <div class="supply-head__actions">
         <a href="{{ product_url }}" class="supplier-btn supplier-btn--secondary">{% translate "جزئیات محصول" %}</a>
         <a href="{{ plan_edit_url }}" class="supplier-btn supplier-btn--secondary">{% translate "ویرایش پلن" %}</a>
+        {% include "admin/catalog/_purchase_link.html" with css="supplier-btn supplier-btn--secondary" %}
         {% include "admin/catalog/_supply_rate.html" %}
       </div>
     </div>

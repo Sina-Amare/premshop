@@ -421,10 +421,10 @@ def compute_promise_fingerprint(plan: Plan) -> str:
 
     The product's texts stay out: rewriting an answer says nothing about the supplier.
     """
-    product = plan.product
+    terms = plan.terms
     payload = {
-        "delivery_type": product.delivery_type,
-        "warranty": product.warranty,
+        "delivery_type": terms.delivery_type,
+        "warranty": terms.warranty,
         "duration_days": plan.duration_days,
         "input_type": plan.input_type,
     }
@@ -440,7 +440,7 @@ def _offer_requires_customer_account(item: SupplierItem) -> bool:
 
 def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
     """Compare Plan customer promises against SupplierItem fulfillment facts."""
-    product = plan.product
+    terms = plan.terms
     hard_issues: list[tuple[str, str]] = []
     differences: list[tuple[str, str]] = []
     warnings: list[tuple[str, str]] = []
@@ -458,7 +458,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
 
     requires_customer_account = _offer_requires_customer_account(item)
     if (
-        product.delivery_type == Product.DeliveryType.READY_ACCOUNT
+        terms.delivery_type == Product.DeliveryType.READY_ACCOUNT
         and plan.input_type == Plan.InputType.NONE
         and requires_customer_account
     ):
@@ -474,7 +474,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
     elif (
         # Only where the supplier says so. The type alone says nothing: most of them call
         # every product an account, the ones activated on the customer's own included.
-        product.delivery_type == Product.DeliveryType.ON_CUSTOMER_ACCOUNT
+        terms.delivery_type == Product.DeliveryType.ON_CUSTOMER_ACCOUNT
         and not requires_customer_account
         and item.access_type == "ready_account"
     ):
@@ -497,8 +497,8 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         )
 
     # Warranty comparison
-    promised_days = Product.Warranty.fixed_days(product.warranty)
-    if product.warranty == Product.Warranty.FULL_PERIOD and plan.duration_days:
+    promised_days = Product.Warranty.fixed_days(terms.warranty)
+    if terms.warranty == Product.Warranty.FULL_PERIOD and plan.duration_days:
         promised_days = plan.duration_days
     if promised_days > 0:
         if item.warranty_bucket in {"none", "short"}:
@@ -553,7 +553,7 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         {
             "label": gettext("نوع تحویل و اطلاعات لازم"),
             "plan": (
-                f"{product.get_delivery_type_display()} · {plan.get_input_type_display()}"
+                f"{terms.get_delivery_type_display()} · {plan.get_input_type_display()}"
                 + (f" ({gettext('نیاز به تلگرام')})" if plan.telegram_required else "")
             ),
             "offer": offer_type_label,
@@ -566,8 +566,8 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
         {
             "label": gettext("گارانتی"),
             "plan": (
-                f"{product.get_warranty_display()}"
-                + (f" · {product.refund_note}" if product.refund_note else "")
+                f"{terms.get_warranty_display()}"
+                + (f" · {terms.refund_note}" if terms.refund_note else "")
             ),
             "offer": offer_warranty,
         },

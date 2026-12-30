@@ -19,6 +19,7 @@ import hashlib
 import re
 import secrets
 from collections.abc import Callable, Collection, Iterator
+from copy import copy
 from datetime import datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
@@ -75,6 +76,11 @@ FACTS_FRESH_DAYS = 7
 # The stance of a product the Iran question never arises for. It claims nothing
 # the provider says, so it needs no source and the page prints nothing about Iran.
 NOT_APPLICABLE = normalize_for_search("موضوعیت ندارد")
+
+
+def is_not_applicable(text: str) -> bool:
+    return normalize_for_search(text).rstrip(".") == NOT_APPLICABLE
+
 
 # Ten years. A longer one is a price typed in the wrong box, and its end date may not even exist.
 MAX_PLAN_DAYS = 3660
@@ -1105,7 +1111,7 @@ class Product(ChecksNameTheirField, models.Model):
     @property
     def usage_notes_shown(self) -> str:
         """The notes as the page prints them: nothing where none apply."""
-        if normalize_for_search(self.usage_notes).rstrip(".") == NOT_APPLICABLE:
+        if is_not_applicable(self.usage_notes):
             return ""
         return self.usage_notes.strip()
 
@@ -1193,6 +1199,38 @@ class Product(ChecksNameTheirField, models.Model):
     @property
     def card_tag_list(self) -> list[str]:
         return card_tag_list(self.card_tags)
+
+    @property
+    def delivery_type_label(self) -> str:
+        kinds = self.DeliveryType
+        accounts = {kinds.READY_ACCOUNT, kinds.ON_CUSTOMER_ACCOUNT}
+        return "اکانت" if self.delivery_type in accounts else "نوع تحویل"
+
+    @property
+    def warranty_answer(self) -> str:
+        """The warranty beside its own label."""
+        return "ندارد" if self.warranty == self.Warranty.NONE else self.get_warranty_display()
+
+    @property
+    def warranty_badge(self) -> str:
+        """The warranty where it stands alone."""
+        if self.warranty == self.Warranty.NONE:
+            return "بدون گارانتی"
+        if self.warranty == self.Warranty.DAYS_7:
+            return "گارانتی ۷ روز"
+        return f"گارانتی {self.get_warranty_display()}"
+
+    @property
+    def shared_delivery_sentence(self) -> str:
+        """The delivery time of every plan on the page. Empty where they differ."""
+        said = {plan.terms.delivery_sentence for plan in self.plans_shown}
+        return said.pop() if len(said) == 1 else "" if said else self.delivery_sentence
+
+    @property
+    def card_terms(self) -> Product:
+        """The terms beside the price a card shows, which is its cheapest plan's."""
+        plan = self.cheapest_plan
+        return plan.terms if plan else self
 
     @property
     def delivery_sentence(self) -> str:
@@ -1451,8 +1489,42 @@ class Plan(ChecksNameTheirField, PageRow):
     price_confirmed_at = models.DateTimeField(
         _("بررسی قیمت"), null=True, blank=True, editable=False
     )
+    # What this plan promises otherwise than its product does. Empty follows the product, so an
+    # answer that is changed there reaches every plan that has none of its own (`terms`).
+    delivery_type = models.CharField(
+        _("نوع تحویل"),
+        max_length=24,
+        choices=Product.DeliveryType.choices,
+        blank=True,
+        default="",
+    )
+    delivery_hours = models.SmallIntegerField(_("مهلت تحویل (ساعت)"), null=True, blank=True)
+    warranty = models.CharField(
+        _("گارانتی"), max_length=24, choices=Product.Warranty.choices, blank=True, default=""
+    )
+    renewable = models.BooleanField(_("قابل تمدید"), null=True, blank=True)
+    delivery_note = models.CharField(_("متن دلخواه مهلت"), max_length=120, blank=True, default="")
+    refund_note = models.CharField(_("استثنای بازگشت وجه"), max_length=300, blank=True, default="")
+    usage_notes = models.TextField(_("نکات استفاده"), blank=True, default="")
+    delivery_template = models.TextField(_("قالب تحویل"), blank=True, default="")
 
-    PAGE_TEXT: ClassVar[tuple[str, ...]] = ("title", "customer_input_label")
+    TERMS: ClassVar[tuple[str, ...]] = (
+        "delivery_type",
+        "delivery_hours",
+        "warranty",
+        "renewable",
+        "delivery_note",
+        "refund_note",
+        "usage_notes",
+        "delivery_template",
+    )
+    PAGE_TEXT: ClassVar[tuple[str, ...]] = (
+        "title",
+        "customer_input_label",
+        "delivery_note",
+        "refund_note",
+        "usage_notes",
+    )
     # The field the operator would change to satisfy each CHECK.
     CHECK_FIELDS: ClassVar[dict[str, str]] = {
         "plan_promo_price_below_sale_price": "promo_price",
@@ -1465,6 +1537,7 @@ class Plan(ChecksNameTheirField, PageRow):
         "plan_stock_not_negative": "stock_quantity",
         "plan_input_type_known": "input_type",
         "plan_reviewed_input_consistent": "input_type",
+        "plan_delivery_hours_1_to_48": "delivery_hours",
     }
 
     class Meta:
@@ -1552,6 +1625,12 @@ class Plan(ChecksNameTheirField, PageRow):
                     "از پلنی که اطلاعات مشتری می‌خواهد، در هر سفارش فقط یکی می‌شود خرید."
                 ),
             ),
+            models.CheckConstraint(
+                condition=Q(delivery_hours__isnull=True)
+                | (Q(delivery_hours__gte=1) & Q(delivery_hours__lte=48)),
+                name="plan_delivery_hours_1_to_48",
+                violation_error_message=_("مهلت تحویل باید بین ۱ تا ۴۸ ساعت باشد."),
+            ),
         ]
 
     def __str__(self) -> str:
@@ -1626,6 +1705,34 @@ class Plan(ChecksNameTheirField, PageRow):
             )
         if errors:
             raise ValidationError(errors)
+
+    @property
+    def own_terms(self) -> dict[str, Any]:
+        """The terms given to this plan alone, by their fields."""
+        values = {name: getattr(self, name) for name in self.TERMS}
+        return {name: value for name, value in values.items() if value not in ("", None)}
+
+    @property
+    def terms(self) -> Product:
+        """Its product with this plan's own terms in place: what is promised to whoever buys it.
+
+        Every reader of a term asks here. The answer is for reading and is never saved."""
+        own = self.own_terms
+        if not own:
+            return self.product
+        if "delivery_hours" in own:
+            # The product's sentence stands in for the hours of the product.
+            own.setdefault("delivery_note", "")
+        terms = copy(self.product)
+        for name, value in own.items():
+            is_none = isinstance(value, str) and is_not_applicable(value)
+            setattr(terms, name, "" if is_none and name != "usage_notes" else value)
+        return terms
+
+    @property
+    def is_renewable(self) -> bool:
+        """`terms.renewable` without the other terms, for lists that load only a few columns."""
+        return self.product.renewable if self.renewable is None else self.renewable
 
     @property
     def lacks_input_decision(self) -> bool:

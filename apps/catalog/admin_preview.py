@@ -198,6 +198,7 @@ class PreviewAdminMixin(ModelAdmin):
                 cast(Any, snapshot).preview_key = "plan"
                 context = product_context(parent)
                 context["plans"] = list(parent.plans.all())
+                context["wanted_plan"] = str(snapshot.pk)
                 template = "catalog/product.html"
             else:
                 products = list(_for_cards().in_category(snapshot)) if snapshot.pk else []
