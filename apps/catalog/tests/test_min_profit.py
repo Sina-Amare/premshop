@@ -4,12 +4,14 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
+from django.contrib.admin.models import LogEntry
 from django.contrib.auth.models import Permission
 from django.core import signing
 from django.core.exceptions import ValidationError
@@ -43,6 +45,7 @@ from apps.catalog.tests.test_plan_follows_supplier import (  # noqa: F401
 from apps.catalog.tests.test_plan_form_supply import both_forms, box, form_of, warnings_of
 from apps.catalog.tests.test_supplier_watch import _make_plan
 from apps.core.admin_site import PASSWORD_BACKEND
+from apps.core.formatting import panel_toman
 from apps.orders.models import DiscountCode, OrderItem
 
 pytestmark = pytest.mark.django_db
@@ -1189,6 +1192,27 @@ def test_a_new_rate_says_how_many_prices_it_raised(
     assert _site(plan) == 3_500_000
     assert "قیمت سایت ۱ پلن بالا رفت" in answer.content.decode()
     assert not SupplierAlert.objects.filter(plan=plan).exists(), "said on the page instead"
+
+
+def test_a_slip_in_the_rate_can_be_undone_from_what_the_page_and_the_history_say(
+    client: Client, operator: User, suppliers: Suppliers, plan: Plan
+) -> None:
+    """The price stays up after the rate is corrected, so both keep the old one."""
+    before = _site(plan)
+    _link(plan, suppliers.says("main", 25, 9))
+    url = reverse("admin:catalog_product_supplier_rate")
+    answer = client.post(url, {"usdt_rate": "120000"}, follow=True)
+    text = re.sub("[\u2068\u2069]|<[^>]+>", "", answer.content.decode())
+    assert f"{plan.product.name}، {plan.title}: از {panel_toman(before)} به" in text
+    assert f"به {panel_toman(3_500_000)}" in text
+    review = reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk])
+    assert f'href="{review}"' in answer.content.decode()
+    noted = LogEntry.objects.filter(object_id=str(plan.pk)).latest("pk")
+    assert noted.user == operator and panel_toman(before) in noted.get_change_message()
+    # The rate goes back and the price does not: no second note of a raise.
+    count = LogEntry.objects.count()
+    client.post(url, {"usdt_rate": "100000"}, follow=True)
+    assert (_site(plan), LogEntry.objects.count()) == (3_500_000, count)
 
 
 def test_a_least_profit_ends_an_agreed_loss(

@@ -2412,7 +2412,7 @@ def public_change_message(raw: str, *, with_cost: bool) -> str:
     return json.dumps(message, ensure_ascii=False)
 
 
-def _log_price_change(
+def log_price_change(
     *,
     user: Any,
     plan: Plan,
@@ -2595,7 +2595,7 @@ def save_sale_price(
     ).update(acknowledged_at=now)
     if links:
         _settle_plan(plan, state, links, now=now)
-    _log_price_change(
+    log_price_change(
         user=user,
         plan=plan,
         old_sale=old_sale,

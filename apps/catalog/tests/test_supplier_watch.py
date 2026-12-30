@@ -509,7 +509,7 @@ def test_a_new_rate_waits_for_a_price_that_is_being_saved(
     token = supplier_watch.build_price_token(plan)
 
     price_holds_the_plan, rate_is_saved = threading.Event(), threading.Event()
-    log_price_change = supplier_watch._log_price_change
+    log_price_change = supplier_watch.log_price_change
     waited: list[bool] = []
 
     def hold(**kwargs: Any) -> None:
@@ -527,7 +527,7 @@ def test_a_new_rate_waits_for_a_price_that_is_being_saved(
         finally:
             connections.close_all()
 
-    monkeypatch.setattr(supplier_watch, "_log_price_change", hold)
+    monkeypatch.setattr(supplier_watch, "log_price_change", hold)
     writer = threading.Thread(target=save_rate)
     writer.start()
     supplier_watch.save_sale_price(

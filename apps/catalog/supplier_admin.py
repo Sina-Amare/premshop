@@ -27,7 +27,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.cache import patch_cache_control
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
@@ -51,6 +51,8 @@ from apps.core.panel_links import read_return_to, safe_panel_path, with_return_t
 PAGE_SIZE = 60
 # A rate that moves further than this in one save is more often a missing zero than a market.
 LARGE_RATE_CHANGE_PERCENT = 30
+# How many raised prices a notice names; every one of them is in its plan's history.
+RAISED_SHOWN = 10
 
 SORT_OPTIONS: tuple[tuple[str, Any], ...] = (
     ("supplier", _("ترتیب فهرست تأمین‌کننده")),
@@ -1004,13 +1006,57 @@ def _stopped_for_loss() -> set[int]:
     )
 
 
-def _least_profit_prices() -> dict[int, Decimal]:
-    return {plan.pk: plan.effective_price for plan in Plan.objects.exclude(min_profit=None)}
+def _least_profit_plans() -> dict[int, Plan]:
+    plans = Plan.objects.exclude(min_profit=None).select_related("product").order_by("pk")
+    return {plan.pk: plan for plan in plans}
+
+
+def _say_the_raised(request: HttpRequest, before: dict[int, Plan]) -> None:
+    """Which prices a rate has raised and what each was. They stay up when the rate goes back, so
+    after a slip of the hand this and the history are what leads back to the old ones."""
+    from apps.catalog import supplier_offers_admin
+
+    raised = [
+        (before[plan.pk], plan)
+        for plan in _least_profit_plans().values()
+        if plan.pk in before and plan.effective_price > before[plan.pk].effective_price
+    ]
+    if not raised:
+        return
+    for was, plan in raised:
+        if plan.sale_price != was.sale_price:
+            supplier_watch.log_price_change(
+                user=request.user,
+                plan=plan,
+                old_sale=was.sale_price,
+                old_least=was.min_profit,
+                old_promo=was.promo_price,
+                accepted_loss=False,
+            )
+    named = format_html_join(
+        "",
+        '<br><a href="{}">{}</a>: {}',
+        (
+            (
+                reverse("admin:catalog_product_supplier_watch_plan", args=[plan.pk]),
+                supplier_offers_admin.plan_name(plan),
+                gettext("از %(old)s به %(new)s")
+                % {
+                    "old": formatting.panel_toman(was.effective_price),
+                    "new": formatting.panel_toman(plan.effective_price),
+                },
+            )
+            for was, plan in raised[:RAISED_SHOWN]
+        ),
+    )
+    text = gettext("با این نرخ، قیمت سایت %(count)s پلن بالا رفت تا حداقل سودشان بماند.")
+    count = {"count": formatting.to_panel_digits(len(raised))}
+    messages.info(request, format_html("{}{}", text % count, named))
 
 
 def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decimal]) -> None:
     """Every linked plan's cost follows these, so the page says what they did to the shop."""
-    stopped_before, prices_before = _stopped_for_loss(), _least_profit_prices()
+    stopped_before, plans_before = _stopped_for_loss(), _least_profit_plans()
     before, others_before = supplier_feed.get_shared_usdt_rate(), supplier_feed.currency_rates()
     supplier_feed.save_shared_usdt_rate(rate, other_rates=others)
     _say_the_new_rate(request, before, rate, others_changed=others != others_before)
@@ -1026,10 +1072,7 @@ def _save_rates(request: HttpRequest, rate: int | None, others: dict[str, Decima
                 gettext("مشاهده‌ی پلن‌های متوقف"),
             ),
         )
-    prices = _least_profit_prices().items()
-    if raised := sum(price > prices_before.get(plan, price) for plan, price in prices):
-        text = gettext("با این نرخ، قیمت سایت %(count)s پلن بالا رفت تا حداقل سودشان بماند.")
-        messages.info(request, text % {"count": formatting.to_panel_digits(raised)})
+    _say_the_raised(request, plans_before)
     # One whose supplier has none left stays closed after the loss.
     ended = Plan.objects.filter(pk__in=stopped_before - stopped_now)
     if started := ended.exclude(supplier_stock=0).count():
