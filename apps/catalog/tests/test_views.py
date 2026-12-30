@@ -772,7 +772,10 @@ def test_the_first_available_plan_is_selected(client, category):
 def test_the_cart_button_opens_the_working_cart(client, product):
     body = client.get(reverse("product", args=[product.slug])).content.decode()
 
-    assert re.search(r'<button type="submit" class="btn btn--primary buybox__cta">', body)
+    assert re.search(
+        r'<button type="submit" class="btn btn--primary buybox__cta" aria-describedby="important-note">',
+        body,
+    )
     assert 'action="/cart/add/"' in body
     plan = product.plans.filter(is_available=True).first()
     response = client.post("/cart/add/", {"plan": plan.pk}, follow=True)

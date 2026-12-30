@@ -575,7 +575,8 @@ def test_a_renewal_that_closed_in_the_cart_is_named_there_and_at_checkout(client
     assert CartItem.objects.count() == 1
     # Buying the plan again takes the closed renewal's place: the product page offers it.
     product = client.get(delivered.plan.product.get_absolute_url()).content.decode()
-    assert '<button type="submit" class="btn btn--primary buybox__cta">افزودن' in product
+    button = '<button type="submit" class="btn btn--primary buybox__cta" aria-describedby="important-note">'
+    assert f"{button}افزودن" in product
     assert client.post(reverse("cart-add"), {"plan": delivered.plan_id}).status_code == 302
     line = CartItem.objects.get()
     assert (line.quantity, line.renews_id) == (1, None)
