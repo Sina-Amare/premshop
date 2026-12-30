@@ -2342,7 +2342,8 @@ def remove_supplier_links(supplier_id: int) -> None:
     for held in list(plans):
         plan, state, rows = _lock_plan(held.pk, held.product_id)
         own = [row for row in rows if row.supplier_item.supplier_id == supplier_id]
-        if len(own) > 1 and plan.cost_before_stopgap is not None:
+        is_empty = plan.supplier_stock == 0  # A row that ran out may name any price.
+        if len(own) > 1 and plan.cost_before_stopgap is not None and not is_empty:
             # The cost to go back to may be that of an offer which goes too, and one dearer than
             # the offer in use would raise a price that has a least profit, for good.
             plan.cost_before_stopgap = min(plan.cost_before_stopgap, plan.cost_price)

@@ -563,8 +563,8 @@ class PlanForm(KeepsNewerValues):
         if product := self.cleaned_data.get("product"):
             product_ids.add(product.pk)
         list(Product.objects.select_for_update().filter(pk__in=product_ids).order_by("pk"))
-        now = plan.select_for_update().get()
-        if now.product_id not in product_ids:
+        now = plan.select_for_update().first()
+        if now is None or now.product_id not in product_ids:
             raise ValidationError(_("اطلاعات محصول تغییر کرده است. صفحه را دوباره باز کنید."))
         if product and product.pk != now.product_id and now.product.outside_saved_at:
             self.add_error("product", LEAVES_UNSEEN)

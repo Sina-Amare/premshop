@@ -243,6 +243,24 @@ def test_a_cheaper_offer_that_was_never_used_lends_no_cost(
     assert _now(plan) == (2_320_000, None, "")
 
 
+def test_a_sold_out_offer_leaves_no_cost_of_its_empty_row(
+    panel: Client, suppliers: Suppliers, plan: Plan
+) -> None:
+    """A row that ran out may name any price, and nothing was ever bought at it."""
+    used = suppliers.says("kali", 8, 3)
+    _link(plan, used, _twin(used, 9, available=0, stock_status="out_of_stock"))
+    twin = SupplierItem.objects.get(product_id="twin-9")
+    empty = {"id": "twin-9", "name": twin.name, "price": 9, "stock": 0}
+    suppliers.lists["kali"] = [
+        {"id": "offer-kali", "name": "ChatGPT Plus 1 month", "price": 1, "stock": 0},
+        empty,
+    ]
+    suppliers.read("kali")
+    assert _now(plan)[1] == 0
+    panel.post(_delete("kali"))
+    assert _now(plan) == (2_320_000, None, "")
+
+
 def test_no_cost_comes_back_from_an_offer_that_goes_as_well(
     panel: Client, suppliers: Suppliers, plan: Plan
 ) -> None:
@@ -269,6 +287,18 @@ def test_a_supplier_with_no_count_takes_over_and_the_page_says_so(
     assert "از همان می‌گیریم" in asked and "هنوز آماده نیست" not in asked
     panel.post(_delete("kali"))
     assert _now(plan)[0] == 3_190_000
+
+
+def test_a_supplier_that_ran_out_and_no_longer_says_so_opens_no_sale(
+    panel: Client, suppliers: Suppliers, plan: Plan
+) -> None:
+    _link(plan, suppliers.says("kali", 7, 0), suppliers.says("rainy", 8, 0))
+    suppliers.says("rainy", 8, None)
+    assert _now(plan)[1] == 0
+    asked = _read(panel.get(_delete("kali")))
+    assert "تأمین‌کننده‌ی دیگرش موجودی ندارد" in asked and "از همان می‌گیریم" not in asked
+    panel.post(_delete("kali"))
+    assert _now(plan)[1] == 0
 
 
 @pytest.mark.django_db(transaction=True)

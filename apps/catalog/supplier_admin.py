@@ -1553,12 +1553,14 @@ def _delete_losses(supplier: SupplierSnapshot) -> tuple[list[str], Plan | None]:
             usdt_rate_toman=rate,
             state=getattr(plan, "watch_state", None),
         )
+        # Also where the other one ran out and its list no longer says how many it has.
+        is_stopped = supply.is_stopped or (supply.current_eval is not None and supply.has_none)
         if plan.pk in stay and supply.supply_state == supplier_watch.STOPPED_FOR_LOSS:
             text = gettext(
                 "بعد از حذف، پلن «%(plan)s» فروخته نمی‌شود، چون قیمت تأمین‌کننده‌ی دیگرش از قیمت "
                 "فروش بیشتر است."
             )
-        elif plan.pk in stay and supply.is_stopped:
+        elif plan.pk in stay and is_stopped:
             text = gettext(
                 "بعد از حذف، پلن «%(plan)s» فروخته نمی‌شود، چون تأمین‌کننده‌ی دیگرش موجودی ندارد."
             )
@@ -1577,7 +1579,7 @@ def _delete_losses(supplier: SupplierSnapshot) -> tuple[list[str], Plan | None]:
                 "پلن «%(plan)s» بدون تأمین‌کننده می‌ماند. قیمت تأمین و موجودی آن دیگر خودکار عوض "
                 "نمی‌شود و تا وقتی «در حال فروش» روشن است، فروخته می‌شود."
             )
-        if plan.pk not in stay or supply.is_stopped or supply.current_eval is None:
+        if plan.pk not in stay or is_stopped or supply.current_eval is None:
             left = left or plan
         losses.append(text % {"plan": supplier_offers_admin.plan_name(plan)})
     return losses, left
