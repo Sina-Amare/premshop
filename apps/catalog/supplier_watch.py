@@ -2918,6 +2918,12 @@ def acknowledge_alert(alert_id: int) -> SupplierAlert | None:
         return row
 
 
+def acknowledge_alerts(up_to: int) -> int:
+    """Put every alert away that was there when the page was opened, and none raised since."""
+    unread = SupplierAlert.objects.filter(acknowledged_at__isnull=True, pk__lte=up_to)
+    return unread.update(acknowledged_at=timezone.now())
+
+
 def manual_retry_alert(alert_id: int) -> SupplierAlert:
     if not _telegram_configured():
         raise WatchServiceError(

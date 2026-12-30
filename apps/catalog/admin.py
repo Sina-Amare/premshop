@@ -1216,6 +1216,7 @@ class ProductAdmin(
         from apps.catalog.supplier_watch_admin import (
             supplier_watch_alert_ack_view,
             supplier_watch_alert_retry_view,
+            supplier_watch_alerts_ack_view,
             supplier_watch_link_create_view,
             supplier_watch_link_move_view,
             supplier_watch_link_primary_view,
@@ -1386,6 +1387,13 @@ class ProductAdmin(
                     )
                 ),
                 name="catalog_product_supplier_watch_link_remove",
+            ),
+            path(
+                "suppliers/watch/alerts/ack/",
+                self.admin_site.admin_view(
+                    lambda request: supplier_watch_alerts_ack_view(self, request)
+                ),
+                name="catalog_product_supplier_watch_alerts_ack",
             ),
             path(
                 "suppliers/watch/alert/<int:alert_id>/ack/",

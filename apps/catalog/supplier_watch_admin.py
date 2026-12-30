@@ -12,7 +12,7 @@ from django.contrib import messages
 from django.contrib.admin.models import LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.core.paginator import Paginator
-from django.db.models import Case, F, IntegerField, Q, Subquery, Value, When
+from django.db.models import Case, Count, F, IntegerField, Max, Q, Subquery, Value, When
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotAllowed, QueryDict
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
@@ -915,7 +915,8 @@ def _render_overview(
         "supplier__items", "supplier__avatar_data"
     )
     unread = alerts.filter(acknowledged_at__isnull=True)
-    unread_alerts = unread.count()
+    counted = unread.order_by().aggregate(count=Count("pk"), newest=Max("pk"))
+    unread_alerts, newest_alert = counted["count"], counted["newest"]
     alerts_choice = address.get("alerts", "")
     # Without a choice in the address, what is still unread is what matters.
     unread_only = alerts_choice == "unread" or (alerts_choice != "all" and unread_alerts > 0)
@@ -1013,6 +1014,8 @@ def _render_overview(
         "plan_rows": plan_rows,
         "unsupplied_groups": unsupplied_groups,
         "unread_alerts": unread_alerts,
+        "newest_alert": newest_alert,
+        "alerts_ack_url": reverse("admin:catalog_product_supplier_watch_alerts_ack"),
         "unread_only": unread_only,
         "alerts_open": unread_alerts > 0 or alerts_choice in {"all", "unread"},
         "alerts_pager": panel_lists._pager(
@@ -1868,6 +1871,19 @@ def supplier_watch_alert_ack_view(
     next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback=fallback)
     supplier_watch.acknowledge_alert(alert_id)
     messages.success(request, gettext("این هشدار بررسی شد."))
+    return supplier_admin._private(redirect(next_url))
+
+
+def supplier_watch_alerts_ack_view(admin_instance: Any, request: HttpRequest) -> HttpResponse:
+    supplier_admin._require_owner(request)
+    if request.method != "POST":
+        return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
+    fallback = reverse("admin:catalog_product_supplier_watch")
+    next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback=fallback)
+    up_to = request.POST.get("up_to", "")
+    # As long as the longest key there can be, so the database is never asked for more.
+    if up_to.isdecimal() and len(up_to) < 19 and supplier_watch.acknowledge_alerts(int(up_to)):
+        messages.success(request, gettext("همه‌ی هشدارها بررسی‌شده ثبت شد."))
     return supplier_admin._private(redirect(next_url))
 
 

@@ -1,4 +1,4 @@
-{% load i18n fa %}
+{% load i18n fa l10n %}
 {% comment %}Alerts the automatic check has raised, and whether each reached Telegram.{% endcomment %}
 <details class="panel-fold" id="watch-alerts"{% if alerts_open %} open{% endif %}>
   <summary>
@@ -9,6 +9,14 @@
       <a href="{{ alerts_unread_url }}#watch-alerts-heading"{% if unread_only %} aria-current="page"{% endif %}{% if not unread_alerts %} data-empty{% endif %}>{% translate "بررسی‌نشده" %} <span>{{ unread_alerts|panel_digits }}</span></a>
       <a href="{{ alerts_all_url }}#watch-alerts-heading"{% if not unread_only %} aria-current="page"{% endif %}>{% translate "همه" %}</a>
     </nav>
+    {% if unread_only and unread_alerts > 1 %}
+      <form method="post" action="{{ alerts_ack_url }}">
+        {% csrf_token %}
+        <input type="hidden" name="up_to" value="{{ newest_alert|unlocalize }}">
+        <input type="hidden" name="next" value="{{ alerts_list_url }}#watch-alerts-list">
+        <button type="submit" class="supply-quiet">{% translate "همه بررسی شد" %}</button>
+      </form>
+    {% endif %}
     {% if recent_alerts %}
       <ul class="watch-alerts">
         {% for entry in recent_alerts %}
@@ -33,7 +41,7 @@
                   <button type="submit" class="supplier-link-btn">{% translate "بررسی شد" %}<span class="sr-only">: {{ entry.title }}</span></button>
                 </form>
               {% endif %}
-              {% if entry.can_retry %}
+              {% if entry.can_retry and telegram_configured %}
                 <form method="post" action="{{ entry.retry_url }}" class="watch-alerts__again">
                   {% csrf_token %}
                   <input type="hidden" name="next" value="{{ alerts_list_url }}#watch-alerts-list">

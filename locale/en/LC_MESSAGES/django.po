@@ -9609,8 +9609,8 @@ msgstr "The sale price of plan “%(plan)s” was saved."
 msgid "این قیمت و موجودی از آخرین به‌روزرسانی مانده است."
 msgstr "Its price and stock are those of the last fetch."
 
-msgid "قیمت و موجودی تأمین‌کننده‌های متصل مرتب بررسی می‌شود و قیمت تأمین و موجودی پلن‌ها همراهش به‌روز می‌شود. اگر تأمین‌کننده‌ای موجودی نداشته باشد، جایگزین جای او را می‌گیرد. قیمت فروش را فقط خودتان عوض می‌کنید."
-msgstr "The price and stock of linked suppliers are always checked automatically. The supply price and stock of the plans, and the change to a backup supplier, follow by themselves, but only you change the sale price."
+msgid "قیمت و موجودی تأمین‌کننده‌های متصل مرتب بررسی می‌شود و قیمت تأمین و موجودی پلن‌ها همراهش به‌روز می‌شود. اگر تأمین‌کننده‌ای موجودی نداشته باشد، جایگزین جای او را می‌گیرد. قیمت فروش را خودتان عوض می‌کنید، مگر برای پلنی که حداقل سود دارد. اگر تأمین آن گران شود، قیمت فروشش هم خودکار بالا می‌رود."
+msgstr "The price and stock of linked suppliers are always checked automatically. The supply price and stock of the plans, and the change to a backup supplier, follow by themselves. You change the sale price yourself, except for a plan with a least profit: when its supply gets dearer, its sale price goes up by itself too."
 
 msgid "موجودی %(supplier)s مشخص نیست."
 msgstr "The stock of %(supplier)s is not known."
@@ -10150,3 +10150,9 @@ msgstr "The server's settings still hold their connection, but their lists are n
 
 msgid "برگرداندن"
 msgstr "Put back"
+
+msgid "همه بررسی شد"
+msgstr "Mark all as read"
+
+msgid "همه‌ی هشدارها بررسی‌شده ثبت شد."
+msgstr "All alerts are marked as read."
