@@ -209,13 +209,15 @@
     var value = clean(kind, typed);
     if (value === typed) return;
     var caret = caretOf(field);
-    var kept = caret == null ? 0 : clean(kind, typed.slice(0, caret)).replace(/,/g, '').length;
+    var before = caret == null ? '' : clean(kind, typed.slice(0, caret));
+    // Only in an amount are the commas ours. Anywhere else one was typed, and counts.
+    var kept = (kind === 'amount' ? before.replace(/,/g, '') : before).length;
     field.value = value;
     if (caret == null) return;
     // The caret stays after the same characters it followed, whatever was dropped or grouped.
     var at = 0;
     for (var seen = 0; at < value.length && seen < kept; at++) {
-      if (value.charAt(at) !== ',') seen++;
+      if (kind !== 'amount' || value.charAt(at) !== ',') seen++;
     }
     setRange(field, at);
   });

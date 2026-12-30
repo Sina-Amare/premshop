@@ -310,3 +310,17 @@ def test_without_a_script_no_plan_wears_another_plans_note_or_price(
         for chosen, shown in ((first, 2), (second, 0), (first, 2)):
             page.locator(f".plan:has(input[value='{chosen.pk}'])").click()
             expect(told.locator("visible=true")).to_have_count(shown)
+
+
+@pytest.mark.django_db
+def test_a_save_from_outside_keeps_the_texts_as_the_panel_would(pair: tuple[Plan, Plan]) -> None:
+    """Lines are joined and "not applicable" is empty, so the same file fits a second time."""
+    product = pair[0].product
+    Product.objects.filter(pk=product.pk).update(status="draft")
+    sent = transfer.product_content(Product.objects.get(pk=product.pk))
+    sent |= {"important_note": "خط یک\r\nخط  دو", "refund_note": "موضوعیت ندارد."}
+    sent["plans"][0]["important_note"] = "پلن\nیک"
+    saved = transfer.save_product(sent)
+    assert (saved.important_note, saved.refund_note) == ("خط یک خط دو", "")
+    assert saved.plans.get(title=sent["plans"][0]["title"]).important_note == "پلن یک"
+    transfer.save_product(sent)

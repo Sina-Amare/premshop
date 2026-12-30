@@ -40,6 +40,7 @@ from apps.catalog.models import (
     ProductSection,
     ProductSpec,
     SupplierItem,
+    is_not_applicable,
     reencoded,
     validate_image_upload,
 )
@@ -291,6 +292,14 @@ def _known(ref: str, kind: str, own: set[str]) -> str:
     return path
 
 
+def _as_panel(values: dict[str, Any]) -> dict[str, Any]:
+    """Its note as the panel stores it: one paragraph."""
+    note = values.get("important_note")
+    if not isinstance(note, str):
+        return values  # `_fill` says what is wrong with it.
+    return values | {"important_note": " ".join(note.split())}
+
+
 def _in_dollars(plan: dict[str, Any]) -> dict[str, Any]:
     """Its official price as the shop stores it, however the file writes it: 19.9 or "19.90"."""
     price = plan.get("official_price_usd")
@@ -389,8 +398,14 @@ def save_product(content: dict[str, Any]) -> Product:
     if unknown := set(content) - allowed - set(PRODUCT) - set(ROWS):
         raise Refused(f"unknown in product: {', '.join(sorted(unknown))}")
     content = content | {key: _whole_rows(key, content[key]) for key in ROWS if key in content}
+    content = _as_panel(content)
+    for name in ("important_note", "refund_note"):
+        # As Product.clean() leaves it, so that the same file fits a second time.
+        if isinstance(content.get(name), str) and is_not_applicable(content[name]):
+            content[name] = ""
     if "plans" in content:
-        content["plans"] = [_in_dollars(plan) for plan in _list(content["plans"], "plans")]
+        plans = _list(content["plans"], "plans")
+        content["plans"] = [_as_panel(_in_dollars(plan)) for plan in plans]
     with transaction.atomic():
         product = Product.objects.select_for_update().filter(slug=slug).first()
         if product is None and not SLUG.fullmatch(slug):

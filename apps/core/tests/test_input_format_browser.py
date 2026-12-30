@@ -64,6 +64,19 @@ def test_a_formatted_field_never_glues_a_paste_into_another_value(browser, kind,
         page.close()
 
 
+@pytest.mark.parametrize("comma", ["،", "٬", ","])
+def test_a_comma_typed_in_a_price_with_cents_stays_where_it_was_typed(browser, comma):
+    """The caret went before it, so 19،99 became "1999,": one comma away from 1999 dollars."""
+    page = browser.new_page()
+    try:
+        page.set_content('<input data-format="decimal">')
+        page.add_script_tag(path=str(SCRIPT))
+        page.locator("input").press_sequentially(f"۱۹{comma}۹۹")
+        assert page.locator("input").input_value() == "19,99"
+    finally:
+        page.close()
+
+
 FORMAT_HINT = "شماره‌ی موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود."
 PREFIX_HINT = "پیش‌شماره‌ی موبایل درست نیست."
 

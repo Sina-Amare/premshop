@@ -130,10 +130,15 @@
     picture.addEventListener('click', function (event) { if (event.target === picture) picture.close(); });
     picture.addEventListener('close', function () { document.body.classList.remove('quick-plans-open'); });
   }
-  // Taller than the window, the box sticks by its lower end, where the button is (input.css).
+  // When its button is past the window's end, the box sticks higher, to show it (input.css).
   var box = document.querySelector('.pdp__buy');
   if (box && window.ResizeObserver) {
-    new ResizeObserver(function () { box.style.setProperty('--buy-h', box.offsetHeight + 'px'); }).observe(box);
+    new ResizeObserver(function () {
+      var button = submit && submit.offsetHeight ? submit : cartLink;
+      if (!button) return;
+      var height = button.getBoundingClientRect().bottom - box.getBoundingClientRect().top;
+      box.style.setProperty('--buy-h', Math.max(0, height) + 'px');
+    }).observe(box);
   }
   applyPlan();
   // Coming back to the page, the browser restores the choice only after this script.

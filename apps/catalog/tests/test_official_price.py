@@ -490,3 +490,22 @@ def test_a_buy_box_taller_than_the_window_still_shows_its_button(
         page.set_viewport_size({"width": 1366, "height": 1300})
         expect(box).to_be_in_viewport(ratio=1)
         assert box.bounding_box()["y"] >= page.locator(".v-header").bounding_box()["height"]
+
+
+@pytest.mark.browser
+@pytest.mark.django_db(transaction=True)
+def test_a_buy_box_whose_button_fits_stays_below_the_header(
+    browser: Any, live_server: Any, pair: tuple[Plan, Plan]
+) -> None:
+    """Only the link under the box is past the window's end: its top is not hidden for that."""
+    product = pair[0].product
+    ProductSection.objects.create(product=product, kind="benefits", body="متن\n\n" * 120)
+    with browser.new_page(viewport={"width": 1366, "height": 700}) as page:
+        page.goto(live_server.url + product.get_absolute_url())
+        box = page.locator(".pdp__buy")
+        page.evaluate("scrollTo({top: 900, behavior: 'instant'})")
+        expect(page.locator(".buybox__cta")).to_be_in_viewport(ratio=1)
+        found = box.bounding_box()
+        header = page.locator(".v-header").evaluate("e => e.getBoundingClientRect().bottom")
+        assert found["y"] + found["height"] > 700 - 24, "positive control: it does not fit whole"
+        assert found["y"] >= header, (found, header)
