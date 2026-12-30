@@ -306,3 +306,20 @@
     go(location.href, false, null);
   });
 })();
+
+// Enamad's own server draws its seal and does not answer from abroad, which keeps the tab loading
+// for as long as the browser waits. Its code has to stay as issued, so it is given up here: the
+// name beside it becomes the link.
+(() => {
+  const picture = document.querySelector('.v-footer__seal img');
+  if (!picture) return;
+  const giveUp = () => {
+    if (picture.naturalWidth || !picture.isConnected) return;
+    const link = picture.parentElement;
+    picture.removeAttribute('src');
+    link.replaceChildren(link.nextElementSibling);
+  };
+  picture.addEventListener('error', giveUp);
+  if (picture.complete) giveUp();
+  setTimeout(giveUp, 8000);
+})();
