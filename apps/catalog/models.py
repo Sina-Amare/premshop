@@ -40,7 +40,7 @@ from django.core.validators import (
 from django.db import models, transaction
 from django.db.models import Count, F, Q
 from django.db.models.expressions import CombinedExpression
-from django.db.models.fields.files import FieldFile
+from django.db.models.fields.files import FieldFile, ImageFieldFile
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -1964,6 +1964,16 @@ def versioned_demo_url(file: FieldFile) -> str:
     return f"{url}{separator}v={stamp}"
 
 
+def picture_size(file: ImageFieldFile) -> dict[str, int]:
+    """For the page to keep the picture's place until it arrives. Nothing for a lost file."""
+    if not file or not getattr(file, "_committed", False):
+        return {}
+    try:
+        return {"width": file.width, "height": file.height}
+    except OSError:
+        return {}
+
+
 class ProductSection(ChecksNameTheirField, PageRow):
     """One part of a product page's prose, of a fixed kind.
 
@@ -1982,11 +1992,19 @@ class ProductSection(ChecksNameTheirField, PageRow):
         BEFORE_BUYING = "before_buying", _("پیش از خرید")
         FREE = "free", _("متن آزاد")
 
-    PAGE_TEXT: ClassVar[tuple[str, ...]] = ("title", "body", "image_alt")
+    # In the order of the headings they stand beside. Columns, since the form of a section is
+    # itself a row of the product's form and can hold no rows of its own.
+    PICTURES: ClassVar[tuple[str, ...]] = ("image", "image_2", "image_3")
+    PAGE_TEXT: ClassVar[tuple[str, ...]] = (
+        *("title", "body"),
+        *("image_alt", "image_2_alt", "image_3_alt"),
+    )
     CHECK_FIELDS: ClassVar[dict[str, str]] = {
         "section_kind_valid": "kind",
         "section_one_before_buying": "kind",
         "section_image_has_alt": "image_alt",
+        "section_image_2_has_alt": "image_2_alt",
+        "section_image_3_has_alt": "image_3_alt",
     }
 
     product = models.ForeignKey(
@@ -2013,11 +2031,11 @@ class ProductSection(ChecksNameTheirField, PageRow):
         default="",
         help_text=_(
             "Markdown: تیتر ###، فهرست، **پررنگ**، پیوند و جدول. "
-            "در مزیت‌ها و امکانات، هر تیتر یک کارت می‌شود."
+            "در مزیت‌ها و امکانات، برای هر ویژگی یک تیتر بگذارید."
         ),
     )
     image = ReencodedImageField(
-        _("تصویر"),
+        _("تصویر اول"),
         upload_to="sections/",
         blank=True,
         max_side=1600,
@@ -2025,12 +2043,37 @@ class ProductSection(ChecksNameTheirField, PageRow):
             "PNG،\u200f JPEG یا WebP. هیچ‌وقت اطلاعات ورود اکانت یا داده‌ی مشتری را نشان ندهد."
         ),
     )
+    # Read by search engines and screen readers, and printed under the picture.
     image_alt = models.CharField(
-        _("متن جایگزین تصویر"),
+        _("متن جایگزین تصویر اول"),
         max_length=200,
         blank=True,
         default="",
-        help_text=_("با افزودن تصویر، توضیح کوتاهی از محتوای آن بنویسید."),
+        help_text=_("کوتاه بنویسید تصویر چه چیزی را نشان می‌دهد. زیر تصویر هم دیده می‌شود."),
+    )
+    image_2 = ReencodedImageField(
+        _("تصویر دوم"),
+        upload_to="sections/",
+        blank=True,
+        default="",
+        db_default="",
+        max_side=1600,
+        help_text=_("کنار تیتر دوم می‌آید."),
+    )
+    image_2_alt = models.CharField(
+        _("متن جایگزین تصویر دوم"), max_length=200, blank=True, default="", db_default=""
+    )
+    image_3 = ReencodedImageField(
+        _("تصویر سوم"),
+        upload_to="sections/",
+        blank=True,
+        default="",
+        db_default="",
+        max_side=1600,
+        help_text=_("کنار تیتر سوم می‌آید."),
+    )
+    image_3_alt = models.CharField(
+        _("متن جایگزین تصویر سوم"), max_length=200, blank=True, default="", db_default=""
     )
     video = models.FileField(
         _("ویدیو"),
@@ -2079,17 +2122,33 @@ class ProductSection(ChecksNameTheirField, PageRow):
                     "برای تغییر متن «پیش از خرید»، بخش فعلی محصول را ویرایش کنید."
                 ),
             ),
-            models.CheckConstraint(
-                condition=Q(image="") | ~Q(image_alt=""),
-                name="section_image_has_alt",
-                violation_error_message=_(
-                    "برای ذخیره‌ی تصویر، توضیح کوتاهی از محتوای آن در «متن جایگزین» بنویسید."
-                ),
+            *(
+                models.CheckConstraint(
+                    condition=Q(**{name: ""}) | ~Q(**{f"{name}_alt": ""}),
+                    name=f"section_{name}_has_alt",
+                    violation_error_message=_(
+                        "برای ذخیره‌ی تصویر، توضیح کوتاهی از محتوای آن در «متن جایگزین» بنویسید."
+                    ),
+                )
+                for name in ("image", "image_2", "image_3")
             ),
         ]
 
     def __str__(self) -> str:
         return self.title or self.get_kind_display()
+
+    @property
+    def pictures(self) -> list[dict[str, Any]]:
+        """Each picture's place, also one that is empty."""
+        return [
+            {
+                "file": getattr(self, name),
+                "alt": getattr(self, f"{name}_alt"),
+                "fields": f"{name} {name}_alt",
+            }
+            | picture_size(getattr(self, name))
+            for name in self.PICTURES
+        ]
 
     @property
     def video_url(self) -> str:

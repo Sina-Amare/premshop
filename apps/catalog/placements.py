@@ -138,7 +138,7 @@ def field_placements(model: str) -> dict[str, tuple[str, str, bool]]:
         ],
         "sections": [
             (
-                "kind,title,body,image,image_alt,sort_order",
+                "kind,title,body,image,image_alt,image_2,image_2_alt,image_3,image_3_alt,sort_order",
                 "sections",
                 _(
                     "همین بخش در توضیحات محصول. «پیش از خرید» جای ثابت دارد و بقیه به ترتیب شما نمایش داده می‌شود."

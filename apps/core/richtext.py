@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import nh3
 from django.conf import settings
-from django.utils.html import escape, format_html, format_html_join
+from django.utils.html import escape, format_html_join
 from django.utils.safestring import SafeString, mark_safe
 from markdown_it import MarkdownIt
 from markdown_it.common.utils import normalizeReference
@@ -277,10 +277,8 @@ def _render_tokens(tokens: list[Token], headings: set[str]) -> SafeString:
     return mark_safe(html)  # noqa: S308  # nosec B308, B703
 
 
-def render_markdown(
-    text: str, heading_levels: Collection[int] = (3,), *, group_headings: bool = False
-) -> SafeString:
-    """Operator-written Markdown as HTML that is safe on any page.
+def _parsed(text: str, heading_levels: Collection[int]) -> tuple[list[Token], set[str]]:
+    """The tokens of `text`, and the heading tags it may keep.
 
     `heading_levels` are the levels the calling page leaves free below its own
     headings. A heading above them moves down to the nearest one; a heading below
@@ -300,25 +298,24 @@ def render_markdown(
             token.tag = next((f"h{n}" for n in levels if n >= int(token.tag[1]) - lift), "p")
         elif token.type == "inline" and token.children:
             token.children = _isolated(_without_nested_links(token.children))
-    headings = {f"h{n}" for n in levels}
+    return tokens, {f"h{n}" for n in levels}
+
+
+def render_markdown(text: str, heading_levels: Collection[int] = (3,)) -> SafeString:
+    """Operator-written Markdown as HTML that is safe on any page."""
+    return _render_tokens(*_parsed(text, heading_levels))
+
+
+def render_features(text: str) -> tuple[SafeString, list[SafeString]]:
+    """What stands before the first «###», and each «###» with what follows it."""
+    tokens, headings = _parsed(text, (3,))
+    # Split between top-level blocks so a heading inside a list keeps its parent.
     starts = [
         index
         for index, token in enumerate(tokens)
-        if group_headings
-        and token.type == "heading_open"
-        and token.tag == "h3"
-        and token.level == 0
+        if token.type == "heading_open" and token.tag == "h3" and token.level == 0
     ]
-    if not starts:
-        return _render_tokens(tokens, headings)
-    # Split between top-level blocks so a heading inside a list keeps its parent.
-    opening = _render_tokens(tokens[: starts[0]], headings)
-    grid = format_html_join(
-        "",
-        '<div class="rich__block">{}</div>',
-        (
-            (_render_tokens(tokens[start:end], headings),)
-            for start, end in zip(starts, starts[1:] + [len(tokens)], strict=True)
-        ),
-    )
-    return format_html('{}<div class="rich__blocks">{}</div>', opening, grid)
+    edges = [*starts, len(tokens)]
+    return _render_tokens(tokens[: edges[0]], headings), [
+        _render_tokens(tokens[start:end], headings) for start, end in pairwise(edges)
+    ]

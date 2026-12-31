@@ -135,6 +135,43 @@ def test_playing_one_product_demo_pauses_the_other_and_range_seeking_works(
             }""")
 
 
+FEATURES = """() => [...document.querySelectorAll('.rich__block')].map((block) => {
+  const at = (el) => el && (({x, y, width}) => ({x, y, width}))(el.getBoundingClientRect());
+  return {block: at(block), words: at(block.querySelector('.rich__words')),
+          picture: at(block.querySelector('img'))};
+})"""
+
+
+@pytest.mark.parametrize("width", [390, 1000, 1440])
+def test_a_feature_with_a_picture_takes_the_row_and_the_rest_stand_two_by_two(
+    browser, live_server, shop, width
+):
+    product = Product.objects.get(slug="chatgpt-plus")
+    ProductSection.objects.create(
+        product=product,
+        kind="benefits",
+        body="\n\n".join(f"### ویژگی {n}\nمتن کوتاه این ویژگی." for n in "۱۲۳۴"),
+        image="sections/first.png",
+        image_alt="تصویر اول",
+    )
+    context, page = open_page(browser, live_server, width, "/p/chatgpt-plus/")
+    try:
+        pictured, second, third, last = page.evaluate(FEATURES)
+        whole = pictured["block"]["width"]
+        if width < 1440:  # At 1000 the buy box leaves the text a phone's width.
+            assert pictured["picture"]["y"] < pictured["words"]["y"], "the words come first"
+            assert abs(pictured["picture"]["width"] - whole) <= 1
+            assert abs(second["block"]["width"] - whole) <= 1
+        else:
+            assert pictured["picture"]["x"] < pictured["words"]["x"], "not side by side"
+            assert second["block"]["y"] == third["block"]["y"] < last["block"]["y"]
+            assert whole * 0.95 < second["block"]["width"] + third["block"]["width"] < whole
+            assert abs(last["block"]["width"] - whole) <= 1, "an empty slot beside the last one"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    finally:
+        context.close()
+
+
 def open_page(browser, live_server, width, path, customer=None, height=900):
     context = context_for(browser, live_server, width, customer)
     page = context.new_page()

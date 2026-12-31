@@ -262,7 +262,11 @@ def product_context(obj: Product, *, related: list[Product] | None = None) -> di
         "before_buying_shown": bool(
             (
                 before_buying
-                and (before_buying.body or before_buying.image or before_buying.video_url)
+                and (
+                    before_buying.body
+                    or any(picture["file"] for picture in before_buying.pictures)
+                    or before_buying.video_url
+                )
             )
             or any(
                 terms.refund_note or terms.usage_notes_shown

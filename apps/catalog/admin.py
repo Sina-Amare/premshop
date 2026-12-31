@@ -745,7 +745,11 @@ class PlanInline(StackedInline):
 class ProductSectionForm(DraggedRowForm):
     class Meta:
         model = ProductSection
-        fields = ["kind", "title", "body", "image", "image_alt", "video", "poster", "sort_order"]
+        fields = [
+            *("kind", "title", "body"),
+            *("image", "image_alt", "image_2", "image_2_alt", "image_3", "image_3_alt"),
+            *("video", "poster", "sort_order"),
+        ]
         widgets = {"video": PanelFileInput(attrs={"accept": "video/mp4"})}
         help_texts = {
             "title": _(
@@ -758,12 +762,14 @@ class ProductSectionForm(DraggedRowForm):
         cleaned = super().clean()
         # Only a text typed now: an old row with no picture stays open to every other edit. A
         # picture that was itself refused is not in `cleaned`, and has its own answer.
-        described = "image_alt" in self.changed_data and cleaned.get("image_alt")
-        if described and not cleaned.get("image", True):
-            self.add_error(
-                "image_alt",
-                _("این بخش تصویری ندارد. تصویر را انتخاب کنید یا این متن را پاک کنید."),
-            )
+        for name in ProductSection.PICTURES:
+            alt = f"{name}_alt"
+            described = alt in self.changed_data and cleaned.get(alt)
+            if described and not cleaned.get(name, True):
+                self.add_error(
+                    alt,
+                    _("این بخش تصویری ندارد. تصویر را انتخاب کنید یا این متن را پاک کنید."),
+                )
         return cleaned
 
 
@@ -787,7 +793,11 @@ class ProductSectionInline(StackedInline):
     template_before = "admin/catalog/product/section_guide.html"
     # `sort_order` on a row of its own, as on PlanInline: Unfold hides the row
     # that holds the ordering field.
-    fields = ["kind", "title", "body", ("image", "image_alt"), ("video", "poster"), "sort_order"]
+    fields = [
+        *("kind", "title", "body"),
+        *[(name, f"{name}_alt") for name in ProductSection.PICTURES],
+        *(("video", "poster"), "sort_order"),
+    ]
 
     def formfield_for_choice_field(self, db_field: Any, request: HttpRequest, **kwargs: Any) -> Any:
         if db_field.name == "kind":
@@ -958,11 +968,11 @@ def copy_sections_onto(source: Product, target: Product) -> tuple[list[ProductSe
             kind=section.kind,
             title=section.title,
             body=section.body,
-            image=section.image.name,
-            image_alt=section.image_alt,
-            video=section.video.name,
-            poster=section.poster.name,
             sort_order=start + position,
+            **{f"{name}_alt": getattr(section, f"{name}_alt") for name in section.PICTURES},
+            **{
+                name: getattr(section, name).name for name in (*section.PICTURES, "video", "poster")
+            },
         )
         for position, section in enumerate(source.sections.all())
         if not (has_before_buying and section.kind == ProductSection.Kind.BEFORE_BUYING)

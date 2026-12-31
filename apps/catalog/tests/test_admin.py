@@ -2131,7 +2131,12 @@ def copy_from(client, source: Product | None, *targets: Product, follow: bool = 
 
 def test_copying_sections_makes_rows_of_their_own(client, operator, catalogue):
     source, target = catalogue["live"], catalogue["draft"]
-    ProductSection.objects.create(product=source, kind="benefits", body="- یک", sort_order=0)
+    media = {name: f"sections/{name}.png" for name in ProductSection.PICTURES}
+    media |= {f"{name}_alt": f"تصویر {name}" for name in ProductSection.PICTURES}
+    media |= {"video": "videos/a.mp4", "poster": "video-posters/a.webp"}
+    ProductSection.objects.create(
+        product=source, kind="benefits", body="- یک", sort_order=0, **media
+    )
     ProductSection.objects.create(product=source, kind="before_buying", body="شرط", sort_order=1)
     ProductSection.objects.create(product=target, kind="free", body="از قبل", sort_order=5)
 
@@ -2149,6 +2154,7 @@ def test_copying_sections_makes_rows_of_their_own(client, operator, catalogue):
         ("benefits", "- یک"),
         ("before_buying", "شرط"),
     ]
+    assert {name: str(getattr(copies[1], name)) for name in media} == media
     copies[1].body = "- دو"
     copies[1].save()
     assert source.sections.get(kind="benefits").body == "- یک", "the copy edited its original"
@@ -2610,33 +2616,47 @@ def test_a_photo_with_a_damaged_orientation_note_is_refused(client, operator, ca
     assert "یا خراب است" in errors_under(response.content.decode(), "image")
 
 
-def test_a_section_image_without_its_description_is_refused(client, operator, catalogue, media):
+@pytest.mark.parametrize("name", ProductSection.PICTURES)
+def test_a_section_image_without_its_description_is_refused(
+    client, operator, catalogue, media, name
+):
     draft = catalogue["draft"]
     data = form_of(client, change_url(draft))
     row = add_row(data, "sections", kind="after_payment", body="قدم اول")
-    data[f"{row}-image"] = SimpleUploadedFile("step.png", png((800, 500)), content_type="image/png")
+    data[f"{row}-{name}"] = SimpleUploadedFile(
+        "step.png", png((800, 500)), content_type="image/png"
+    )
 
     response = client.post(change_url(draft), data)
 
     assert response.status_code == 200
-    assert "متن جایگزین" in errors_under(response.content.decode(), f"{row}-image_alt")
+    assert "متن جایگزین" in errors_under(response.content.decode(), f"{row}-{name}_alt")
     assert not draft.sections.exists()
 
+    data[f"{row}-{name}_alt"] = "صفحه‌ی تنظیمات"
+    data[f"{row}-{name}"].seek(0)
+    assert client.post(change_url(draft), data).status_code == 302
+    assert getattr(draft.sections.get(), name).name.startswith("sections/")
 
-def test_a_description_without_its_section_image_is_refused(client, operator, catalogue, media):
+
+@pytest.mark.parametrize("name", ProductSection.PICTURES)
+def test_a_description_without_its_section_image_is_refused(
+    client, operator, catalogue, media, name
+):
     draft = catalogue["draft"]
     old = ProductSection.objects.create(product=draft, kind="free", image_alt="نوشته‌ی قدیمی")
     data = form_of(client, change_url(draft))
-    row = add_row(data, "sections", kind="after_payment", body="قدم اول", image_alt="قدم اول")
+    described = {f"{name}_alt": "قدم اول"}
+    row = add_row(data, "sections", kind="after_payment", body="قدم اول", **described)
 
     response = client.post(change_url(draft), data)
 
     assert response.status_code == 200, "the text describes a picture nobody chose"
     body = response.content.decode()
-    assert "این بخش تصویری ندارد." in errors_under(body, f"{row}-image_alt")
+    assert "این بخش تصویری ندارد." in errors_under(body, f"{row}-{name}_alt")
     # A description left from before does not stop every other edit.
     assert not errors_under(body, "sections-0-image_alt")
-    data[f"{row}-image_alt"] = [""]
+    data[f"{row}-{name}_alt"] = [""]
     assert client.post(change_url(draft), data).status_code == 302
     old.refresh_from_db()
     assert old.image_alt == "نوشته‌ی قدیمی"

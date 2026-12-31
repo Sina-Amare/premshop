@@ -7,10 +7,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from django.template.loader import get_template
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 
 from apps.catalog.models import Category, Plan, Product, ProductQuestion, ProductSection
+from apps.catalog.templatetags.product_sections import SCENES, features_of
 
 pytestmark = pytest.mark.django_db
 
@@ -148,6 +151,153 @@ def test_a_section_image_carries_its_alt_text(client, product, settings, tmp_pat
         r'<img class="pdp__img" src="/media/sections/settings.png" alt="صفحه‌ی تنظیمات ChatGPT"',
         body,
     )
+    # The words under it are the same ones, so a screen reader hears them once.
+    assert '<figcaption aria-hidden="true">صفحه‌ی تنظیمات <bdi>ChatGPT</bdi></figcaption>' in body
+
+
+def test_a_picture_keeps_its_place_and_a_lost_one_does_not_break_the_page(
+    client, product, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    row = section(product, Kind.BENEFITS, "### یک\nمتن.\n\n### دو\nمتن.")
+    with_pictures(row, 1, 2)
+    (tmp_path / "sections").mkdir()
+    Image.new("RGB", (1200, 675)).save(tmp_path / "sections/1.png")
+
+    kept, lost = re.findall(r'<img class="pdp__img"[^>]+>', page(client, product))
+
+    assert 'width="1200" height="675"' in kept
+    assert "width=" not in lost
+
+
+def with_pictures(row: ProductSection, *places: int) -> None:
+    for place in places:
+        name = "image" if place == 1 else f"image_{place}"
+        text = {name: f"sections/{place}.png", f"{name}_alt": f"تصویر {place}"}
+        ProductSection.objects.filter(pk=row.pk).update(**text)
+
+
+def outline(body: str) -> list[str]:
+    """The film, the headings and the pictures of the first section, as they follow each other."""
+    part = body.split('id="section-', 1)[1].split("</section>", 1)[0]
+    return re.findall(r"data-product-demo|(?<=<h3>)[^<]+|sections/\d\.png|پایان", part)
+
+
+@pytest.mark.parametrize("kind", [Kind.BENEFITS, Kind.INCLUDES])
+def test_the_film_stands_above_the_features_and_each_picture_beside_its_own(
+    client, product, settings, tmp_path, kind
+):
+    settings.MEDIA_ROOT = tmp_path
+    (tmp_path / "demo.mp4").write_bytes(b"fixture")
+    text = "آغاز.\n\n### یک\nمتن.\n\n### دو\nمتن.\n\n### سه\nمتن."
+    row = section(product, kind, text, video="demo.mp4")
+    with_pictures(row, 1, 2)
+
+    body = page(client, product)
+
+    assert outline(body) == [
+        *("data-product-demo", "یک", "sections/1.png"),
+        *("دو", "sections/2.png", "سه"),
+    ]
+    assert body.count("rich__block--pictured") == 2
+
+
+def test_features_with_a_picture_stand_above_the_ones_without(client, product):
+    row = section(product, Kind.BENEFITS, "### یک\nمتن.\n\n### دو\nمتن.\n\n### سه\nمتن.")
+    with_pictures(row, 2)
+
+    assert outline(page(client, product)) == ["دو", "sections/2.png", "یک", "سه"]
+
+
+def test_a_feature_without_a_picture_is_drawn_by_what_its_heading_says():
+    headings = {
+        "ساخت ویدیو و تصویر با Grok Imagine": "video",
+        "عکس کالا برای پست و استوری": "photo",
+        "کدنویسی با چند ایجنت": "code",
+        "کدام مدل به کارتان می‌آید": "model",
+        "یک عکس دیگر": "spark",  # The drawing of a photo is already there.
+        "۴۰۰ گیگابایت فضای ابری": "storage",
+        "سهمیه‌ی ۲ برابری": "quota",
+        "جواب درست با منبع": "spark",
+        "محافظت در برابر هک": "spark",
+        "کد گیفت کارت اپل": "spark",
+        "ساخت آهنگ با Flow Music": "voice",
+    }
+    body = "\n\n".join(f"### {heading}\nمتن." for heading in headings)
+    features = features_of(ProductSection(kind=Kind.BENEFITS, body=body))["features"]
+
+    assert [feature["scene"] for feature in features] == list(headings.values())
+    assert [feature["figure"] for feature in features if feature["figure"]] == [
+        "۴۰۰ گیگابایت",
+        "۲ برابر",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("heading", "text", "of", "blocks"),
+    [
+        ("۴ برابر سهمیه‌ی Plus و مدل‌های تازه", "متن.", "Plus", 4),
+        ("سهمیه‌ی ۲ برابری", "با سهمیه‌ی ۲ برابر نسخه‌ی رایگان کار کنید.", "نسخه‌ی رایگان", 2),
+        ("۴ برابر سهمیه‌ی بیشتر", "با سهمیه‌ی ۴ برابری نسبت به Plus کار کنید.", "Plus", 4),
+        ("۴ برابر سهمیه", "بیشتر کار کنید.", None, 0),
+    ],
+)
+def test_times_are_drawn_to_scale_and_say_of_what(heading, text, of, blocks):
+    section = ProductSection(kind=Kind.BENEFITS, body=f"### {heading}\n{text}")
+    times = features_of(section)["features"][0]["times"]
+
+    assert times.get("of") == of
+    assert len(times.get("blocks", [])) == blocks
+
+
+@pytest.mark.parametrize(
+    ("heading", "figure"),
+    [
+        ("۱.۵ برابر نسخه‌ی رایگان", "۱.۵ برابر"),
+        ("۱۰٬۰۰۰ اعتبار ماهانه", "۱۰٬۰۰۰ اعتبار"),
+        ("۵ تا ۲۰ برابر نسخه‌ی رایگان", ""),
+        ("۱۲ برابر Plus", "۱۲ برابر"),
+    ],
+)
+def test_a_printed_figure_is_the_whole_number(heading, figure):
+    section = ProductSection(kind=Kind.BENEFITS, body=f"### {heading}\nمتن.")
+    feature = features_of(section)["features"][0]
+
+    assert feature["figure"] == figure
+    assert not feature.get("times")
+
+
+def test_every_drawing_a_heading_can_ask_for_is_there():
+    drawings = get_template("catalog/sections/_scene.html").template.source
+    assert set(re.findall(r'scene == "(\w+)"', drawings)) == set(SCENES)
+
+
+def test_the_longer_of_two_features_gets_the_wider_tile_and_an_odd_last_one_the_row():
+    body = "### یک\nکوتاه.\n\n### دو\nمتنی که بلندتر است.\n\n### سه\nمتن."
+    features = features_of(ProductSection(kind=Kind.BENEFITS, body=body))["features"]
+
+    looks = [feature["look"].rpartition("--")[2] for feature in features]
+    assert looks == ["drawn", "wide", "row"]
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("متن بی‌تیتر. پایان", ["پایان", "sections/1.png", "sections/2.png", "sections/3.png"]),
+        ("### یک\nپایان", ["یک", "پایان", "sections/1.png", "sections/2.png", "sections/3.png"]),
+    ],
+)
+def test_a_picture_without_a_heading_of_its_own_is_still_shown(client, product, text, shown):
+    with_pictures(section(product, Kind.BENEFITS, text), 1, 2, 3)
+
+    assert outline(page(client, product)) == shown
+
+
+def test_the_other_sections_show_all_their_pictures_under_the_text(client, product):
+    with_pictures(section(product, Kind.FREE, "### یک\nپایان", title="راهنما"), 1, 2, 3)
+
+    pictures = ["sections/1.png", "sections/2.png", "sections/3.png"]
+    assert outline(page(client, product)) == ["یک", "پایان", *pictures]
 
 
 # --- «پیش از خرید» ------------------------------------------------------------
@@ -183,13 +333,15 @@ def test_before_buying_is_left_out_when_it_would_only_repeat_the_warranty(client
     assert '<dt class="fact__k">گارانتی</dt><dd class="fact__v">تا پایان دوره</dd>' in body
 
 
-@pytest.mark.parametrize("says", ["refund", "text"])
+@pytest.mark.parametrize("says", ["refund", "text", "picture"])
 def test_before_buying_is_printed_when_it_says_more_than_the_warranty(client, product, says):
     product.usage_notes = ""
     product.refund_note = "پس از فعال‌سازی، مبلغ برنمی‌گردد." if says == "refund" else ""
     product.save()
     if says == "text":
         section(product, Kind.BEFORE_BUYING, "برای کار با API نیست.")
+    if says == "picture":
+        with_pictures(section(product, Kind.BEFORE_BUYING), 2)
 
     body = page(client, product)
 
