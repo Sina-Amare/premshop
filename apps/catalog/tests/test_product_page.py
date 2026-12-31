@@ -10,6 +10,7 @@ import pytest
 from django.template.loader import get_template
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 
 from apps.catalog.models import Category, Plan, Product, ProductQuestion, ProductSection
 from apps.catalog.templatetags.product_sections import SCENES, features_of
@@ -154,6 +155,21 @@ def test_a_section_image_carries_its_alt_text(client, product, settings, tmp_pat
     assert '<figcaption aria-hidden="true">صفحه‌ی تنظیمات <bdi>ChatGPT</bdi></figcaption>' in body
 
 
+def test_a_picture_keeps_its_place_and_a_lost_one_does_not_break_the_page(
+    client, product, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    row = section(product, Kind.BENEFITS, "### یک\nمتن.\n\n### دو\nمتن.")
+    with_pictures(row, 1, 2)
+    (tmp_path / "sections").mkdir()
+    Image.new("RGB", (1200, 675)).save(tmp_path / "sections/1.png")
+
+    kept, lost = re.findall(r'<img class="pdp__img"[^>]+>', page(client, product))
+
+    assert 'width="1200" height="675"' in kept
+    assert "width=" not in lost
+
+
 def with_pictures(row: ProductSection, *places: int) -> None:
     for place in places:
         name = "image" if place == 1 else f"image_{place}"
@@ -202,6 +218,10 @@ def test_a_feature_without_a_picture_is_drawn_by_what_its_heading_says():
         "یک عکس دیگر": "spark",  # The drawing of a photo is already there.
         "۴۰۰ گیگابایت فضای ابری": "storage",
         "سهمیه‌ی ۲ برابری": "quota",
+        "جواب درست با منبع": "spark",
+        "محافظت در برابر هک": "spark",
+        "کد گیفت کارت اپل": "spark",
+        "ساخت آهنگ با Flow Music": "voice",
     }
     body = "\n\n".join(f"### {heading}\nمتن." for heading in headings)
     features = features_of(ProductSection(kind=Kind.BENEFITS, body=body))["features"]
@@ -211,6 +231,40 @@ def test_a_feature_without_a_picture_is_drawn_by_what_its_heading_says():
         "۴۰۰ گیگابایت",
         "۲ برابر",
     ]
+
+
+@pytest.mark.parametrize(
+    ("heading", "text", "of", "blocks"),
+    [
+        ("۴ برابر سهمیه‌ی Plus و مدل‌های تازه", "متن.", "Plus", 4),
+        ("سهمیه‌ی ۲ برابری", "با سهمیه‌ی ۲ برابر نسخه‌ی رایگان کار کنید.", "نسخه‌ی رایگان", 2),
+        ("۴ برابر سهمیه‌ی بیشتر", "با سهمیه‌ی ۴ برابری نسبت به Plus کار کنید.", "Plus", 4),
+        ("۴ برابر سهمیه", "بیشتر کار کنید.", None, 0),
+    ],
+)
+def test_times_are_drawn_to_scale_and_say_of_what(heading, text, of, blocks):
+    section = ProductSection(kind=Kind.BENEFITS, body=f"### {heading}\n{text}")
+    times = features_of(section)["features"][0]["times"]
+
+    assert times.get("of") == of
+    assert len(times.get("blocks", [])) == blocks
+
+
+@pytest.mark.parametrize(
+    ("heading", "figure"),
+    [
+        ("۱.۵ برابر نسخه‌ی رایگان", "۱.۵ برابر"),
+        ("۱۰٬۰۰۰ اعتبار ماهانه", "۱۰٬۰۰۰ اعتبار"),
+        ("۵ تا ۲۰ برابر نسخه‌ی رایگان", ""),
+        ("۱۲ برابر Plus", "۱۲ برابر"),
+    ],
+)
+def test_a_printed_figure_is_the_whole_number(heading, figure):
+    section = ProductSection(kind=Kind.BENEFITS, body=f"### {heading}\nمتن.")
+    feature = features_of(section)["features"][0]
+
+    assert feature["figure"] == figure
+    assert not feature.get("times")
 
 
 def test_every_drawing_a_heading_can_ask_for_is_there():

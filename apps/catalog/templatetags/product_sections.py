@@ -18,29 +18,49 @@ register = template.Library()
 # beginning, so «کد» finds «کدنویسی» and not «کدام».
 SCENES = {
     "photo": "عکس|تصویر|Nano Banana|Imagine",
-    "video": "ویدیو|فیلم|Flow",
-    "voice": "صوتی|صدا|موسیقی|Voice|Music",
+    "video": "ویدیو|ویدئو|فیلم|Flow(?! Music)",
+    "voice": "صوتی|صدا|موسیقی|آهنگ|پادکست|پلی‌لیست|Voice|Flow Music|Music",
     "calendar": "پروژه|زمان‌بندی|برنامه‌ریزی|تکراری",
     "agents": "ایجنت|دستیار|خودکار|امتحان",
-    "storage": "فضای|میزبانی|گیگابایت|ترابایت",
-    "code": "کد(?!ام)|برنامه|اپ|سایت|ابزار|Composer|Codex|Colab",
+    "storage": "فضای(?! کاری)|میزبانی|گیگابایت|ترابایت",
+    "code": "کد(?!ام| گیفت| تخفیف)|برنامه|اپ(?!ل(?!یک)|راتور)|سایت|ابزار|Composer|Codex|Colab",
     "files": "فایل|جدول|گزارش|سند|PDF",
     "research": "تحقیق|پژوهش|جستجو|پیدا|Research|Notebook",
-    "quota": "سهمیه|اعتبار|برابر|واحد پردازش",
+    "quota": "سهمیه|اعتبار|(?<!در )برابر|واحد پردازش",
     "chat": "چت|مکالمه|حافظه|پیام",
     "office": "Gmail|Docs|Sheets|ایمیل",
-    "learn": "یادگیری|آموزش|درس|Study",
+    "learn": "یادگیری|آموزش|درس(?!ت)|Study",
     "check": "بررسی|باگ|مشکل|امنیت",
     "model": "مدل|عمیق|استدلال|مسائل|مسئله",
     "bundle": "اشتراک|اکانت|سرویس|قالب|پلاگین|افزونه",
 }
 SAID = {scene: re.compile(rf"(?<!\w)(?:{words})") for scene, words in SCENES.items()}
 # What a drawing can print large: «۴۰۰ گیگابایت», «۲ برابر».
-FIGURE = re.compile(r"[۰-۹]+ (?:گیگابایت|ترابایت|برابر|واحد|اعتبار)")
+NUMBER = r"(?<![۰-۹.,٫٬/])(?<!تا )"  # Not the end of «۱.۵» or of «۵ تا ۲۰».
+FIGURE = re.compile(NUMBER + r"[۰-۹]+(?:[.,٫٬/][۰-۹]+)* (?:گیگابایت|ترابایت|برابر|واحد|اعتبار)")
+# «۴ برابر» of what: the first plan named after it, in the heading or in the text.
+TIMES = re.compile(
+    NUMBER + r"([۲-۹]) برابر.{0,30}?(نسخه‌ی رایگان|رایگان|Plus|Pro|Go|Premium)\b", re.DOTALL
+)
+BARS = 140  # The width _scene.html has for the longer bar.
+
+
+def _times(text: str) -> dict[str, Any]:
+    """Blocks to scale for «۴ برابر سهمیه‌ی Plus»: one for Plus, four for this plan."""
+    said = TIMES.search(text)
+    if not said:
+        return {}
+    count, gap = int(said[1]), 4
+    width = (BARS - gap * (count - 1)) // count
+    return {"of": said[2], "width": width, "blocks": [(width + gap) * n for n in range(count)]}
 
 
 def _scene(heading: str, used: set[str]) -> str:
-    """The drawing for what the heading says first, and not the same one twice in a section."""
+    """The drawing for what the heading says first, each once in a section.
+
+    shortcut: a heading with none of these words gets the star, and several get several stars;
+    add drawings when music or gift cards come to the shop.
+    """
     found = {
         scene: match.start() for scene, said in SAID.items() if (match := said.search(heading))
     }
@@ -57,7 +77,7 @@ def features_of(section: ProductSection) -> dict[str, Any]:
     drawn: list[dict[str, Any]] = []
     used: set[str] = set()
     for text, picture in zip_longest(texts, pictures[: len(texts)]):
-        feature = {"text": text, "picture": picture}
+        feature: dict[str, Any] = {"text": text, "picture": picture}
         if picture and picture["file"]:
             pictured.append(feature | {"look": "pictured"})
             continue
@@ -65,9 +85,10 @@ def features_of(section: ProductSection) -> dict[str, Any]:
         figure = FIGURE.search(heading)
         scene = _scene(heading, used)
         used.add(scene)
-        drawn.append(
-            feature | {"look": "drawn", "scene": scene, "figure": figure[0] if figure else ""}
-        )
+        feature |= {"look": "drawn", "scene": scene, "figure": figure[0] if figure else ""}
+        if figure and figure[0].endswith("برابر"):
+            feature["times"] = _times(strip_tags(text))
+        drawn.append(feature)
     for row in batched(drawn, 2, strict=False):
         # The longer text of the two gets the wider tile, so that both end near one line.
         longer = max(row, key=lambda feature: len(strip_tags(feature["text"])))

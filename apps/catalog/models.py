@@ -40,7 +40,7 @@ from django.core.validators import (
 from django.db import models, transaction
 from django.db.models import Count, F, Q
 from django.db.models.expressions import CombinedExpression
-from django.db.models.fields.files import FieldFile
+from django.db.models.fields.files import FieldFile, ImageFieldFile
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -1964,6 +1964,16 @@ def versioned_demo_url(file: FieldFile) -> str:
     return f"{url}{separator}v={stamp}"
 
 
+def picture_size(file: ImageFieldFile) -> dict[str, int]:
+    """For the page to keep the picture's place until it arrives. Nothing for a lost file."""
+    if not file or not getattr(file, "_committed", False):
+        return {}
+    try:
+        return {"width": file.width, "height": file.height}
+    except OSError:
+        return {}
+
+
 class ProductSection(ChecksNameTheirField, PageRow):
     """One part of a product page's prose, of a fixed kind.
 
@@ -2136,6 +2146,7 @@ class ProductSection(ChecksNameTheirField, PageRow):
                 "alt": getattr(self, f"{name}_alt"),
                 "fields": f"{name} {name}_alt",
             }
+            | picture_size(getattr(self, name))
             for name in self.PICTURES
         ]
 

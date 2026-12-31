@@ -1157,9 +1157,10 @@ h1,h2,h3,h4,.page-head__title,.pcard__name,.pdp__title,.pdp__h2{word-spacing:.1e
 .rich__block--pictured h3{font-size:24px;line-height:1.45;color:var(--pdp-ink,var(--v-ink))}
 .rich__block--drawn{grid-column:span 2;display:flex;flex-direction:column;border:1px solid var(--v-line);border-radius:16px;background:#fff;overflow:hidden}
 .rich__block--wide{grid-column:span 3}
-.rich__block--row{grid-column:1/-1;flex-direction:row;align-items:center}
+.rich__block--row{grid-column:1/-1;flex-flow:row wrap;align-items:center}
 .rich__block--row>.rich__words{flex:1}
 .rich__block--drawn>.rich__words{padding:18px 20px 22px}
+.rich__block--drawn>.snapshot-placeholder{margin:0 20px 22px}
 .scene{order:-1;flex:none;inline-size:100%;block-size:168px;padding-block:10px;background:radial-gradient(120% 130% at 50% 0%,color-mix(in oklab,var(--brand,var(--v-accent)) 22%,white),color-mix(in oklab,var(--brand,var(--v-accent)) 8%,white) 74%)}
 .rich__block--row>.scene{inline-size:42%;block-size:auto;min-block-size:168px;align-self:stretch}
 .scene__card{fill:#fff;stroke:color-mix(in oklab,var(--brand,var(--v-accent)) 24%,white);stroke-width:1.5}
@@ -1179,6 +1180,7 @@ h1,h2,h3,h4,.page-head__title,.pcard__name,.pdp__title,.pdp__h2{word-spacing:.1e
 .scene__stroke--brand{stroke:var(--brand,var(--v-accent))}
 .scene__figure{fill:color-mix(in oklab,var(--brand,var(--v-accent)) 34%,#141a26);font-size:23px;font-weight:800;direction:rtl}
 .scene__figure--big{font-size:50px}
+.scene__figure--label{font-size:18px;font-weight:600}
 .pdp__figure{margin:20px 0 0}
 .pdp__figure img{margin:0;border-radius:16px}
 .pdp__figure figcaption{margin-block-start:10px;color:var(--v-text);font-size:13.5px;line-height:1.7}
@@ -1188,27 +1190,11 @@ h1,h2,h3,h4,.page-head__title,.pcard__name,.pdp__title,.pdp__h2{word-spacing:.1e
 @container(max-width:560px){
   .rich__block{grid-column:1/-1}
   .rich__block--pictured,.rich__block--pictured:nth-child(even){grid-template-columns:minmax(0,1fr);margin-block-end:14px}
-  .rich__block--row{display:flex;flex-direction:column;align-items:stretch}
+  .rich__block--row{flex-flow:column;align-items:stretch}
   .rich__block--drawn>.scene{inline-size:100%;block-size:140px;min-block-size:0}
   .rich__block--pictured .pdp__figure{order:-1}
   .rich__block--pictured h3{font-size:21px}
 }
-/* A drawing settles as it comes into sight, and is whole before its tile is. Where that is not known, or motion is off, it is simply there. */
-@supports(animation-timeline:view()){@media(prefers-reduced-motion:no-preference){
-  html:not([data-motion=off]) .rich__block--drawn{view-timeline:--scene block}
-  html:not([data-motion=off]) :is(.scene__rise,.scene__pop,.scene__draw,.scene__stretch,.scene__grow,.scene__wave){animation:linear both;animation-timeline:--scene;animation-range:entry 10% entry 70%;transform-box:fill-box;transform-origin:center}
-  html:not([data-motion=off]) .scene__rise{animation-name:scene-rise}
-  html:not([data-motion=off]) .scene__pop{animation-name:scene-pop}
-  html:not([data-motion=off]) .scene__draw{stroke-dasharray:1;animation-name:scene-draw}
-  html:not([data-motion=off]) .scene__stretch{transform-origin:right;animation-name:scene-stretch}
-  html:not([data-motion=off]) .scene__grow{transform-origin:bottom;animation-name:scene-grow}
-  html:not([data-motion=off]) .scene__wave{animation-name:scene-grow}
-}}
-@keyframes scene-rise{from{transform:translateY(14px)}}
-@keyframes scene-pop{from{transform:scale(.7) rotate(-30deg)}}
-@keyframes scene-draw{from{stroke-dashoffset:1}}
-@keyframes scene-stretch{from{transform:scaleX(.6)}}
-@keyframes scene-grow{from{transform:scaleY(.6)}}
 .pdp__section .rich__scroll{max-inline-size:100%}
 .pdp__section .rich__scroll .prose{max-inline-size:none}
 .pdp__section .rich__scroll .prose>p{max-inline-size:36rem}

@@ -158,7 +158,7 @@ def test_a_feature_with_a_picture_takes_the_row_and_the_rest_stand_two_by_two(
     try:
         pictured, second, third, last = page.evaluate(FEATURES)
         whole = pictured["block"]["width"]
-        if width == 390:
+        if width < 1440:  # At 1000 the buy box leaves the text a phone's width.
             assert pictured["picture"]["y"] < pictured["words"]["y"], "the words come first"
             assert abs(pictured["picture"]["width"] - whole) <= 1
             assert abs(second["block"]["width"] - whole) <= 1
