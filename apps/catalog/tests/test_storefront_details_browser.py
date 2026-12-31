@@ -208,6 +208,30 @@ def test_a_legal_page_has_visible_links_one_row_headings_and_no_empty_strip(
         context.close()
 
 
+WRAPS = """() => {
+  const link = document.querySelector('.legal-page__body p a:any-link');
+  const text = link.closest('p');
+  const split = [];
+  for (let width = 160; width <= 600; width += 4) {
+    text.style.inlineSize = width + 'px';
+    const wide = link.getBoundingClientRect().width;
+    if (link.getClientRects().length !== 1 || wide > width + 1) split.push(width);
+  }
+  return split;
+}"""
+
+
+def test_a_link_in_a_sentence_stays_one_box_where_the_line_ends(browser, live_server, shop):
+    Page.objects.filter(slug=Page.Slug.TERMS).update(
+        body="برای ساخت ویدیو و **دستیار ابری** سراغ [Grok + Cursor Premium](/p/x/) بروید.\n"
+    )
+    context, page = open_page(browser, live_server, 1440, "/terms/")
+    try:
+        assert page.evaluate(WRAPS) == [], "the link's box is cut in two at these widths"
+    finally:
+        context.close()
+
+
 CONTRAST = """() => {
   const banner = document.querySelector('.v-offers-band .v-offer-banner');
   const line = banner.querySelector('p:not(.v-eyebrow)');
