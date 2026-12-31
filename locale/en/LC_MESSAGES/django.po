@@ -10424,8 +10424,8 @@ msgstr "No connection. Check the internet and try again."
 msgid "چیزی که اینجا نوشته‌اید هنوز ذخیره نشده است. بدون ذخیره ادامه می‌دهید؟"
 msgstr "What you typed here is not saved yet. Go on without saving?"
 
-msgid "این لینک فقط برای خودتان است. برای اینکه پلن با آن موجود بماند، «افزودن با لینک» را بزنید."
-msgstr "This link is only for you. To keep the plan in stock with it, press «Add with a link»."
+msgid "این لینک برای خودتان است و مشتری آن را نمی‌بیند. برای اینکه پلن با آن موجود بماند، «افزودن با لینک» را بزنید."
+msgstr "This link is for you and customers do not see it. To keep the plan in stock with it, press «Add with a link»."
 
 msgid "این بخش برای همه‌ی پلن‌هاست. اگر پلنی در «شرایط این پلن» چیز دیگری داشته باشد، مشتری همان را می‌بیند."
 msgstr "This section is for every plan. If a plan has something else in «This plan's terms», the customer sees that."
