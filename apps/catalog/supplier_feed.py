@@ -80,6 +80,8 @@ from apps.core import formatting, https, workers
 logger = logging.getLogger(__name__)
 
 SNAPSHOT_KEY = "primary"
+# The price of an offer the operator typed in toman. It costs the same at any rate.
+TOMAN = "IRT"
 COOLDOWN_SECONDS = 20
 CLAIM_TTL_SECONDS = 120
 QUEUE_IDLE_TIMEOUT_SECONDS = 300
@@ -3764,6 +3766,8 @@ def format_currency_amount(price_str: str, currency: str) -> str:
     """Format native prices without ever disguising non-USD currencies as dollars."""
     code = (currency or "USD").strip().upper()
     val = Decimal(str(price_str))
+    if code == TOMAN:
+        return formatting.panel_toman(val)
     text = format(val, "f")
     if code in USD_EQUIVALENT_CURRENCIES:
         if "." not in text:

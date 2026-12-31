@@ -134,6 +134,13 @@ def row_note(row: ProductSection | ProductQuestion) -> str:
 
 
 @register.simple_tag(takes_context=True)
+def supply_return(context: Any, model_name: str) -> str:
+    """Where the supplier buttons of this form lead back to: the part of it they stand in."""
+    anchor = "plans-group" if model_name == "product" else "section-supply"
+    return page_address(context["request"], anchor=anchor)
+
+
+@register.simple_tag(takes_context=True)
 def plan_supply(context: Any, plan: Plan | None, anchor: str = "") -> str:
     """The plan's suppliers, each link leading back to this form. The owner alone sees it."""
     request = context.get("request")

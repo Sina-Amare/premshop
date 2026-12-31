@@ -6,7 +6,8 @@
   {% if sources %}<ul class="delivery-sources">{% for source in sources %}
     <li>
       <p class="delivery-sources__state"><span>{{ source.role }}{% if source.is_current %}{% translate "،" %} <strong>{% translate "از این بخرید" %}</strong>{% endif %}</span> <span class="order-status" data-tone="{{ source.state_tone }}">{{ source.state }}</span></p>
-      <p class="delivery-sources__offer"><a href="{{ source.offer_url }}"><bdi>{{ source.offer }}</bdi></a></p>
+      <p class="delivery-sources__offer"><a href="{{ source.offer_url }}"{% if source.is_by_hand %} target="_blank" rel="noopener noreferrer"{% endif %}><bdi>{{ source.offer }}</bdi></a></p>
+      {% if source.is_by_hand %}<p class="delivery-sources__hint">{% translate "قیمت و موجودی این تأمین‌کننده را خودتان نوشته‌اید. پیش از خرید، صفحه‌اش را ببینید." %}</p>{% endif %}
       <dl class="order-facts">
         <div><dt>{% translate "تأمین‌کننده" %}</dt><dd><a href="{{ source.supplier_url }}"><bdi>{{ source.supplier }}</bdi></a>{% if source.handle_url %}{% translate "،" %} <a href="{{ source.handle_url }}" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">{{ source.handle }}</bdi></a>{% endif %}</dd></div>
         <div><dt>{% translate "قیمت" %}</dt><dd>{{ source.price }}{% if source.estimate %} ({% blocktranslate with amount=source.estimate %}حدود {{ amount }}{% endblocktranslate %}){% endif %}</dd></div>

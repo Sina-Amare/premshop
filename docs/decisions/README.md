@@ -49,10 +49,11 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0041](0041-the-catalogue-from-outside.md) | The catalogue filled from outside, with a key that ends | Accepted | 2026-12-27 |
 | [0042](0042-a-supplier-can-leave.md) | A supplier can leave the panel, and be put back | Accepted | 2026-12-30 |
 | [0043](0043-a-plan-can-have-its-own-terms.md) | A plan can have its own terms | Accepted | 2026-12-30 |
+| [0044](0044-a-supplier-by-hand-and-the-cheapest.md) | A supplier kept by hand, and buying from the cheapest | Accepted | 2026-12-31 |
 
 ## Writing a record
 
-1. Take the next number, `0044`, and name the file `NNNN-short-title.md`.
+1. Take the next number, `0045`, and name the file `NNNN-short-title.md`.
 2. Follow the shape of the existing records: status, context, decision, alternatives considered, consequences, and when to revisit.
 3. Add a row to the table above.
 4. To change an accepted decision, append `**Amendment — YYYY-MM-DD.**` with what changed and why, and update its row here. To replace one, write a new record and mark the old one superseded.

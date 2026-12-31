@@ -1153,7 +1153,7 @@ h1,h2,h3,h4,.page-head__title,.pcard__name,.pdp__title,.pdp__h2{word-spacing:.1e
 .pdp__section .rich__scroll .prose{max-inline-size:none}
 .pdp__section .rich__scroll .prose>p{max-inline-size:36rem}
 .pdp__section .rich table{inline-size:100%;margin-block:14px;border:1px solid var(--v-line);table-layout:fixed}
-.pdp__section[data-section-kind="comparison"] .rich table{min-inline-size:28rem}
+.pdp__section[data-section-kind="comparison"] .rich table:has(th:nth-child(3)){min-inline-size:28rem}
 .pdp__section .rich :is(th,td){padding:10px;overflow-wrap:anywhere}
 .pdp__section .rich th{background:var(--pdp-wash,#eef1f7);color:var(--pdp-ink,var(--v-ink));font-weight:700}
 .pdp__section .rich tbody tr:nth-child(even){background:#f7f9fc}

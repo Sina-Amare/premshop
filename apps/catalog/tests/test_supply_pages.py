@@ -501,7 +501,7 @@ def test_a_plan_without_a_supplier_leads_to_the_offers_and_can_be_priced(panel: 
     # Its one task stands first, where the suppliers will be.
     work = body.split('id="watch-plan-title"', 1)[1]
     headings = re.findall(r'<h2 id="([^"]+)"', work)
-    assert headings == ["watch-chain-heading", "watch-approval-heading"]
+    assert headings == ["watch-chain-heading", "plan-hand-heading", "watch-approval-heading"]
     assert work.index("watch-chain-heading") < work.index(step["text"])
     assert 'id="plan-suppliers"' in work
 

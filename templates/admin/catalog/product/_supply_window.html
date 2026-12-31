@@ -1,0 +1,20 @@
+{% load catalog_form i18n %}
+{% comment %}After the product's form, because a form inside a form is not HTML: where its supplier buttons go, and the
+window a plan's suppliers open in.{% endcomment %}
+{% supply_return opts.model_name as here %}
+<form id="supply-actions" method="post" hidden>
+  {% csrf_token %}
+  <input type="hidden" name="from_form" value="1">
+  <input type="hidden" name="return_to" value="{{ here }}">
+</form>
+<dialog id="supply-window" class="supply-window" aria-label="{% translate "تأمین‌کننده‌ها و شرایط پلن" %}"
+  data-failed="{% translate "ارتباط برقرار نشد. اینترنت را بررسی کنید و دوباره امتحان کنید." %}"
+  data-refused="{% translate "صفحه باز نشد. شاید ورودتان به پنل تمام شده باشد. در یک تب دیگر وارد پنل شوید و دوباره امتحان کنید." %}"
+  data-unsaved="{% translate "چیزی که اینجا نوشته‌اید هنوز ذخیره نشده است. بدون ذخیره ادامه می‌دهید؟" %}">
+  <div class="supply-window__head">
+    <p class="supply-window__title">{% translate "تأمین‌کننده‌ها و شرایط پلن" %}</p>
+    <button type="button" class="supply-window__close" data-supply-close><span class="material-symbols-outlined" aria-hidden="true">close</span><span class="sr-only">{% translate "بستن" %}</span></button>
+  </div>
+  <div class="supply-window__said" data-supply-messages tabindex="-1" role="status"></div>
+  <div class="supply-window__body" data-supply-body></div>
+</dialog>

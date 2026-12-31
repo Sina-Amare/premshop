@@ -483,7 +483,10 @@ class PlanForm(KeepsNewerValues):
                 "اگر خاموش باشد، مشتری نمی‌تواند این پلن را بخرد. اگر محصول پلن دیگری در حال "
                 "فروش دارد، این پلن در صفحه‌اش هم دیده نمی‌شود."
             ),
-            "supplier_url": _("لینک صفحه‌ای که این محصول را از آن می‌خرید. مشتری آن را نمی‌بیند."),
+            "supplier_url": _(
+                "این لینک برای خودتان است و مشتری آن را نمی‌بیند. برای اینکه پلن با آن موجود "
+                "بماند، «افزودن با لینک» را بزنید."
+            ),
             "sort_order": _("هرچه عدد کمتر باشد، پلن در صفحه‌ی محصول بالاتر می‌آید."),
             "delivery_note": _(
                 "مشتری این متن را به‌جای «تحویل تا … ساعت» می‌بیند. اگر مهلت این پلن را جدا "
@@ -1291,6 +1294,10 @@ class ProductAdmin(
         (
             _("تحویل و گارانتی"),
             {
+                "description": _(
+                    "این بخش برای همه‌ی پلن‌هاست. اگر پلنی در «شرایط این پلن» چیز دیگری داشته "
+                    "باشد، مشتری همان را می‌بیند."
+                ),
                 "fields": [
                     ("delivery_type", "delivery_hours"),
                     ("warranty", "renewable"),
@@ -1351,6 +1358,7 @@ class ProductAdmin(
             supplier_watch_alert_ack_view,
             supplier_watch_alert_retry_view,
             supplier_watch_alerts_ack_view,
+            supplier_watch_hand_view,
             supplier_watch_link_create_view,
             supplier_watch_link_move_view,
             supplier_watch_link_primary_view,
@@ -1359,6 +1367,7 @@ class ProductAdmin(
             supplier_watch_link_verify_view,
             supplier_watch_overview_view,
             supplier_watch_plan_approve_view,
+            supplier_watch_plan_order_view,
             supplier_watch_plan_view,
             supplier_watch_settings_view,
         )
@@ -1504,6 +1513,33 @@ class ProductAdmin(
                     )
                 ),
                 name="catalog_product_supplier_watch_link_terms",
+            ),
+            path(
+                "suppliers/watch/plan/<int:plan_id>/hand/",
+                self.admin_site.admin_view(
+                    lambda request, plan_id: supplier_watch_hand_view(
+                        self, request, plan_id=plan_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_plan_hand",
+            ),
+            path(
+                "suppliers/watch/plan/<int:plan_id>/order/",
+                self.admin_site.admin_view(
+                    lambda request, plan_id: supplier_watch_plan_order_view(
+                        self, request, plan_id=plan_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_plan_order",
+            ),
+            path(
+                "suppliers/watch/link/<int:link_id>/hand/",
+                self.admin_site.admin_view(
+                    lambda request, link_id: supplier_watch_hand_view(
+                        self, request, link_id=link_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_link_hand",
             ),
             path(
                 "suppliers/watch/link/<int:link_id>/primary/",

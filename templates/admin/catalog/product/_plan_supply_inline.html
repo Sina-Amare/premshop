@@ -1,5 +1,7 @@
 {% load i18n %}
-{% comment %}One plan's suppliers, on the product form and the plan form. Every link comes back to that form.{% endcomment %}
+{% comment %}One plan's suppliers, on the product form and the plan form. With the script (supply-window.js) every
+link opens over that form; without it, the plan's page opens and leads back. The buttons belong to
+the form after the product's own, so a press on one never saves the product.{% endcomment %}
 {% if unsaved %}
   <p class="plan-supply__empty">{% translate "اول پلن را ذخیره کنید، بعد تأمین‌کننده‌اش را انتخاب کنید." %}</p>
 {% elif summary.has_links %}
@@ -7,11 +9,17 @@
     {% for lnk in summary.links %}
       <li>
         <span class="plan-supply__role">{{ lnk.role_label }}</span>
-        <a href="{{ lnk.anchor_url }}"><bdi>{{ lnk.supplier_label }}</bdi></a>
+        <a href="{{ lnk.anchor_url }}" data-supply-open><bdi>{{ lnk.supplier_label }}</bdi></a>
         <span class="panel-pill" data-tone="{{ lnk.status_tone }}">{{ lnk.status_label }}</span>
         {% if lnk.is_in_use %}<span class="panel-pill" data-tone="progress">{% translate "تأمین‌کننده‌ی فعلی" %}</span>{% endif %}
         <span class="plan-supply__offer" dir="auto">{{ lnk.offer_name }}</span>
-        <span class="plan-supply__price"><bdi dir="ltr">{{ lnk.price_display }}</bdi>{% if lnk.cost_display %}{% translate "،" %} {{ lnk.cost_display }}{% endif %}</span>
+        <span class="plan-supply__price">{% if lnk.price_display %}<bdi dir="ltr">{{ lnk.price_display }}</bdi>{% if lnk.cost_display %}{% translate "،" %} {% endif %}{% endif %}{{ lnk.cost_display }}</span>
+        <span class="plan-supply__actions">
+          {% if lnk.up_url %}<button type="submit" form="supply-actions" formaction="{{ lnk.up_url }}" name="direction" value="up" class="plan-supply__step" title="{% translate "بالاتر" %}"><span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span><span class="sr-only">{% blocktranslate with name=lnk.supplier_label %}بردن {{ name }} به یک پله بالاتر{% endblocktranslate %}</span></button>{% endif %}
+          {% if lnk.down_url %}<button type="submit" form="supply-actions" formaction="{{ lnk.down_url }}" name="direction" value="down" class="plan-supply__step" title="{% translate "پایین‌تر" %}"><span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span><span class="sr-only">{% blocktranslate with name=lnk.supplier_label %}بردن {{ name }} به یک پله پایین‌تر{% endblocktranslate %}</span></button>{% endif %}
+          <a href="{{ lnk.anchor_url }}" class="supplier-link-btn" data-supply-open>{% translate "مشخصات و ویرایش" %}<span class="sr-only">: {{ lnk.supplier_label }}</span></a>
+          <button type="submit" form="supply-actions" formaction="{{ lnk.remove_url }}" class="plan-supply__remove">{% translate "حذف اتصال" %}<span class="sr-only">: {{ lnk.supplier_label }}</span></button>
+        </span>
       </li>
     {% endfor %}
   </ul>
@@ -20,14 +28,16 @@
     {% if summary.margin_display %}<span{% if summary.margin_is_loss %} class="panel-loss"{% endif %}>{% if summary.margin_is_loss %}{% translate "ضرر هر فروش" %}{% else %}{% translate "سود هر فروش" %}{% endif %}: <strong>{{ summary.margin_display }}</strong></span>
     {% else %}<span>{% translate "سود حساب نشده" %}</span>{% endif %}
     {% if summary.margin_note %}<span class="plan-supply__note">{{ summary.margin_note }}</span>{% endif %}
-    <a href="{{ summary.plan_watch_url }}" class="supplier-link-btn">{% translate "تأمین و سود پلن" %}</a>
-    <a href="{{ summary.choose_url }}" class="supplier-link-btn">{% translate "افزودن تأمین‌کننده‌ی جایگزین" %}</a>
+    <a href="{{ summary.plan_watch_url }}" class="supplier-link-btn" data-supply-open>{% translate "تأمین و سود پلن" %}</a>
+    <a href="{{ summary.choose_url }}" class="supplier-link-btn" data-supply-open="{{ summary.find_url }}">{% translate "افزودن تأمین‌کننده‌ی جایگزین" %}</a>
+    <a href="{{ summary.hand_url }}" class="supplier-link-btn" data-supply-open>{% translate "افزودن با لینک" %}</a>
     {% include "admin/catalog/_purchase_link.html" with plan=summary.plan %}
   </p>
 {% else %}
   <p class="plan-supply__foot">
     <span class="plan-supply__empty">{% translate "هنوز هیچ تأمین‌کننده‌ای به این پلن متصل نیست." %}</span>
-    <a href="{{ summary.choose_url }}" class="supplier-link-btn">{% translate "انتخاب تأمین‌کننده" %}</a>
+    <a href="{{ summary.choose_url }}" class="supplier-link-btn" data-supply-open="{{ summary.find_url }}">{% translate "انتخاب تأمین‌کننده" %}</a>
+    <a href="{{ summary.hand_url }}" class="supplier-link-btn" data-supply-open>{% translate "افزودن با لینک" %}</a>
     {% include "admin/catalog/_purchase_link.html" with plan=summary.plan %}
   </p>
 {% endif %}

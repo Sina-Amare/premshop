@@ -1,12 +1,16 @@
-"""The boxes for what a plan promises, and the form of what one of its suppliers changes of that."""
+"""The boxes for what a plan promises, the form of what one of its suppliers changes of that, and
+the form of a supplier that has no list."""
 
 from __future__ import annotations
 
+import re
+from decimal import Decimal
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from django import forms
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxLengthValidator
+from django.core.validators import MaxLengthValidator, URLValidator
 from django.utils.html import format_html
 from django.utils.safestring import SafeString
 from django.utils.translation import gettext
@@ -17,7 +21,15 @@ from unfold.widgets import (
     UnfoldAdminTextInputWidget,
 )
 
-from apps.catalog.models import Plan, PlanSupplierLink, Product, validate_warranty
+from apps.catalog import supplier_feed
+from apps.catalog.models import (
+    Plan,
+    PlanSupplierLink,
+    Product,
+    SupplierItem,
+    validate_warranty,
+)
+from apps.catalog.supplier_watch import MAX_TOMAN, HandOffer
 from apps.core.content import PLACEHOLDER
 from apps.core.formatting import to_latin_digits, to_panel_digits
 
@@ -162,3 +174,84 @@ class LinkTermsForm(forms.Form):
 
     def terms(self) -> dict[str, Any]:
         return {name: value for name, value in self.cleaned_data.items() if value not in ("", None)}
+
+
+# A comma stands only before three digits: «6,5» is six and a half to who types it, not 65.
+_PRICE = re.compile(r"(?:\d{1,3}(?:[, ]\d{3})+|\d+)(?:\.\d{1,4})?")
+
+
+class HandOfferForm(forms.Form):
+    """A page the operator buys from themselves: no list says what it asks or whether it has any."""
+
+    url = forms.URLField(
+        label=_("لینک صفحه‌ی خرید"),
+        max_length=500,
+        assume_scheme="https",
+        widget=UnfoldAdminTextInputWidget(
+            {"inputmode": "url", "dir": "ltr", "autocomplete": "off", "placeholder": "https://"}
+        ),
+        help_text=_("سایت یا ربات تلگرامی که خودتان از آن می‌خرید. مشتری آن را نمی‌بیند."),
+    )
+    price = forms.CharField(
+        label=_("قیمت خرید هر عدد"),
+        max_length=24,
+        widget=UnfoldAdminTextInputWidget(
+            {"inputmode": "decimal", "dir": "ltr", "autocomplete": "off"}
+        ),
+        help_text=_("مبلغی که واقعاً می‌پردازید، با کارمزد."),
+    )
+    currency = forms.ChoiceField(
+        label=_("واحد پول"),
+        choices=[("USD", _("دلار (تتر)")), (supplier_feed.TOMAN, _("تومان"))],
+        widget=UnfoldAdminSelectWidget,
+        help_text=_("قیمت دلاری با نرخ تتر سایت به تومان حساب می‌شود."),
+    )
+    has_it = forms.BooleanField(label=_("الان موجود است"), required=False, initial=True)
+
+    def __init__(self, link: PlanSupplierLink | None, data: Any = None, *, url: str = "") -> None:
+        initial: dict[str, Any] = {"url": url}
+        if link is not None:
+            item: SupplierItem = link.supplier_item
+            initial = {
+                "url": item.purchase_url,
+                "price": supplier_feed._trim_decimal_str(item.price_amount),
+                "currency": item.price_currency,
+                "has_it": item.stock_status == "in_stock",
+            }
+        super().__init__(
+            data, initial=initial, prefix="hand" if link is None else f"hand-{link.pk}"
+        )
+
+    def clean_url(self) -> str:
+        url = str(self.cleaned_data["url"])
+        if urlsplit(url).scheme not in {"http", "https"}:
+            raise ValidationError(URLValidator.message)
+        return url
+
+    def clean_price(self) -> Decimal:
+        typed = to_latin_digits(self.cleaned_data["price"]).translate(str.maketrans("٫٬،", ".,,"))
+        # A copied price brings its own spaces and direction marks along.
+        typed = re.sub(r"[\u200e\u200f\u2066-\u2069]", "", re.sub(r"\s", " ", typed)).strip(" $")
+        price = Decimal(re.sub(r"[, ]", "", typed)) if _PRICE.fullmatch(typed) else None
+        if not price:
+            raise ValidationError(_("قیمت را فقط با عدد بنویسید، مثل ۶٫۵ یا ۶۵۰٬۰۰۰."))
+        return price
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean() or self.cleaned_data
+        price, currency = cleaned.get("price"), cleaned.get("currency")
+        if price is not None and currency == supplier_feed.TOMAN:
+            if price != int(price) or price > MAX_TOMAN:
+                self.add_error("price", _("قیمت تومانی را بدون اعشار بنویسید."))
+            elif price < 1_000:
+                self.add_error(
+                    "price", _("این مبلغ برای تومان خیلی کم است. واحد پول را درست انتخاب کنید.")
+                )
+        elif price is not None and price > 3_000:
+            self.add_error(
+                "price", _("این مبلغ برای دلار خیلی زیاد است. واحد پول را درست انتخاب کنید.")
+            )
+        return cleaned
+
+    def offer(self) -> HandOffer:
+        return HandOffer(**{name: self.cleaned_data[name] for name in HandOffer.__annotations__})

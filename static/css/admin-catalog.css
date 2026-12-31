@@ -222,6 +222,13 @@ html body .row-card__fold > summary::before { align-self: flex-start; margin-blo
 .plan-supply__role { color: var(--panel-text); }
 .plan-supply__offer { flex: 0 1 auto; min-inline-size: 0; color: var(--panel-text); overflow-wrap: anywhere; }
 .plan-supply__price { color: var(--panel-ink); }
+.plan-supply__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: auto; }
+.plan-supply__links .plan-supply__actions a { color: var(--panel-ink); }
+.plan-supply__step { display: inline-grid; place-items: center; inline-size: 44px; block-size: 44px; border: 0; border-radius: 8px; background: none; color: var(--panel-text); cursor: pointer; }
+.plan-supply__step:hover { background: var(--panel-hover-bg); color: var(--panel-ink); }
+.plan-supply__step .material-symbols-outlined { font-size: 20px; }
+.plan-supply__remove { min-block-size: 44px; padding-inline: 12px; border: 0; border-radius: 8px; background: none; color: var(--panel-problem-text); font-size: 13px; font-weight: 500; cursor: pointer; }
+.plan-supply__remove:hover { background: var(--panel-problem-bg); }
 .plan-supply__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; font-size: 13px; line-height: 1.7; }
 .plan-supply__empty { margin: 0; color: var(--panel-text); font-size: 13px; line-height: 1.8; }
 

@@ -47,6 +47,8 @@ class Source:
     handle_url: str
     offer: str
     offer_url: str
+    # Its address is the page to buy from, and its price is only what the operator typed.
+    is_by_hand: bool
     # The supplier's own number for the offer, which its bot or site asks for.
     offer_id: str
     price: str
@@ -100,17 +102,15 @@ def plan_sources(supply: PlanSupplySummary | None, back: str) -> tuple[list[Sour
     places = {ev.link.pk: place for place, ev in enumerate(supply.link_evals)}
     ready = {ev.link.pk for ev in supply.ready_backups}
     in_use = supply.current_eval.link.pk if supply.current_eval is not None else None
-    # What the operator buys first, then what stands in for it, each in the operator's own order.
-    evals = sorted(
-        supply.link_evals, key=lambda ev: (ev.link.pk != in_use, ev.link.pk not in ready)
-    )
+    # What the operator buys first, then what stands in for it, each in the order they are taken.
+    evals = sorted(supply.preferred, key=lambda ev: (ev.link.pk != in_use, ev.link.pk not in ready))
     sources = []
     for ev in evals[:SHOWN]:
         item, supplier = ev.item, ev.supplier
         state = supplier_watch.link_state(ev)
         estimate = supplier_watch.offer_cost(item, rate)
         # An offer the supplier no longer lists still holds the last stock it had.
-        stock_status = item.stock_status if item.is_active else "out_of_stock"
+        stock_status = "out_of_stock" if item.left_its_list else item.stock_status
         stock: Any = supplier_feed.STOCK_LABELS.get(
             stock_status, supplier_feed.STOCK_LABELS["unknown"]
         )
@@ -119,9 +119,13 @@ def plan_sources(supply: PlanSupplySummary | None, back: str) -> tuple[list[Sour
         sources.append(
             Source(
                 role=(
-                    gettext("تأمین‌کننده‌ی جایگزین")
-                    if places[ev.link.pk]
-                    else gettext("تأمین‌کننده‌ی اصلی")
+                    gettext("تأمین‌کننده")
+                    if supply.plan.buys_cheapest
+                    else (
+                        gettext("تأمین‌کننده‌ی جایگزین")
+                        if places[ev.link.pk]
+                        else gettext("تأمین‌کننده‌ی اصلی")
+                    )
                 ),
                 is_current=ev.link.pk == in_use and ev.usable,
                 supplier=supplier.label,
@@ -131,10 +135,16 @@ def plan_sources(supply: PlanSupplySummary | None, back: str) -> tuple[list[Sour
                 handle=supplier.handle,
                 handle_url=_handle_url(supplier),
                 offer=item.name,
-                offer_url=with_return_to(supplier_offers_admin.offer_url(item.pk), back),
-                offer_id=item.product_id,
+                offer_url=item.purchase_url
+                or with_return_to(supplier_offers_admin.offer_url(item.pk), back),
+                is_by_hand=item.is_by_hand,
+                offer_id="" if item.is_by_hand else item.product_id,
                 price=_quote_display(item),
-                estimate=panel_toman(estimate) if estimate is not None else "",
+                estimate=(
+                    panel_toman(estimate)
+                    if estimate is not None and item.price_currency != supplier_feed.TOMAN
+                    else ""
+                ),
                 stock=str(stock),
                 stock_tone="problem" if stock_status == "out_of_stock" else "",
                 state=str(state.label),
@@ -254,7 +264,11 @@ def moved_since_ordered(items: Iterable[OrderItem]) -> list[str]:
         # A loss the operator has agreed to is no news.
         covered = max(paid, (state.accepted_cost if state else None) or 0)
         if supply.supply_state == supplier_watch.OUT_OF_STOCK:
-            text = gettext("الان هیچ تأمین‌کننده‌ای %(product)s، %(plan)s را ندارد.")
+            text = (
+                gettext("الان هیچ تأمین‌کننده‌ای %(product)s، %(plan)s را ندارد.")
+                if supply.waiting_eval is None
+                else gettext("الان هیچ تأمین‌کننده‌ی تأییدشده‌ای %(product)s، %(plan)s را ندارد.")
+            )
             notes.append(text % _ordered_as(units[0]))
         elif supply.is_decided and supply.cost is not None and supply.cost > covered:
             notes.append(_cost_note(units[0], supply.cost, paid))

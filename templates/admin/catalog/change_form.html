@@ -10,8 +10,15 @@ before it.
 {% block extrahead %}{{ block.super }}
     <link rel="stylesheet" href="{% static 'css/admin-catalog.css' %}">
     <script src="{% static 'js/admin-catalog.js' %}" defer></script>
+    {% if original and request.user.is_superuser and opts.model_name in "product plan" %}
+    <link rel="stylesheet" href="{% static 'css/admin-supply.css' %}">
+    <script src="{% static 'js/supply-window.js' %}" defer></script>
+    {% endif %}
 {% endblock %}
 {% block nav-global-side %}{% endblock %}
+{% block form_after %}{{ block.super }}
+{% if original and request.user.is_superuser and opts.model_name in "product plan" %}{% include "admin/catalog/product/_supply_window.html" %}{% endif %}
+{% endblock %}
 {% block field_sets %}
   {% if has_change_permission %}{{ adminform.form.form_mark|default_if_none:"" }}{% endif %}{# apps/core/form_snapshot.py #}
   {% if original and not has_change_permission %}<p class="form-viewing">{% translate "شما فقط اجازه‌ی دیدن این صفحه را دارید." %}</p>{% endif %}
