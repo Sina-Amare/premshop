@@ -63,8 +63,8 @@ PICTURES = {"image": "product", "official_price_image": "official_price"}
 ROWS: dict[str, tuple[type[models.Model], tuple[str, ...], tuple[str, ...]]] = {
     "sections": (
         ProductSection,
-        ("kind", "title", "body", "image_alt"),
-        ("image", "video", "poster"),
+        ("kind", "title", "body", "image_alt", "image_2_alt", "image_3_alt"),
+        ("image", "image_2", "image_3", "video", "poster"),
     ),
     "specs": (ProductSpec, ("title", "value", "is_key"), ()),
     "questions": (ProductQuestion, ("question", "answer"), ()),
@@ -140,6 +140,11 @@ def _mark(content: dict[str, Any]) -> str:
     for name in ("official_price_image", "important_note"):
         if not kept.get(name):
             kept.pop(name, None)
+    if "sections" in kept:
+        kept["sections"] = [
+            {n: v for n, v in section.items() if v or not n.startswith(("image_2", "image_3"))}
+            for section in kept["sections"]
+        ]
     if "plans" in kept:
         kept["plans"] = [
             {
@@ -376,7 +381,7 @@ def _save_rows(product: Product, key: str, sent: list[dict[str, Any]], own: set[
         was = told(row)
         _fill(row, values, names, set(media))
         for name in media:
-            kind = "section" if name == "image" else name
+            kind = "section" if name.startswith("image") else name
             setattr(row, name, _known(values[name], kind, own))
         row.sort_order = order
         if row.pk is None or told(row) != was:
@@ -421,7 +426,7 @@ def save_product(content: dict[str, Any]) -> Product:
         product = product or Product(slug=slug)
         rows = list(product.sections.all()) if product.pk else []
         files = [getattr(product, name) for name in PICTURES]
-        files += [f for row in rows for f in (row.image, row.video, row.poster)]
+        files += [getattr(row, name) for row in rows for name in ROWS["sections"][2]]
         own = {str(file.name) for file in files if file}
         product.category = _category(content["category"])
         _fill(product, {n: v for n, v in content.items() if n in PRODUCT}, PRODUCT, set())

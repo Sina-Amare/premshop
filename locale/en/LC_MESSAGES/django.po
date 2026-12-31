@@ -592,8 +592,35 @@ msgstr "The product’s logo, PNG, JPEG or WebP. Square, with transparent paddin
 msgid "متن آزاد"
 msgstr "Free text"
 
-msgid "متن جایگزین تصویر"
-msgstr "Image alternative text"
+msgid "تصویر اول"
+msgstr "First image"
+
+msgid "متن جایگزین تصویر اول"
+msgstr "First image’s alternative text"
+
+msgid "تصویر دوم"
+msgstr "Second image"
+
+msgid "متن جایگزین تصویر دوم"
+msgstr "Second image’s alternative text"
+
+msgid "تصویر سوم"
+msgstr "Third image"
+
+msgid "متن جایگزین تصویر سوم"
+msgstr "Third image’s alternative text"
+
+msgid "کنار تیتر دوم می‌آید."
+msgstr "Stands beside the second heading."
+
+msgid "کنار تیتر سوم می‌آید."
+msgstr "Stands beside the third heading."
+
+msgid "تصویرها"
+msgstr "Images"
+
+msgid "در مزیت‌ها و امکانات، تصویر اول کنار تیتر اول می‌آید، دومی کنار تیتر دوم و سومی کنار تیتر سوم. ویژگی‌های تصویردار بالاتر از بقیه دیده می‌شوند. در بخش‌های دیگر، تصویرها زیر متن می‌آیند."
+msgstr "In Benefits and Features, the first image stands beside the first heading, the second beside the second and the third beside the third. Features with an image are shown above the rest. In other sections, images follow the text."
 
 msgid "این محصول روی سایت است و متنش هنوز جای خالی دارد. جاهای خالی را پر کنید و دوباره ذخیره کنید."
 msgstr "A published product is not saved with an unfilled placeholder."
@@ -2581,8 +2608,8 @@ msgstr "Blank = starts immediately"
 msgid "با برداشتن تیک، فروش این پلن متوقف می‌شود."
 msgstr "Uncheck to stop selling this plan."
 
-msgid "با افزودن تصویر، توضیح کوتاهی از محتوای آن بنویسید."
-msgstr "When you add an image, describe it briefly."
+msgid "کوتاه بنویسید تصویر چه چیزی را نشان می‌دهد. زیر تصویر هم دیده می‌شود."
+msgstr "Say briefly what the image shows. It is also printed under the image."
 
 msgid "اگر «نام در لینک» را عوض کنید، لینک قبلی محصول دیگر باز نمی‌شود."
 msgstr "Changing the slug breaks the previous product link."
@@ -9890,8 +9917,8 @@ msgstr "HTML tags do not run; they show exactly as typed."
 msgid "با «لازم است»، پس از پرداخت از مشتری اطلاعات خواسته می‌شود و مهلت تحویل تا دریافتش شروع نمی‌شود."
 msgstr "With “Required”, the customer is asked for details after payment, and the delivery deadline does not start until they arrive."
 
-msgid "Markdown: تیتر ###، فهرست، **پررنگ**، پیوند و جدول. در مزیت‌ها و امکانات، هر تیتر یک کارت می‌شود."
-msgstr "Markdown: ### headings, lists, **bold**, links and tables. In Benefits and Features, each heading becomes a card."
+msgid "Markdown: تیتر ###، فهرست، **پررنگ**، پیوند و جدول. در مزیت‌ها و امکانات، برای هر ویژگی یک تیتر بگذارید."
+msgstr "Markdown: ### headings, lists, **bold**, links and tables. In Benefits and Features, give each feature a heading."
 
 msgid "درخواستتان ثبت نشد. وارد حساب کاربری شوید و دوباره امتحان کنید."
 msgstr "Your request was not saved. Sign in and try again."

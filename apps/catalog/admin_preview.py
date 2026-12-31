@@ -17,7 +17,7 @@ from django.utils.translation import gettext as _
 from unfold.admin import ModelAdmin
 
 from apps.catalog.context import navigation as catalog_navigation
-from apps.catalog.models import Plan, Product
+from apps.catalog.models import Plan, Product, ProductSection
 from apps.catalog.placements import field_placements
 from apps.catalog.views import _for_cards, product_context
 
@@ -158,7 +158,7 @@ class PreviewAdminMixin(ModelAdmin):
                             row.pk = -(index + 1)
                         row.preview_key = row_form.prefix
                         for name, value in row_form.cleaned_data.items():
-                            if name == "image":
+                            if name in ProductSection.PICTURES:
                                 preview_image(row, name, value)
                         rows.append(row)
                     rows.sort(key=lambda row: (row.sort_order, row.pk))

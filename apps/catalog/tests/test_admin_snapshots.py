@@ -195,6 +195,15 @@ def test_snapshot_validates_images_in_memory_without_storage_writes(
     assert list(tmp_path.iterdir()) == []
     obj.refresh_from_db()
     assert not obj.image
+    row = add_row(data, "sections", kind="benefits", body="### یک\n\n### دو", image_2_alt="نمونه")
+    data["image"] = ""
+    data[f"{row}-image_2"] = SimpleUploadedFile(
+        "second.png", image.getvalue(), content_type="image/png"
+    )
+    response = client.post(reverse("admin:catalog_product_preview", args=[obj.pk]), data)
+    assert response.status_code == 200, response.content.decode()
+    assert '<img class="pdp__img" src="data:image/png;base64,' in response.content.decode()
+    assert list(tmp_path.iterdir()) == []
     data["image"] = SimpleUploadedFile(
         "bad.svg", b'<svg onload="alert(1)"/>', content_type="image/svg+xml"
     )

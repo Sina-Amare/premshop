@@ -1,0 +1,11 @@
+{% load product_sections %}{% comment %}
+A selling section: its opening, its film, then a feature for each «###». Without
+a heading the film and the pictures follow the text, as in every other section.
+{% endcomment %}{% features_of section as selling %}
+<div data-preview-field="body"{% if snapshot and not section.body %} data-preview-empty hidden{% endif %} class="prose rich">{{ selling.opening }}{% if selling.features %}
+  {% include "catalog/sections/_film.html" %}
+  <div class="rich__blocks">{% for feature in selling.features %}
+    <div class="rich__block{% if feature.picture.file %} rich__block--pictured{% endif %}"><div class="rich__words">{{ feature.text }}</div>{% include "catalog/sections/_picture.html" with picture=feature.picture %}</div>{% endfor %}
+  </div>{% endif %}</div>
+{% if not selling.features %}{% include "catalog/sections/_film.html" %}{% endif %}
+{% for picture in selling.loose %}{% include "catalog/sections/_picture.html" %}{% endfor %}

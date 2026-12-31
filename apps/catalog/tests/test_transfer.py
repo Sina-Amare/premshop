@@ -314,6 +314,41 @@ def test_a_field_left_out_is_empty_when_nothing_else_changed(
     assert now["specs"][0]["is_key"] is False
 
 
+def test_a_section_takes_three_pictures(holder: Client, catalogue: Any) -> None:
+    file = send_file(holder, "section", picture()).json()["file"]
+    section = {"kind": "benefits", "title": "امکانات", "body": "### یک\n\n### دو\n\n### سه"}
+    pictures = {name: file for name in ProductSection.PICTURES}
+    texts = {f"{name}_alt": f"تصویر {name}" for name in ProductSection.PICTURES}
+    told = send(holder, new_product(sections=[section | pictures | texts]))
+    assert told.status_code == 200, told.content.decode()
+    row = ProductSection.objects.get()
+    assert {name: "media:" + str(getattr(row, name)) for name in pictures} == pictures
+    now = of(holder, "claude-pro")
+    assert {name: now["sections"][0][name] for name in texts} == texts
+    # One left out is gone, and a picture never comes without its words.
+    less = section | {"image": file, "image_alt": "تصویر"}
+    assert send(holder, now | {"sections": [less]}).status_code == 200
+    assert not ProductSection.objects.get().image_2
+    refused = send(holder, of(holder, "claude-pro") | {"sections": [less | {"image_3": file}]})
+    assert refused.status_code == 409 and "image_3_alt" in refused.json()["refused"]
+
+
+def test_a_section_without_the_later_pictures_keeps_the_base_it_had(
+    holder: Client, catalogue: Any
+) -> None:
+    """A product.json made before those two came is still what the shop has."""
+    ProductSection.objects.create(product=catalogue["draft"], kind="benefits", body="متن")
+    now = of(holder, "draft")
+    before = [
+        {name: value for name, value in row.items() if not name.startswith(("image_2", "image_3"))}
+        for row in now["sections"]
+    ]
+    assert len(before[0]) == len(now["sections"][0]) - 4
+    assert transfer._mark(now | {"sections": before}) == now["base"]
+    ProductSection.objects.update(image_2="sections/a.png", image_2_alt="تصویر")
+    assert of(holder, "draft")["base"] != now["base"]
+
+
 def test_files_put_there_by_the_panel_stay_named(holder: Client, catalogue: Any) -> None:
     name = default_storage.save("videos/draft/معرفی_کلاد.mp4", ContentFile(FILM))
     ProductSection.objects.create(

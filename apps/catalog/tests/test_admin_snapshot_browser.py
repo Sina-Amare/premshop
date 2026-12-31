@@ -524,6 +524,31 @@ def test_existing_lazy_section_image_is_not_reported_as_empty(open_panel, produc
     expect(frame.locator(".snapshot-placeholder")).to_have_count(0)
 
 
+def test_each_picture_of_a_section_is_pointed_at_in_its_own_place(open_panel, product):
+    ProductSection.objects.create(
+        product=product,
+        kind="benefits",
+        body="### یک\nمتن.\n\n### دو\nمتن.",
+        image_2="sections/inspection.png",
+        image_2_alt="نمونه‌ی تنظیمات",
+    )
+    page = open_panel(change_form(product))
+    page.route(
+        "**/media/sections/inspection.png",
+        lambda route: route.fulfill(content_type="image/png", body=PIXEL),
+    )
+    page.locator("[data-snapshot-open]").click()
+    expect(page.locator("[data-snapshot-status]")).to_contain_text("هنوز چیزی ذخیره نشده")
+    open_fold(page, "sections-0-image_2")
+    frame = page.frame_locator(".snapshot-panel iframe")
+    page.locator("[data-snapshot-field=sections-0-image_2]").click()
+    second = frame.locator(".rich__block", has_text="دو")
+    expect(second.locator("img.pdp__img.snapshot-highlight")).to_be_visible()
+    page.locator("[data-snapshot-field=sections-0-image]").click()
+    first = frame.locator(".rich__block", has_text="یک")
+    expect(first.locator(".snapshot-placeholder.snapshot-highlight")).to_be_visible()
+
+
 def test_blank_new_content_row_marks_the_content_position(open_panel, product):
     page = open_panel(change_form(product))
     page.click("#sections-group a.add-row")

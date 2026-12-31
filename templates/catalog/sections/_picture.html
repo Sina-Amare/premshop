@@ -1,0 +1,4 @@
+{% load fa %}{% comment %}
+A picture and what it shows. The words under it are the alt text itself, so a
+screen reader is told them once.
+{% endcomment %}{% if picture.file %}<figure class="pdp__figure"><img class="pdp__img" src="{{ picture.file.url }}" alt="{{ picture.alt }}" loading="lazy" decoding="async"{% if snapshot %} data-preview-field="{{ picture.fields }}"{% endif %}><figcaption aria-hidden="true">{{ picture.alt|bdi }}</figcaption></figure>{% elif picture %}{% include 'admin/catalog/preview_slot.html' with field=picture.fields %}{% endif %}

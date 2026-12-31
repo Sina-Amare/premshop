@@ -148,6 +148,67 @@ def test_a_section_image_carries_its_alt_text(client, product, settings, tmp_pat
         r'<img class="pdp__img" src="/media/sections/settings.png" alt="صفحه‌ی تنظیمات ChatGPT"',
         body,
     )
+    # The words under it are the same ones, so a screen reader hears them once.
+    assert '<figcaption aria-hidden="true">صفحه‌ی تنظیمات <bdi>ChatGPT</bdi></figcaption>' in body
+
+
+def with_pictures(row: ProductSection, *places: int) -> None:
+    for place in places:
+        name = "image" if place == 1 else f"image_{place}"
+        text = {name: f"sections/{place}.png", f"{name}_alt": f"تصویر {place}"}
+        ProductSection.objects.filter(pk=row.pk).update(**text)
+
+
+def outline(body: str) -> list[str]:
+    """The film, the headings and the pictures of the first section, as they follow each other."""
+    part = body.split('id="section-', 1)[1].split("</section>", 1)[0]
+    return re.findall(r"data-product-demo|(?<=<h3>)[^<]+|sections/\d\.png|پایان", part)
+
+
+@pytest.mark.parametrize("kind", [Kind.BENEFITS, Kind.INCLUDES])
+def test_the_film_stands_above_the_features_and_each_picture_beside_its_own(
+    client, product, settings, tmp_path, kind
+):
+    settings.MEDIA_ROOT = tmp_path
+    (tmp_path / "demo.mp4").write_bytes(b"fixture")
+    text = "آغاز.\n\n### یک\nمتن.\n\n### دو\nمتن.\n\n### سه\nمتن."
+    row = section(product, kind, text, video="demo.mp4")
+    with_pictures(row, 1, 2)
+
+    body = page(client, product)
+
+    assert outline(body) == [
+        *("data-product-demo", "یک", "sections/1.png"),
+        *("دو", "sections/2.png", "سه"),
+    ]
+    assert body.count("rich__block--pictured") == 2
+
+
+def test_features_with_a_picture_stand_above_the_ones_without(client, product):
+    row = section(product, Kind.BENEFITS, "### یک\nمتن.\n\n### دو\nمتن.\n\n### سه\nمتن.")
+    with_pictures(row, 2)
+
+    assert outline(page(client, product)) == ["دو", "sections/2.png", "یک", "سه"]
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("متن بی‌تیتر. پایان", ["پایان", "sections/1.png", "sections/2.png", "sections/3.png"]),
+        ("### یک\nپایان", ["یک", "پایان", "sections/1.png", "sections/2.png", "sections/3.png"]),
+    ],
+)
+def test_a_picture_without_a_heading_of_its_own_is_still_shown(client, product, text, shown):
+    with_pictures(section(product, Kind.BENEFITS, text), 1, 2, 3)
+
+    assert outline(page(client, product)) == shown
+
+
+def test_the_other_sections_show_all_their_pictures_under_the_text(client, product):
+    with_pictures(section(product, Kind.FREE, "### یک\nپایان", title="راهنما"), 1, 2, 3)
+
+    pictures = ["sections/1.png", "sections/2.png", "sections/3.png"]
+    assert outline(page(client, product)) == ["یک", "پایان", *pictures]
 
 
 # --- «پیش از خرید» ------------------------------------------------------------
@@ -183,13 +244,15 @@ def test_before_buying_is_left_out_when_it_would_only_repeat_the_warranty(client
     assert '<dt class="fact__k">گارانتی</dt><dd class="fact__v">تا پایان دوره</dd>' in body
 
 
-@pytest.mark.parametrize("says", ["refund", "text"])
+@pytest.mark.parametrize("says", ["refund", "text", "picture"])
 def test_before_buying_is_printed_when_it_says_more_than_the_warranty(client, product, says):
     product.usage_notes = ""
     product.refund_note = "پس از فعال‌سازی، مبلغ برنمی‌گردد." if says == "refund" else ""
     product.save()
     if says == "text":
         section(product, Kind.BEFORE_BUYING, "برای کار با API نیست.")
+    if says == "picture":
+        with_pictures(section(product, Kind.BEFORE_BUYING), 2)
 
     body = page(client, product)
 

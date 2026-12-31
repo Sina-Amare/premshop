@@ -1,0 +1,1 @@
+{% with video=section.video_url %}{% if video %}{% include "catalog/sections/_demo.html" with video=video poster=section.poster_url title=section.title|default:section.get_kind_display only %}{% endif %}{% endwith %}

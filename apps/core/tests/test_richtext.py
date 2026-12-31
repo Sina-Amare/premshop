@@ -17,7 +17,12 @@ from django.utils.html import escape
 from django.utils.safestring import SafeData
 
 from apps.core import richtext
-from apps.core.richtext import EXTERNAL_REL, isolate_latin, render_markdown
+from apps.core.richtext import (
+    EXTERNAL_REL,
+    isolate_latin,
+    render_features,
+    render_markdown,
+)
 
 TAGS = set("p br strong a ul ol li table thead tbody tr th td bdi h3".split())
 ATTRIBUTES = {"a": {"href", "rel", "target"}, "ol": {"start"}}
@@ -523,36 +528,31 @@ def test_the_filter_takes_the_free_heading_levels(template, expected):
     assert render(template, "# تیتر") == expected
 
 
-def test_each_heading_opens_a_card_and_the_opening_stays_above_the_grid():
-    html = render_markdown(
-        "پیش از همه.\n\n### یک\nمتن یک.\n\n- مورد\n\n### دو\nمتن دو.", group_headings=True
+def test_each_heading_opens_a_feature_and_the_opening_stands_apart():
+    opening, features = render_features(
+        "پیش از همه.\n\n### یک\nمتن یک.\n\n- مورد\n\n### دو\nمتن دو."
     )
-    assert html == (
-        "<p>پیش از همه.</p>\n"
-        '<div class="rich__blocks">'
-        '<div class="rich__block"><h3>یک</h3>\n<p>متن یک.</p>\n<ul>\n<li>مورد</li>\n</ul>\n</div>'
-        '<div class="rich__block"><h3>دو</h3>\n<p>متن دو.</p>\n</div>'
-        "</div>"
-    )
-    assert isinstance(html, SafeData)
+    assert opening == "<p>پیش از همه.</p>\n"
+    assert features == [
+        "<h3>یک</h3>\n<p>متن یک.</p>\n<ul>\n<li>مورد</li>\n</ul>\n",
+        "<h3>دو</h3>\n<p>متن دو.</p>\n",
+    ]
+    assert all(isinstance(html, SafeData) for html in (opening, *features))
 
 
-def test_text_without_a_heading_and_a_typed_heading_tag_open_no_card():
-    plain = render_markdown("یک بند.")
-    assert render_markdown("یک بند.", group_headings=True) == plain
-    typed = render_markdown("بنویسید <h3>تیتر</h3> و ببینید.", group_headings=True)
-    assert "rich__block" not in typed
+def test_text_without_a_heading_and_a_typed_heading_tag_open_no_feature():
+    assert render_features("یک بند.") == (render_markdown("یک بند."), [])
+    assert render_features("") == ("", [])
+    assert render_features("بنویسید <h3>تیتر</h3> و ببینید.")[1] == []
 
 
-def test_the_blocks_filter_renders_the_same_restricted_markdown():
-    rendered = Template("{% load richtext %}{{ body|markdown_blocks }}").render(
-        Context({"body": "### تیتر\n<script>x</script>"})
-    )
-    assert "<script>" not in rendered and 'class="rich__block"' in rendered
+def test_a_feature_is_the_same_restricted_markdown():
+    [feature] = render_features("### تیتر\n<script>x</script>")[1]
+    assert "<script>" not in feature
 
 
 def test_a_heading_in_a_list_stays_inside_its_list_item():
-    rendered = render("{{ value|markdown_blocks }}", "- ### تیتر فهرست\n\n### تیتر بخش")
+    opening, features = render_features("- ### تیتر فهرست\n\n### تیتر بخش")
 
-    assert rendered.startswith("<ul>\n<li>\n<h3>تیتر فهرست</h3>\n</li>\n</ul>")
-    assert rendered.count('class="rich__block"') == 1
+    assert opening.startswith("<ul>\n<li>\n<h3>تیتر فهرست</h3>\n</li>\n</ul>")
+    assert len(features) == 1
