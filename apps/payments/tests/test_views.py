@@ -408,7 +408,8 @@ def test_checkout_prints_custom_delivery_once_and_hides_inapplicable_notes(
     assert body.count(note) == 1
     assert "موضوعیت ندارد" not in body and "<summary>نکات استفاده</summary>" not in body
     snapshot = response.context["quote"].purchase.lines[0].snapshot
-    assert snapshot["delivery_note"] == note and snapshot["usage_notes"] == "موضوعیت ندارد."
+    # Kept as shown: the order's own page and its email print the note that was kept.
+    assert snapshot["delivery_note"] == note and snapshot["usage_notes"] == ""
 
 
 def test_unpaid_order_message_explains_the_block_without_a_false_action(client, buyer, plan, cart):

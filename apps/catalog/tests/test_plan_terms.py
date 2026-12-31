@@ -304,11 +304,11 @@ def test_an_offer_is_compared_with_what_the_plan_itself_promises(suppliers: Supp
     [link] = _link(plan, suppliers.says("first", 10, 5))
     item = link.supplier_item
     item.warranty_bucket, item.warranty_min_days = "short", 7
-    before = supplier_watch.compute_promise_fingerprint(give(plan, warranty="none"))
-    assert not supplier_watch.compare_plan_and_offer(give(plan), item).warnings
+    before = supplier_watch.compute_promise_fingerprint(link, give(plan, warranty="none"))
+    assert not supplier_watch.compare_plan_and_offer(link, give(plan)).warnings
     own = give(plan, warranty="days_28")
-    assert supplier_watch.compare_plan_and_offer(own, item).warnings
-    assert supplier_watch.compute_promise_fingerprint(own) != before
+    assert supplier_watch.compare_plan_and_offer(link, own).warnings
+    assert supplier_watch.compute_promise_fingerprint(link, own) != before
 
 
 # The panel

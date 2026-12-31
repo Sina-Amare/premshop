@@ -1317,10 +1317,11 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         linked = 0
         supplier_url = ""
         # Suppliers are the owner's, the plan's own supplier address among them.
+        supplied = supply.supply_of_order(item.plan)
         if request.user.is_superuser:
-            sources, linked = supply.plan_sources(item.plan, here)
+            sources, linked = supply.plan_sources(supplied, here)
             supplier_url = item.plan.supplier_url
-        delivery_template = item.plan.terms.delivery_template
+        delivery_template = supply.delivery_note(item.plan, supplied)
         bank_ref = None
         if request.user.has_perm("payments.view_payment"):
             bank_ref = (

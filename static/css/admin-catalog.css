@@ -41,11 +41,6 @@ html body .form-section h2:focus { outline: none; }
 }
 /* A start stands over its end, day under day and hour under hour. */
 .form-section .field-row:has(.datetime):not(.hidden) { grid-template-columns: minmax(0, 1fr); }
-/* The number of days stands beside its kind, and only for the kind that has one. */
-.warranty { display: flex; gap: 8px; }
-.warranty > :first-child { flex: 1 1 0; min-inline-size: 0; }
-.warranty > :last-child { flex: 0 0 7rem; }
-.warranty:not(:has(option[value="days"]:checked)) > :last-child { display: none; }
 /* The heads of one line share a row and the boxes the next, so a label of two lines on a phone
    does not push its box under the one beside it. A switch stands where the boxes stand. */
 .form-section .field-line { position: relative; display: grid; grid-template: subgrid / minmax(0, 1fr); grid-row: span 2; row-gap: 0; min-inline-size: 0; }
@@ -83,6 +78,7 @@ html body .form-section .field-line:only-child .grow input:is([type="number"], [
 /* An account that may only look is told so before the first field. */
 .form-viewing { margin: 0 0 12px; color: var(--panel-text); line-height: 1.9; }
 .form-section :is([id$="_helptext"], .placement-note, .supply-note) { max-inline-size: 40rem; margin: 6px 0 0; color: var(--panel-text); font-size: 12px; line-height: 1.8; }
+.form-section .supply-note a { color: var(--panel-accent); text-decoration: underline; text-underline-offset: 4px; }
 /* As wide as the form under it. */
 html body .errornote.panel-flash { max-inline-size: 45rem; }
 .form-section .errorlist { margin-block-start: 6px; font-size: 13px; line-height: 1.8; }

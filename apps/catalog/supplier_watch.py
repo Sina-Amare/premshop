@@ -422,12 +422,13 @@ def may_be_another_product(link: PlanSupplierLink, plan: Plan) -> bool:
     )
 
 
-def compute_promise_fingerprint(plan: Plan) -> str:
-    """Hash what a plan promises that an offer is compared with (`compare_plan_and_offer`).
+def compute_promise_fingerprint(link: PlanSupplierLink, plan: Plan) -> str:
+    """Hash what a plan promises that an offer is compared with (`compare_plan_and_offer`), while
+    it is sold from this one: which supplier is in use now changes none of it.
 
     The product's texts stay out: rewriting an answer says nothing about the supplier.
     """
-    terms = plan.terms
+    terms = plan.terms_from(link.terms)
     payload = {
         "delivery_type": terms.delivery_type,
         "warranty": terms.warranty,
@@ -444,9 +445,9 @@ def _offer_requires_customer_account(item: SupplierItem) -> bool:
     )
 
 
-def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
-    """Compare Plan customer promises against SupplierItem fulfillment facts."""
-    terms = plan.terms
+def compare_plan_and_offer(link: PlanSupplierLink, plan: Plan) -> OfferComparison:
+    """Compare what the plan promises while it is sold from a supplier with that one's offer."""
+    item, terms = link.supplier_item, plan.terms_from(link.terms)
     hard_issues: list[tuple[str, str]] = []
     differences: list[tuple[str, str]] = []
     warnings: list[tuple[str, str]] = []
@@ -652,9 +653,9 @@ def evaluate_link_usability(
     item = link.supplier_item
     supplier = item.supplier
     reading = classify_offer_reading(item, supplier, now=now)
-    comparison = compare_plan_and_offer(plan, item)
+    comparison = compare_plan_and_offer(link, plan)
     current_offer_fp = compute_offer_fingerprint(item)
-    current_promise_fp = compute_promise_fingerprint(plan)
+    current_promise_fp = compute_promise_fingerprint(link, plan)
 
     if link.verified_at is None:
         verification_status = "unverified"
@@ -1246,11 +1247,15 @@ def _units_gone(plan_ids: Iterable[int]) -> dict[int, int]:
     return dict(counted)
 
 
+# What a plan takes from the supplier it is sold from.
+FOLLOWED = ("cost_price", "cost_before_stopgap", "sale_price", "supplier_stock", "supplier_terms")
+
+
 def _follow(
     plan: Plan, state: PlanWatchState, supply: PlanSupplySummary, *, gone: int, now: datetime
 ) -> tuple[bool, bool]:
     """Write the outcome on the two rows in memory. Says which of the two it changed."""
-    plan_was = (plan.cost_price, plan.cost_before_stopgap, plan.sale_price, plan.supplier_stock)
+    plan_was = [getattr(plan, name) for name in FOLLOWED]
     state_was = (
         state.supply_state,
         state.current_link_id,
@@ -1311,10 +1316,11 @@ def _follow(
     # While that cost stands, so does whose it is.
     if cost is not None or not is_lost:
         state.current_link = ev.link if ev is not None else None
+        if ev is not None:  # With none that fits, what was sold last is sold on.
+            plan.supplier_terms = ev.link.terms
     state.margin_state = _margin_state(pricing.effective_price(plan, at=now), supply.cost)
     return (
-        plan_was
-        != (plan.cost_price, plan.cost_before_stopgap, plan.sale_price, plan.supplier_stock),
+        plan_was != [getattr(plan, name) for name in FOLLOWED],
         state_was
         != (state.supply_state, state.current_link_id, state.margin_state, state.supplier_total),
     )
@@ -1476,9 +1482,7 @@ def _settle_locked(
         if is_news or state_changed:
             state.updated_at = now
             changed_states.append(state)
-    Plan.objects.bulk_update(
-        changed_plans, ["cost_price", "cost_before_stopgap", "sale_price", "supplier_stock"]
-    )
+    Plan.objects.bulk_update(changed_plans, FOLLOWED)
     PlanWatchState.objects.bulk_update(
         changed_states,
         [
@@ -2172,7 +2176,7 @@ def _confirm(link: PlanSupplierLink, *, user: Any, note: str = "", now: datetime
     link.verified_at = now
     link.verified_by = user
     link.verified_offer_fingerprint = compute_offer_fingerprint(link.supplier_item)
-    link.verified_promise_fingerprint = compute_promise_fingerprint(link.plan)
+    link.verified_promise_fingerprint = compute_promise_fingerprint(link, link.plan)
     link.verification_note = note.strip()[:240]
 
 
@@ -2221,7 +2225,7 @@ def add_plan_link(
         plan=plan, supplier_item=item, priority=links[-1].priority + 1 if links else 1
     )
     _reset_price_baseline(link, now=now)
-    comparison = compare_plan_and_offer(plan, item)
+    comparison = compare_plan_and_offer(link, plan)
     if not comparison.hard_issues and not comparison.differences:
         _confirm(link, user=user, now=now)
     link.save()
@@ -2247,12 +2251,12 @@ def verify_plan_link(
             "offer_changed_since_review",
             gettext("این پیشنهاد عوض شده است. صفحه را دوباره باز کنید."),
         )
-    if expected_promise_fingerprint not in (None, compute_promise_fingerprint(plan)):
+    if expected_promise_fingerprint not in (None, compute_promise_fingerprint(link, plan)):
         raise WatchServiceError(
             "promise_changed_since_review",
             gettext("محصول یا پلن عوض شده است. صفحه را دوباره باز کنید."),
         )
-    comparison = compare_plan_and_offer(plan, link.supplier_item)
+    comparison = compare_plan_and_offer(link, plan)
     if comparison.hard_issues:
         raise WatchServiceError(*comparison.hard_issues[0])
     _confirm(link, user=user, note=note or "", now=now)
@@ -2261,6 +2265,44 @@ def verify_plan_link(
     _put_link_alerts_away(link, now=now)
     _settle_plan(plan, state, links, now=now)
     return link
+
+
+@transaction.atomic
+def set_link_terms(
+    link_id: int, terms: dict[str, Any], *, seen: str, user: Any = None
+) -> PlanSupplierLink:
+    """What the shop promises while it buys from this supplier. ``seen`` is `terms_mark` of the
+    page it was written on."""
+    link, plan, state, links = _lock_link(link_id)
+    changed = [n for n in Plan.SUPPLIER_TERMS if terms.get(n) != link.terms.get(n)]
+    if not changed:
+        return link  # The same save, sent twice.
+    if seen != terms_mark(link):
+        raise WatchServiceError(
+            "terms_changed",
+            gettext(
+                "شرایط این تأمین‌کننده در همین فاصله عوض شده بود و نوشته‌ی شما ذخیره نشد. "
+                "شرایط فعلی را ببینید و اگر لازم است دوباره تغییرش دهید."
+            ),
+        )
+    was_confirmed = link.verified_promise_fingerprint == compute_promise_fingerprint(link, plan)
+    is_last_used = bool(link.terms) and plan.supplier_terms == link.terms
+    if state.current_link_id == link.pk or (state.current_link_id is None and is_last_used):
+        # `_follow` leaves them alone where none fits or a loss can't be counted.
+        plan.supplier_terms = terms
+        Plan.objects.filter(pk=plan.pk).update(supplier_terms=terms)
+    link.terms = terms
+    if was_confirmed:
+        # The operator's word about an offer stands: these terms are theirs too.
+        link.verified_promise_fingerprint = compute_promise_fingerprint(link, plan)
+    link.save(update_fields=["terms", "verified_promise_fingerprint", "updated_at"])
+    _settle_plan(plan, state, links, now=timezone.now())
+    _log_terms(plan, link, changed, user=user)
+    return link
+
+
+def terms_mark(link: PlanSupplierLink) -> str:
+    return hashlib.sha256(_canonical_json(link.terms).encode("utf-8")).hexdigest()
 
 
 def _normalize_priorities_locked(ordered_links: Sequence[PlanSupplierLink]) -> None:
@@ -2319,6 +2361,10 @@ def _drop_links(
         if link.pk == state.current_link_id:
             state.current_link = None
         link.delete()
+    if plan.supplier_terms and plan.supplier_terms not in [link.terms for link in links]:
+        # They go with the supplier they came from, also where no other can take its place yet.
+        plan.supplier_terms = {}
+        Plan.objects.filter(pk=plan.pk).update(supplier_terms={})
     if links:
         # The last count stays until one of the others is known to have it: without one the plan
         # would be sold without end, and a stopped sale would start.
@@ -2330,6 +2376,7 @@ def _drop_links(
     plan.sale_price = pricing.with_least_profit(plan, plan.sale_price, plan.cost_price)
     Plan.objects.filter(pk=plan.pk).update(
         supplier_stock=None,
+        supplier_terms={},
         cost_price=plan.cost_price,
         cost_before_stopgap=None,
         sale_price=plan.sale_price,
@@ -2442,6 +2489,7 @@ def parse_toman_amount(raw: str, *, allow_blank: bool = False) -> Decimal | None
 APPROVED_OFFER = "پیشنهاد مرجع:"
 APPROVED_QUOTE = "نقل‌قول تأمین‌کننده:"
 APPROVED_COST = "قیمت تأمین"
+LINK_TERMS = "شرایط تأمین‌کننده‌ی"
 MIN_PROFIT = "حداقل سود"
 APPROVED_LOSS = "تأیید فروش با ضرر"
 
@@ -2464,6 +2512,25 @@ def public_change_message(raw: str, *, with_cost: bool) -> str:
             # The key stays even when empty: LogEntry.get_change_message reads it.
             changed["fields"] = [f for f in changed["fields"] if not str(f).startswith(hidden)]
     return json.dumps(message, ensure_ascii=False)
+
+
+def _log_terms(plan: Plan, link: PlanSupplierLink, changed: Sequence[str], *, user: Any) -> None:
+    """Says which supplier by its place: whoever sees a plan reads its history, and the name is
+    the owner's alone (ADR-0014)."""
+    if getattr(user, "pk", None) is None:
+        return
+    with translation.override("fa"):  # The names on the form.
+        names = "، ".join(
+            str(cast(Any, Plan._meta.get_field(name)).verbose_name) for name in changed
+        )
+        said = f"{LINK_TERMS} {formatting.to_panel_digits(link.priority)}: {names}"
+    LogEntry.objects.log_actions(
+        user_id=user.pk,
+        queryset=Plan.objects.filter(pk=plan.pk),
+        action_flag=CHANGE,
+        change_message=json.dumps([{"changed": {"fields": [said]}}], ensure_ascii=False),
+        single_object=True,
+    )
 
 
 # A plan as it was before its price went up, and as it is.

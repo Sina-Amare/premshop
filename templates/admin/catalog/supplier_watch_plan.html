@@ -3,7 +3,7 @@
 {% block extrahead %}{{ block.super }}{% include "admin/catalog/_supply_assets.html" only %}{% endblock %}
 {% block content %}
 {{ supplier_i18n|json_script:"supplier-i18n" }}
-<div class="supplier-page plan-page"{% if approval_error %} data-posted="{{ plan_url }}"{% endif %}>
+<div class="supplier-page plan-page"{% if is_refused %} data-posted="{{ plan_url }}"{% endif %}>
   {% include "admin/catalog/_updates_off.html" %}
   <p class="panel-back"><a href="{{ back_url }}">{{ back_label }}</a></p>
 

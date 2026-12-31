@@ -23,6 +23,7 @@ from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from apps.catalog import (
+    form_layout,
     plan_matching,
     pricing,
     supplier_admin,
@@ -33,12 +34,14 @@ from apps.catalog import (
 from apps.catalog.models import (
     Plan,
     PlanSupplierLink,
+    PlanWatchState,
     Product,
     SupplierAlert,
     SupplierItem,
     SupplierRefreshJob,
     SupplierSettings,
 )
+from apps.catalog.terms_fields import LinkTermsForm
 from apps.core import formatting
 from apps.core.admin_return import place_name
 from apps.core.panel_links import RETURN_PARAM, read_return_to, with_return_to
@@ -1092,6 +1095,7 @@ def _link_card(
     just_linked_id: int | None,
     active_job: SupplierRefreshJob | None,
     plan_url: str = "",
+    refused_terms: LinkTermsForm | None = None,
 ) -> dict[str, Any]:
     ev, total = supply.link_evals[position], len(supply.link_evals)
     item, reading = ev.item, ev.reading
@@ -1145,6 +1149,16 @@ def _link_card(
             here,
         ),
         "description": supplier_feed.readable_description(item.description),
+        "terms_form": refused_terms or LinkTermsForm(ev.link, supply.plan),
+        "terms_refused": refused_terms is not None,
+        "terms_note": form_layout.own_terms_words(Plan(**ev.link.terms), gettext("مثل پلن")),
+        # A refused form keeps its own, or its next save would pass over what changed since.
+        "terms_mark": (
+            refused_terms.data.get("terms_mark", "")
+            if refused_terms is not None
+            else supplier_watch.terms_mark(ev.link)
+        ),
+        "terms_url": action("terms"),
         "verify_url": action("verify"),
         "primary_url": action("primary"),
         "move_url": action("move"),
@@ -1335,7 +1349,7 @@ def _plan_lead(
 
 HISTORY_ENTRIES = 10
 # How an entry of the price form begins, now and before the cost followed the supplier.
-PRICE_ENTRIES = ("قیمت فروش از ", supplier_watch.APPROVED_OFFER)
+PRICE_ENTRIES = ("قیمت فروش از ", supplier_watch.APPROVED_OFFER, supplier_watch.LINK_TERMS)
 
 
 def _audit_lines(entry: LogEntry) -> list[str]:
@@ -1446,6 +1460,7 @@ def _build_plan_review_context(
     just_linked_id: int | None = None,
     approval_error: str = "",
     submitted_form: dict[str, str] | None = None,
+    refused_terms: tuple[int, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     now = timezone.now()
     settings_row = supplier_watch.get_watch_settings()
@@ -1477,6 +1492,11 @@ def _build_plan_review_context(
             just_linked_id=just_linked_id,
             active_job=active_jobs.get(ev.supplier.pk),
             plan_url=plan_url,
+            refused_terms=(
+                LinkTermsForm(ev.link, plan, refused_terms[1])
+                if refused_terms is not None and refused_terms[0] == ev.link.pk
+                else None
+            ),
         )
         for position, ev in enumerate(supply.link_evals)
     ]
@@ -1520,6 +1540,7 @@ def _build_plan_review_context(
             "admin:catalog_product_supplier_watch_plan_approve", kwargs={"plan_id": plan.pk}
         ),
         "approval_error": approval_error,
+        "is_refused": bool(approval_error) or refused_terms is not None,
         "price_form": _price_form(plan, submitted_form, now),
         "code_risk": _has_code_risk(margin),
         "history": _plan_history(plan),
@@ -1799,6 +1820,61 @@ def supplier_watch_link_verify_view(
         request,
         plan_id=plan_id,
         item_id=item_id,
+        notice=notice,
+        error=error,
+        link_id=link_id,
+        raised=raised,
+    )
+
+
+def supplier_watch_link_terms_view(
+    admin_instance: Any, request: HttpRequest, *, link_id: int
+) -> HttpResponse:
+    """Save what the customer is promised while the plan is bought from this supplier."""
+    supplier_admin._require_owner(request)
+    link = supplier_watch.offer_links().filter(pk=link_id).first()
+    if request.method != "POST" or link is None:
+        # A refused form leaves this address in the bar; opened again it is the plan's page.
+        if link is None:
+            raise Http404
+        return supplier_admin._private(
+            redirect("admin:catalog_product_supplier_watch_plan", plan_id=link.plan_id)
+        )
+    plan = _plan_or_404(link.plan_id)
+    form = LinkTermsForm(link, plan, request.POST)
+    if not form.is_valid():
+        context = _build_plan_review_context(
+            admin_instance, request, plan, refused_terms=(link.pk, request.POST)
+        )
+        return supplier_admin._private(
+            render(request, "admin/catalog/supplier_watch_plan.html", context, status=400)
+        )
+    notice = error = ""
+    try:
+        with supplier_watch.noted_raises(request.user, plan.pk) as raised:
+            link = supplier_watch.set_link_terms(
+                link_id, form.terms(), seen=request.POST.get("terms_mark", ""), user=request.user
+            )
+    except supplier_watch.WatchServiceError as exc:
+        raised, error = {}, exc.message
+    else:
+        state = PlanWatchState.objects.get(plan=plan)
+        # With none in use the last one's terms stay on the plan (`supplier_watch._follow`).
+        plan = _plan_or_404(plan.pk)
+        used = state.current_link_id in (None, link_id) and plan.supplier_terms == link.terms
+        pattern = (
+            gettext("شرایط «%(supplier)s» ذخیره شد و مشتری از همین حالا آن را می‌بیند.")
+            if used
+            else gettext(
+                "شرایط «%(supplier)s» ذخیره شد. وقتی این پلن را از او بخرید، مشتری آن را می‌بیند."
+            )
+        )
+        notice = pattern % {"supplier": f"\u2068{link.supplier_item.supplier.label}\u2069"}
+    return _after_link_action(
+        admin_instance,
+        request,
+        plan_id=plan.pk,
+        item_id=link.supplier_item_id,
         notice=notice,
         error=error,
         link_id=link_id,

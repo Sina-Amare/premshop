@@ -13,7 +13,7 @@ from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.catalog import supplier_watch, transfer
-from apps.catalog.models import Plan, Product
+from apps.catalog.models import Plan, PlanSupplierLink, Product
 from apps.catalog.tests.test_admin import (  # noqa: F401
     FormFields,
     catalogue,
@@ -193,7 +193,8 @@ def test_a_supplier_is_named_short_only_when_it_gives_fewer_days(
     plan = catalogue["live"].plans.get()
     plan.warranty = promised
     _, item = _make_supplier_and_item(warranty_bucket=bucket, warranty_min_days=given)
-    codes = [code for code, _words in supplier_watch.compare_plan_and_offer(plan, item).warnings]
+    link = PlanSupplierLink(plan=plan, supplier_item=item)
+    codes = [code for code, _words in supplier_watch.compare_plan_and_offer(link, plan).warnings]
     assert ("warranty_shorter" in codes) is warned
 
 

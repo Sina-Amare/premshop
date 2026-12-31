@@ -64,6 +64,24 @@ def plan_facts(plan: Plan) -> list[str]:
     return form_layout.plan_facts(plan)
 
 
+def _supplier_term_note(context: Any, plan: Plan, name: str) -> str:
+    said = (
+        gettext("تا وقتی از تأمین‌کننده‌ی فعلی می‌خرید، یادداشت او را به‌جای این می‌بینید.")
+        if name == "delivery_template"
+        else gettext("تا وقتی از تأمین‌کننده‌ی فعلی می‌خرید، مشتری شرایط او را به‌جای این می‌بیند.")
+    )
+    request = context.get("request")
+    if not isinstance(request, HttpRequest) or not request.user.is_superuser:
+        return said
+    anchor = "" if context.get("original") == plan else "plans-group"
+    return format_html(
+        '{} <a href="{}">{}</a>',
+        said,
+        manage_supply_url(plan, page_address(request, anchor=anchor)),
+        gettext("شرایط تأمین‌کننده"),
+    )
+
+
 @register.simple_tag(takes_context=True)
 def supply_note(context: Any, field: Any) -> str:
     """What a plan's supplier says of a box on its form: whose price the cost is, and how many the
@@ -72,6 +90,10 @@ def supply_note(context: Any, field: Any) -> str:
     plan = box.form.instance
     if not isinstance(plan, Plan):
         return ""
+    # A supplier's own hours put the plan's sentence about time aside too (`Plan.terms_from`).
+    asked = {box.name, "delivery_hours"} if box.name == "delivery_note" else {box.name}
+    if asked & plan.supplier_terms.keys():
+        return _supplier_term_note(context, plan, box.name)
     if box.name == "stock_quantity" and plan.supplier_stock is not None:
         if stopped := unsupplied(plan):
             return stopped[1]

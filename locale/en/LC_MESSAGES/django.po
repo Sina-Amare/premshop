@@ -9764,8 +9764,8 @@ msgstr "dong"
 msgid "فعلاً این پلن را از %(supplier)s می‌خرید. با رفع مشکل تأمین‌کننده‌ی اصلی، پلن به او برمی‌گردد."
 msgstr "The plan is supplied by %(supplier)s for now. Once the main supplier's problem is solved, it takes over again by itself."
 
-msgid "اگر تأمین‌کننده‌ی اصلی موجودی نداشته باشد، پلن از جایگزین بعدی و با قیمت او تأمین می‌شود. هر وقت اصلی دوباره موجود شد، پلن به او برمی‌گردد."
-msgstr "When the main supplier runs out, the next backup supplies the plan at its own price. When the main one has it again, the plan goes back to it."
+msgid "اگر تأمین‌کننده‌ی اصلی موجودی نداشته باشد، پلن از جایگزین بعدی و با قیمت او تأمین می‌شود. هر وقت اصلی دوباره موجود شد، پلن به او برمی‌گردد. اگر گارانتی یا شرایط آن‌ها یکی نیست، در صفحه‌ی تأمین پلن برای هر کدام جدا بنویسید تا سایت همان را به مشتری بگوید."
+msgstr "When the main supplier runs out, the next backup supplies the plan at its own price. When the main one has it again, the plan goes back to it. If their warranty or terms differ, enter them for each one on the plan’s supply page, and the site tells customers the right ones."
 
 msgid "همه‌ی موجودی این تأمین‌کننده برای سفارش‌های همین پلن کنار گذاشته شده است."
 msgstr "This plan's customers have ordered everything this supplier has."
@@ -10308,3 +10308,54 @@ msgstr "Number of warranty days"
 
 msgid "تعداد روز"
 msgstr "Days"
+
+msgid "مثل پلن"
+msgstr "Same as the plan"
+
+msgid "شرایط تأمین‌کننده جایش را گرفته"
+msgstr "replaced by the supplier’s terms"
+
+msgid "تا وقتی از تأمین‌کننده‌ی فعلی می‌خرید، مشتری شرایط او را به‌جای این می‌بیند."
+msgstr "While you buy from the current supplier, customers see its terms instead of this."
+
+msgid "شرایط تأمین‌کننده"
+msgstr "Supplier’s terms"
+
+msgid "شرایط این تأمین‌کننده در همین فاصله عوض شده بود و نوشته‌ی شما ذخیره نشد. شرایط فعلی را ببینید و اگر لازم است دوباره تغییرش دهید."
+msgstr "This supplier’s terms had changed in the meantime, so yours were not saved. Check the current terms and change them again if needed."
+
+#, python-format
+msgid "شرایط «%(supplier)s» ذخیره شد و مشتری از همین حالا آن را می‌بیند."
+msgstr "The terms of “%(supplier)s” are saved, and customers see them from now on."
+
+#, python-format
+msgid "شرایط «%(supplier)s» ذخیره شد. وقتی این پلن را از او بخرید، مشتری آن را می‌بیند."
+msgstr "The terms of “%(supplier)s” are saved. Customers see them while you buy this plan from it."
+
+msgid "بین ۱ تا ۴۸ ساعت."
+msgstr "Between 1 and 48 hours."
+
+msgid "اگر پلن این متن را دارد ولی با این تأمین‌کننده نباید باشد، «موضوعیت ندارد» بنویسید."
+msgstr "If the plan has this text and it should not be shown with this supplier, enter the Persian for “not applicable”."
+
+#, python-format
+msgid "هنوز جای خالی «%(marker)s» دارد."
+msgstr "Still has the placeholder “%(marker)s”."
+
+msgid "گارانتی و شرایط این تأمین‌کننده"
+msgstr "Warranty and terms of this supplier"
+
+msgid "تا وقتی این پلن را از این تأمین‌کننده می‌خرید، مشتری این‌ها را به‌جای شرایط پلن می‌بیند. هر کدام را که خالی بگذارید، مثل پلن می‌ماند."
+msgstr "While you buy this plan from this supplier, customers see these in place of the plan’s terms. Whatever you leave empty stays the same as the plan."
+
+msgid "ذخیره‌ی شرایط"
+msgstr "Save terms"
+
+msgid "مشتری این متن را به‌جای «تحویل تا … ساعت» می‌بیند. اگر مهلت این تأمین‌کننده را جدا نوشته‌اید، متن پلن نشان داده نمی‌شود."
+msgstr "Customers see this instead of “Delivered within … hours”. If you entered hours for this supplier, the plan’s own text is not shown."
+
+msgid "هر کس سفارش را تحویل می‌دهد این یادداشت را می‌بیند. اگر نباید تأمین‌کننده یا قیمتش را بداند، این‌جا ننویسید."
+msgstr "Everyone who delivers orders sees this note. If they should not know the supplier or its price, leave them out."
+
+msgid "تا وقتی از تأمین‌کننده‌ی فعلی می‌خرید، یادداشت او را به‌جای این می‌بینید."
+msgstr "While you buy from the current supplier, you see its note instead of this."

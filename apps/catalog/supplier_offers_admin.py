@@ -1136,7 +1136,7 @@ def _link_cards(
                 "differences": [message for _code, message in comparison.differences],
                 "warnings": [message for _code, message in comparison.warnings],
                 "offer_fingerprint": supplier_watch.compute_offer_fingerprint(item),
-                "promise_fingerprint": supplier_watch.compute_promise_fingerprint(link.plan),
+                "promise_fingerprint": supplier_watch.compute_promise_fingerprint(link, link.plan),
                 "product_url": with_return_to(product_url, row_url),
                 "review_url": with_return_to(review_url, row_url),
                 # Another offer for the same plan, unless its list is already on screen.

@@ -840,3 +840,9 @@ html.dark body #search-input-command,html body #search-input-command{flex:1;min-
 @media(hover:none) and (pointer:coarse){.panel-command__foot:has(#command-results-note:empty){display:none}}
 #command-results-note{margin-inline-start:auto}
 @media(max-width:767px){.panel-command{padding-block-start:16px}}
+
+/* The number of days of a warranty stands beside its kind, and only for the kind that has one. */
+.warranty{display:flex;gap:8px}
+.warranty>:first-child{flex:1 1 0;min-inline-size:0}
+.warranty>:last-child{flex:0 0 7rem}
+.warranty:not(:has(option[value="days"]:checked))>:last-child{display:none}

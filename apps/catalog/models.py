@@ -18,7 +18,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from copy import copy
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -1558,12 +1558,26 @@ class Plan(ChecksNameTheirField, PageRow):
     )
     usage_notes = models.TextField(_("نکات استفاده"), blank=True, default="")
     delivery_template = models.TextField(_("قالب تحویل"), blank=True, default="")
+    # The terms of the supplier the plan is sold from now (`PlanSupplierLink.terms`), written with
+    # that supplier's cost and stock.
+    supplier_terms = models.JSONField(default=dict, db_default={}, blank=True, editable=False)
 
     TERMS: ClassVar[tuple[str, ...]] = (
         "delivery_type",
         "delivery_hours",
         "warranty",
         "renewable",
+        "delivery_note",
+        "refund_note",
+        "important_note",
+        "usage_notes",
+        "delivery_template",
+    )
+    # What a supplier may change of them. Another kind of delivery is another thing to buy, with
+    # other details to ask for, and a renewal outlives the supplier in use: those stay the plan's.
+    SUPPLIER_TERMS: ClassVar[tuple[str, ...]] = (
+        "warranty",
+        "delivery_hours",
         "delivery_note",
         "refund_note",
         "important_note",
@@ -1773,19 +1787,26 @@ class Plan(ChecksNameTheirField, PageRow):
 
     @property
     def terms(self) -> Product:
-        """Its product with this plan's own terms in place: what is promised to whoever buys it.
+        """Its product with this plan's own terms in place, and over them those of the supplier it
+        is sold from: what is promised to whoever buys it.
 
         Every reader of a term asks here. The answer is for reading and is never saved."""
-        own = self.own_terms
+        return self.terms_from(self.supplier_terms)
+
+    def terms_from(self, supplier_terms: Mapping[str, Any]) -> Product:
+        """`terms` while the plan is sold from a supplier with these."""
+        own: dict[str, Any] = {}
+        for layer in (self.own_terms, supplier_terms):
+            if "delivery_hours" in layer:
+                # The sentence under it stands in for other hours.
+                own["delivery_note"] = ""
+            own |= layer
         days = Product.Warranty.fixed_days(own.get("warranty", self.product.warranty))
         if self.duration_days and days > self.duration_days:
             # It ends with the subscription (orders/status.py), so that is what is promised.
             own["warranty"] = Product.Warranty.FULL_PERIOD
         if not own:
             return self.product
-        if "delivery_hours" in own:
-            # The product's sentence stands in for the hours of the product.
-            own.setdefault("delivery_note", "")
         terms = copy(self.product)
         for name, value in own.items():
             is_none = isinstance(value, str) and is_not_applicable(value)
@@ -2726,6 +2747,9 @@ class PlanSupplierLink(models.Model):
         _("اثر انگشت شرایط فروشگاه"), max_length=64, blank=True, default=""
     )
     verification_note = models.CharField(_("یادداشت تأیید"), max_length=240, blank=True, default="")
+    # What the shop promises while it buys from this one, in place of the plan's own: the fields
+    # of `Plan.SUPPLIER_TERMS` that were filled in, by name.
+    terms = models.JSONField(_("شرایط"), default=dict, db_default={}, blank=True)
     price_baseline_amount = models.DecimalField(
         _("قیمت مبنای هشدار"), max_digits=16, decimal_places=4, null=True, blank=True
     )
