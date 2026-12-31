@@ -141,7 +141,8 @@ def test_checkout_opened_before_a_holiday_keeps_its_cart_and_can_be_retried(
     ("code", "label"),
     [
         ("none", "ندارد"),
-        ("days_7", "۷ روز"),
+        ("days_7", "تا ۷ روز پس از تحویل"),
+        ("days_25", "تا ۲۵ روز پس از تحویل"),
         ("full_period", "تا پایان دوره"),
     ],
 )
