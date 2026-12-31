@@ -624,7 +624,7 @@ def refund_amount(item: OrderItem, reason: str, today: date | None = None) -> De
         return item.paid_amount
     delivered = timezone.localdate(cast(datetime, item.delivered_at))
     claimed = timezone.localdate(claim.created_at)
-    warranty_end, expiry = item.warranty_ends_on, item.first_expires_on
+    warranty_end, expiry = order_status.warranty_last_day(item), item.first_expires_on
     if (
         warranty_end is None
         or not delivered <= claimed <= warranty_end

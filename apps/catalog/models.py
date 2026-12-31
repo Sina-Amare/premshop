@@ -1777,6 +1777,10 @@ class Plan(ChecksNameTheirField, PageRow):
 
         Every reader of a term asks here. The answer is for reading and is never saved."""
         own = self.own_terms
+        days = Product.Warranty.fixed_days(own.get("warranty", self.product.warranty))
+        if self.duration_days and days > self.duration_days:
+            # It ends with the subscription (orders/status.py), so that is what is promised.
+            own["warranty"] = Product.Warranty.FULL_PERIOD
         if not own:
             return self.product
         if "delivery_hours" in own:

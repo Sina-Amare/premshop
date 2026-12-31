@@ -13,7 +13,7 @@ from django.urls import reverse
 
 from apps.accounts.models import User
 from apps.catalog import supplier_watch, transfer
-from apps.catalog.models import Product
+from apps.catalog.models import Plan, Product
 from apps.catalog.tests.test_admin import (  # noqa: F401
     FormFields,
     catalogue,
@@ -86,7 +86,13 @@ def test_a_page_opened_before_the_update_still_saves(
     url = change_url(product)
     data = form_of(client, url)
     del data["warranty_days"]
-    assert client.post(url, data | {"warranty": ["days_28"], "_save": ["1"]}).status_code == 302
+    data |= {"warranty": ["days_28"], "_save": ["1"]}
+    # Refused for another reason, it comes back with the same days in the new boxes.
+    answer = client.post(url, data | {"name": [""]})
+    assert answer.status_code == 200
+    again = FormFields.read(answer.content.decode(), "product_form")
+    assert (again["warranty"], again["warranty_days"]) == (["days"], ["28"])
+    assert client.post(url, data).status_code == 302
     product.refresh_from_db()
     assert product.warranty == "days_28"
 
@@ -105,8 +111,34 @@ def test_a_plan_has_its_own_days_or_its_products(
     assert client.post(url, data | typed).status_code == 302
     plan.refresh_from_db()
     assert plan.warranty == "days_3" and plan.terms.warranty_answer == "تا ۳ روز پس از تحویل"
-    page = client.get(reverse("admin:catalog_plan_change", args=[plan.pk])).content.decode()
+    own_page = reverse("admin:catalog_plan_change", args=[plan.pk])
+    data = form_of(client, own_page, "plan_form") | {"warranty_days": ["9999"], "_save": ["1"]}
+    refused = " ".join(client.post(own_page, data).content.decode().split())
+    assert "از ۱ تا ۳۶۶۰" in refused and "گارانتی: <" not in refused
+    page = client.get(own_page).content.decode()
     assert re.search(r"مثل محصول \(تا ۲۵ روز پس از تحویل\)", page)
+
+
+def test_a_plan_shorter_than_the_days_promises_its_whole_period(
+    client: Client, catalogue: dict[str, Product]
+) -> None:
+    """The warranty ends with the subscription, so the page may not say sixty days."""
+    product = catalogue["live"]
+    Product.objects.filter(pk=product.pk).update(warranty="days_60")
+    plan = product.plans.get()
+    for length, promised in (
+        (30, "full_period"),
+        (60, "days_60"),
+        (90, "days_60"),
+        (None, "days_60"),
+    ):
+        product.plans.update(duration_days=length)
+        plan = Plan.objects.select_related("product").get(pk=plan.pk)
+        assert plan.terms.warranty == promised, length
+        assert plan.product.warranty == "days_60"
+    Plan.objects.filter(pk=plan.pk).update(duration_days=30)
+    page = client.get(reverse("product", args=[product.slug])).content.decode()
+    assert "۶۰ روز" not in page and "گارانتی تا پایان دوره" in page
 
 
 def test_the_list_offers_the_warranties_in_use(
@@ -124,6 +156,14 @@ def test_the_list_offers_the_warranties_in_use(
     assert values.index("days_3") < values.index("days_25") and "full_period" in values
     found = client.get(url, {"warranty": "days_25"}).context["cl"].queryset
     assert [*found] == [catalogue["live"]]
+    # Its last product gone to another number, the list still says what it is filtered by.
+    Product.objects.filter(pk=catalogue["live"].pk).update(warranty="days_28")
+    [spec] = [
+        spec
+        for spec in client.get(url, {"warranty": "days_25"}).context["cl"].filter_specs
+        if getattr(spec, "parameter_name", "") == "warranty"
+    ]
+    assert "days_25" in [value for value, _label in spec.lookup_choices]
 
 
 def test_a_file_brings_any_number_of_days(catalogue: dict[str, Product]) -> None:
@@ -175,6 +215,10 @@ def test_the_box_for_the_days_shows_only_beside_its_kind(
         days.fill("۲۵")
         left, right = days.bounding_box(), kind.bounding_box()
         assert abs(left["y"] - right["y"]) < 3 and left["width"] > 60 and right["width"] > 120
+        # A range stays as typed, for the server to refuse; joined it would read 710.
+        days.fill("7 تا 10")
+        assert days.input_value() != "710"
+        days.fill("۲۵")
         page.locator("[name=_continue]").first.click()
         page.wait_for_load_state()
         assert days.input_value() in {"25", "۲۵"}

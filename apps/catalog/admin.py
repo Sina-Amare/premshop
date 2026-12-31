@@ -175,7 +175,8 @@ class WarrantyWidget(forms.MultiWidget):
     DAYS = "days"
 
     def __init__(self, attrs: Any = None) -> None:
-        numeric = {"inputmode": "numeric", "dir": "ltr", "data-format": "number"}
+        # «decimal» keeps a comma or a space for the server to refuse: «7 تا 10» is not 710.
+        numeric = {"inputmode": "numeric", "dir": "ltr", "data-format": "decimal"}
         said = {"aria-label": _("تعداد روز گارانتی"), "placeholder": _("تعداد روز")}
         kinds, days = UnfoldAdminSelectWidget(), UnfoldAdminTextInputWidget(numeric | said)
         super().__init__({"": kinds, self.DAYS: days}, attrs)
@@ -189,6 +190,11 @@ class WarrantyWidget(forms.MultiWidget):
     def decompress(self, value: str | None) -> list[Any]:
         days = Product.Warranty.fixed_days(value)
         return [self.DAYS, days] if days else [value, None]
+
+    def value_from_datadict(self, data: Any, files: Any, name: str) -> list[Any]:
+        kind, days = super().value_from_datadict(data, files, name)
+        # A page opened before the days had a box of their own sends «days_28» as the kind.
+        return self.decompress(kind) if Product.Warranty.fixed_days(kind) else [kind, days]
 
     def get_context(self, name: str, value: Any, attrs: Any) -> dict[str, Any]:
         context: dict[str, Any] = super().get_context(name, value, attrs)
@@ -882,6 +888,9 @@ class WarrantyFilter(admin.SimpleListFilter):
 
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
         used = {*Product.objects.order_by().values_list("warranty", flat=True).distinct()}
+        # Still named when the last product that had it was just changed.
+        if Product.Warranty.fixed_days(chosen := self.value() or ""):
+            used.add(chosen)
         days = sorted(used - {*Product.Warranty.values}, key=Product.Warranty.fixed_days)
         none, full = Product.Warranty.values
         return [(value, Product.Warranty.text(value)) for value in (none, *days, full)]

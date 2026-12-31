@@ -145,17 +145,17 @@ def test_the_page_says_the_terms_of_the_chosen_plan(
     first, second = pair
     give(second, **OWN)
     for chosen, warranty, hours, notes in (
-        (first, "تا ۲۸ روز", "۲۴", "روی دو دستگاه"),
+        (first, "۲۸ روز", "۲۴", "روی دو دستگاه"),
         (second, "۷ روز", "۳", "فقط روی یک دستگاه"),
     ):
         text = in_sight(page_of(client, first, chosen))
         others = {"روی دو دستگاه", "فقط روی یک دستگاه"} - {notes}
-        assert f"گارانتی {warranty}" in text
+        assert f"گارانتی تا {warranty} پس از تحویل" in text
         assert f"تا {hours} ساعت پس از تأیید پرداخت" in text
         assert notes in text and not any(other in text for other in others)
         assert ("فقط تعویض دارد." in text) == (chosen == second)
         # Beside the choice too, in sight of whoever is choosing.
-        assert re.search(rf"انتخاب شما .*گارانتی {warranty}[^،]*، تحویل تا {hours} ساعت", text)
+        assert re.search(rf"انتخاب شما .*گارانتی {warranty}ه، تحویل تا {hours} ساعت", text)
 
 
 def test_a_term_only_one_plan_has_is_kept_for_it(client: Client, pair: tuple[Plan, Plan]) -> None:
@@ -327,7 +327,7 @@ def test_the_form_takes_a_plans_own_terms_and_an_empty_one_stays_the_products(
     assert plan.own_terms == {"warranty": "days_7", "renewable": False}
     # Opened again, the closed line says what is its own.
     page = " ".join(client.get(url).content.decode().split())
-    assert re.search(r"<h4>شرایط این پلن</h4><span[^>]*>گارانتی: ۷ روز[^<]*، بدون تمدید<", page)
+    assert re.search(r"<h4>شرایط این پلن</h4><span[^>]*>گارانتی: تا ۷ روز[^<]*، بدون تمدید<", page)
     # Back to the product's.
     data = form_of(client, url)
     data |= {f"{prefix}-warranty": [""], f"{prefix}-renewable": ["unknown"], "_save": ["1"]}
@@ -401,7 +401,7 @@ def test_whoever_may_only_look_reads_that_an_empty_term_is_the_products(
         text = words(client.get(url).content.decode())
         part = text[text.index("شرایط این پلن") :]
         assert "نوع تحویل مثل محصول مهلت تحویل (ساعت) مثل محصول" in part
-        assert "پس از تحویل قابل تمدید مثل محصول" in part and "نامشخص" not in part
+        assert "گارانتی تا ۷ روز پس از تحویل قابل تمدید مثل محصول" in part and "نامشخص" not in part
 
 
 @pytest.mark.browser

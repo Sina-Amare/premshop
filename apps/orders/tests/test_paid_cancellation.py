@@ -365,6 +365,22 @@ def test_a_warranty_refund_counts_the_days_of_the_warranty_not_of_the_subscripti
     assert Refund.objects.get().amount == owed
 
 
+def test_a_warranty_whose_end_was_not_written_down_is_refunded_by_the_same_day(
+    buyer, plan, operator
+):
+    """A release that did not know 25 days delivered it with no end; the customer's page counts it."""
+    Product.objects.filter(pk=plan.product_id).update(warranty="days_25")
+    with tehran(2026, 11, 3):
+        _, item = queued(buyer, plan, operator)
+        deliver(item, operator, expires_at=date(2027, 2, 1))
+    OrderItem.objects.filter(pk=item.pk).update(warranty_ends_on=None)
+    item.refresh_from_db()
+    with tehran(2026, 11, 28):
+        legacy_claim(item, operator)
+        cancel(item, operator, "warranty_refund")
+    assert Refund.objects.get().amount == 7692
+
+
 # The discount use: held from placement, released when nothing it covered is delivered
 
 

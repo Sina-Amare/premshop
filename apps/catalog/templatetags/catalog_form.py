@@ -14,7 +14,7 @@ from django.utils.translation import gettext
 from apps.catalog import form_layout
 from apps.catalog.admin_guide import manage_supply_url
 from apps.catalog.admin_lists import unsupplied
-from apps.catalog.models import Plan, ProductQuestion, ProductSection
+from apps.catalog.models import Plan, Product, ProductQuestion, ProductSection
 from apps.core.formatting import panel_decimal, panel_jalali, panel_moment, to_panel_digits
 from apps.core.panel_links import page_address
 
@@ -36,6 +36,8 @@ def readonly_value(field: Any) -> str:
     row, name = field.form.instance, str(field.field["name"])
     if isinstance(row, Plan) and name in Plan.TERMS and name not in row.own_terms:
         return gettext("مثل محصول")
+    if isinstance(row, Plan | Product) and name == "warranty":
+        return str(row.get_warranty_display())
     return _written(getattr(row, name, None))
 
 

@@ -105,11 +105,12 @@ def _own_terms_note(form: Any) -> str:
     own = plan.own_terms
     if not own:
         return gettext("مثل محصول")
+    warranty = plan.get_warranty_display()  # Empty for a number the form just refused.
     said = {
         "delivery_type": plan.get_delivery_type_display(),
         "delivery_hours": gettext("تحویل تا %(hours)s ساعت")
         % {"hours": to_panel_digits(plan.delivery_hours or "")},
-        "warranty": gettext("گارانتی: %(warranty)s") % {"warranty": plan.get_warranty_display()},
+        "warranty": warranty and gettext("گارانتی: %(warranty)s") % {"warranty": warranty},
         "renewable": gettext("قابل تمدید") if plan.renewable else gettext("بدون تمدید"),
     }
     return panel_join(

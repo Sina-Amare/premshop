@@ -4,6 +4,8 @@
 
 This is for a release that passed its health check and then misbehaved; one that fails it returns by itself.
 
+A release from before 2026-12-31 knows a warranty of 7 or 28 days only, and takes any other number for none. Set those products and plans to 7 or 28 first.
+
 ## Steps
 
 1. Run `python3 scripts/deploy.py rollback`, with the settings in [deploy.md](deploy.md).
