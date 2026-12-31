@@ -10350,3 +10350,12 @@ msgstr "While you buy this plan from this supplier, customers see these in place
 
 msgid "ذخیره‌ی شرایط"
 msgstr "Save terms"
+
+msgid "مشتری این متن را به‌جای «تحویل تا … ساعت» می‌بیند. اگر مهلت این تأمین‌کننده را جدا نوشته‌اید، متن پلن نشان داده نمی‌شود."
+msgstr "Customers see this instead of “Delivered within … hours”. If you entered hours for this supplier, the plan’s own text is not shown."
+
+msgid "هر کس سفارش را تحویل می‌دهد این یادداشت را می‌بیند. اگر نباید تأمین‌کننده یا قیمتش را بداند، این‌جا ننویسید."
+msgstr "Everyone who delivers orders sees this note. If they should not know the supplier or its price, leave them out."
+
+msgid "تا وقتی از تأمین‌کننده‌ی فعلی می‌خرید، یادداشت او را به‌جای این می‌بینید."
+msgstr "While you buy from the current supplier, you see its note instead of this."

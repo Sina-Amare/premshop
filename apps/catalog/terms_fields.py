@@ -34,6 +34,7 @@ class WarrantyWidget(forms.MultiWidget):
     """The kind, and beside it the number of days, which shows only for that kind (.warranty)."""
 
     DAYS = "days"
+    use_fieldset = False  # One label and one error stand for both boxes.
 
     def __init__(self, attrs: Any = None) -> None:
         # «decimal» keeps a comma or a space for the server to refuse: «7 تا 10» is not 710.
@@ -100,7 +101,14 @@ class LinkTermsForm(forms.Form):
         ),
         help_text=_("بین ۱ تا ۴۸ ساعت."),
     )
-    delivery_note = forms.CharField(required=False, widget=UnfoldAdminTextInputWidget)
+    delivery_note = forms.CharField(
+        required=False,
+        widget=UnfoldAdminTextInputWidget,
+        help_text=_(
+            "مشتری این متن را به‌جای «تحویل تا … ساعت» می‌بیند. اگر مهلت این تأمین‌کننده را "
+            "جدا نوشته‌اید، متن پلن نشان داده نمی‌شود."
+        ),
+    )
     important_note = forms.CharField(
         required=False,
         widget=OneParagraphWidget({"rows": 3}),
@@ -119,7 +127,10 @@ class LinkTermsForm(forms.Form):
     delivery_template = forms.CharField(
         required=False,
         widget=UnfoldAdminTextareaWidget({"rows": 4}),
-        help_text=_("این یادداشت را موقع تحویل سفارش، کنار فرم تحویل می‌بینید."),
+        help_text=_(
+            "هر کس سفارش را تحویل می‌دهد این یادداشت را می‌بیند. اگر نباید تأمین‌کننده یا "
+            "قیمتش را بداند، این‌جا ننویسید."
+        ),
     )
 
     def __init__(self, link: PlanSupplierLink, plan: Plan, data: Any = None) -> None:

@@ -1152,7 +1152,12 @@ def _link_card(
         "terms_form": refused_terms or LinkTermsForm(ev.link, supply.plan),
         "terms_refused": refused_terms is not None,
         "terms_note": form_layout.own_terms_words(Plan(**ev.link.terms), gettext("مثل پلن")),
-        "terms_mark": supplier_watch.terms_mark(ev.link),
+        # A refused form keeps its own, or its next save would pass over what changed since.
+        "terms_mark": (
+            refused_terms.data.get("terms_mark", "")
+            if refused_terms is not None
+            else supplier_watch.terms_mark(ev.link)
+        ),
         "terms_url": action("terms"),
         "verify_url": action("verify"),
         "primary_url": action("primary"),
@@ -1847,13 +1852,14 @@ def supplier_watch_link_terms_view(
     notice = error = ""
     try:
         with supplier_watch.noted_raises(request.user, plan.pk) as raised:
-            supplier_watch.set_link_terms(
+            link = supplier_watch.set_link_terms(
                 link_id, form.terms(), seen=request.POST.get("terms_mark", ""), user=request.user
             )
     except supplier_watch.WatchServiceError as exc:
         raised, error = {}, exc.message
     else:
-        used = PlanWatchState.objects.filter(plan=plan, current_link_id=link_id).exists()
+        state = PlanWatchState.objects.get(plan=plan)
+        used = supplier_watch.is_sold_on_terms_of(link, _plan_or_404(plan.pk), state)
         pattern = (
             gettext("شرایط «%(supplier)s» ذخیره شد و مشتری از همین حالا آن را می‌بیند.")
             if used

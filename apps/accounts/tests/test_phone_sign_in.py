@@ -15,6 +15,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.core import mail
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.accounts import otp, services, views
 from apps.accounts.models import User
@@ -58,8 +59,10 @@ def at(rf, ip: str = "127.0.0.1"):
 def test_a_known_and_an_unknown_number_get_the_same_answer():
     User.objects.create_user(phone="09120000001")
 
-    known = ask(Client(), "09120000001", HTTP_ACCEPT="application/json")
-    unknown = ask(Client(), "09120000002", HTTP_ACCEPT="application/json")
+    # Both say how many seconds are left, and one could pass between the two.
+    with time_machine.travel(timezone.now(), tick=False):
+        known = ask(Client(), "09120000001", HTTP_ACCEPT="application/json")
+        unknown = ask(Client(), "09120000002", HTTP_ACCEPT="application/json")
 
     assert known.status_code == unknown.status_code == 200
     # Each answer echoes only the number its own visitor typed, so nothing tells them apart.

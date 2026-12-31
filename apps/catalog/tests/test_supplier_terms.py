@@ -14,13 +14,21 @@ from playwright.sync_api import expect
 
 from apps.accounts.models import User
 from apps.catalog import supplier_watch, transfer
-from apps.catalog.models import Plan, PlanSupplierLink, PlanWatchState, Product
+from apps.catalog.models import (
+    Plan,
+    PlanSupplierLink,
+    PlanWatchState,
+    Product,
+    SupplierItem,
+)
 from apps.catalog.tests.test_plan_follows_supplier import Suppliers, _link, suppliers  # noqa: F401
 from apps.catalog.tests.test_supplier_watch import _make_plan
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.models import OrderItem
+from apps.orders.panel_steps import deliver_url
 from apps.orders.services import OrderLine, place_order
+from apps.payments.services import record_manual_payment
 
 pytestmark = pytest.mark.django_db
 
@@ -121,6 +129,60 @@ def test_an_order_keeps_the_terms_it_was_sold_with(
     assert after.product_snapshot["refund_note"] == "فقط تعویض دارد."
 
 
+def test_the_delivery_note_is_that_of_the_supplier_to_buy_this_order_from(
+    client: Client,
+    owner: User,
+    suppliers: Suppliers,
+    two: tuple[Plan, PlanSupplierLink, PlanSupplierLink],
+) -> None:
+    """The last unit of the first is there for this order, while the next is sold from the second."""
+    plan, first, second = two
+    say(first, {"delivery_template": "از ربات اول بخرید."})
+    suppliers.says("first", 10, 1)
+    buyer = User.objects.create_user(phone="+989120000085")
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)], email="buyer@gmail.com")
+    record_manual_payment(
+        order_id=order.pk,
+        actor=owner,
+        amount=order.total_amount,
+        bank_ref="terms-1",
+    )
+    suppliers.read("second")
+    assert PlanWatchState.objects.get(plan=plan).current_link_id == second.pk
+    url = deliver_url(order.items.get(), "")
+    helper = User.objects.create_user(phone="+989120000086", is_staff=True)
+    helper.user_permissions.set(Permission.objects.filter(content_type__app_label="orders"))
+    for reader in (owner, helper):
+        client.force_login(reader, backend=PASSWORD_BACKEND)
+        body = client.get(url).content.decode()
+        assert "از ربات اول بخرید." in body and "از ربات دوم بخرید." not in body
+
+
+def test_a_text_that_does_not_apply_is_not_kept_with_the_order(
+    client: Client, two: tuple[Plan, PlanSupplierLink, PlanSupplierLink]
+) -> None:
+    plan, first, _second = two
+    say(first, {"usage_notes": "موضوعیت ندارد"})
+    buyer = User.objects.create_user(phone="+989120000087")
+    lines = [OrderLine(fresh(plan), 1)]
+    order = place_order(user=buyer, lines=lines, email="buyer@gmail.com")
+    assert order.items.get().product_snapshot["usage_notes"] == ""
+
+
+def test_terms_saved_while_a_loss_cannot_be_counted_reach_the_page(
+    client: Client,
+    suppliers: Suppliers,
+    two: tuple[Plan, PlanSupplierLink, PlanSupplierLink],
+) -> None:
+    plan, first, second = two
+    supplier_watch.remove_plan_link(second.pk)
+    suppliers.says("first", 100, 5)
+    SupplierItem.objects.filter(pk=first.supplier_item_id).update(usd_equivalent_price=None)
+    say(first, {"warranty": "days_9"})
+    assert PlanWatchState.objects.get(plan=plan).supply_state == supplier_watch.STOPPED_FOR_LOSS
+    assert "تا ۹ روز پس از تحویل" in page_of(client, plan)
+
+
 def test_an_empty_term_is_the_plans_and_a_supplier_may_take_a_text_away(
     suppliers: Suppliers, two: tuple[Plan, PlanSupplierLink, PlanSupplierLink]
 ) -> None:
@@ -206,7 +268,13 @@ def test_the_owner_fills_them_in_on_the_plans_supply_page(
     assert fresh(plan).terms.warranty == "days_25"
     # The plan's form says whose terms the customer sees.
     form = client.get(reverse("admin:catalog_plan_change", args=[plan.pk])).content.decode()
-    assert form.count("مشتری شرایط او را به‌جای این می‌بیند") == 2
+    assert form.count("مشتری شرایط او را به‌جای این می‌بیند") == 3, "and of the time's sentence"
+
+    twice = sent(first, warranty="none", delivery_template="از ربات اول")
+    for _ in range(2):
+        body = client.post(terms_url(first), twice, follow=True).content.decode()
+        assert "ذخیره شد" in body and "در همین فاصله عوض شده بود" not in body
+    assert "شرایط تأمین‌کننده‌ی ۱: گارانتی، مهلت تحویل (ساعت)، یادداشت تحویل" in body
 
     stale = sent(second, warranty="none")
     say(second, {"warranty": "days_9"})
@@ -214,6 +282,11 @@ def test_the_owner_fills_them_in_on_the_plans_supply_page(
     assert "در همین فاصله عوض شده بود" in answer.content.decode()
     second.refresh_from_db()
     assert second.terms == {"warranty": "days_9"}
+    # A refused page keeps the mark it was opened with, so its next save says so too.
+    late = sent(second, warranty="days", warranty_days="0")
+    say(second, {"warranty": "days_8"})
+    body = client.post(terms_url(second), late).content.decode()
+    assert f'name="terms_mark" value="{late["terms_mark"]}"' in body
     client.post(terms_url(second), sent(second))
     second.refresh_from_db()
     assert second.terms == {}, "every box emptied is the plan again"

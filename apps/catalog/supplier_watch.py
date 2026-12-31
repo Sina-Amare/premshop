@@ -2274,6 +2274,9 @@ def set_link_terms(
     """What the shop promises while it buys from this supplier. ``seen`` is `terms_mark` of the
     page it was written on."""
     link, plan, state, links = _lock_link(link_id)
+    changed = [n for n in Plan.SUPPLIER_TERMS if terms.get(n) != link.terms.get(n)]
+    if not changed:
+        return link  # The same save, sent twice.
     if seen != terms_mark(link):
         raise WatchServiceError(
             "terms_changed",
@@ -2282,12 +2285,9 @@ def set_link_terms(
                 "شرایط فعلی را ببینید و اگر لازم است دوباره تغییرش دهید."
             ),
         )
-    changed = [n for n in Plan.SUPPLIER_TERMS if terms.get(n) != link.terms.get(n)]
-    if not changed:
-        return link
     was_confirmed = link.verified_promise_fingerprint == compute_promise_fingerprint(link, plan)
-    if state.current_link_id is None and link.terms and plan.supplier_terms == link.terms:
-        # None fits now, and what is sold on is this one's (`_follow`).
+    if is_sold_on_terms_of(link, plan, state):
+        # `_follow` leaves them alone where none fits or a loss can't be counted.
         plan.supplier_terms = terms
         Plan.objects.filter(pk=plan.pk).update(supplier_terms=terms)
     link.terms = terms
@@ -2298,6 +2298,13 @@ def set_link_terms(
     _settle_plan(plan, state, links, now=timezone.now())
     _log_terms(plan, link, changed, user=user)
     return link
+
+
+def is_sold_on_terms_of(link: PlanSupplierLink, plan: Plan, state: PlanWatchState) -> bool:
+    """This one is in use, or no offer fits now and it was the last."""
+    if state.current_link_id is not None:
+        return state.current_link_id == link.pk
+    return bool(link.terms) and plan.supplier_terms == link.terms
 
 
 def terms_mark(link: PlanSupplierLink) -> str:
@@ -2513,13 +2520,12 @@ def public_change_message(raw: str, *, with_cost: bool) -> str:
     return json.dumps(message, ensure_ascii=False)
 
 
-# A plan as it was before its price went up, and as it is.
 def _log_terms(plan: Plan, link: PlanSupplierLink, changed: Sequence[str], *, user: Any) -> None:
     """Says which supplier by its place: whoever sees a plan reads its history, and the name is
     the owner's alone (ADR-0014)."""
     if getattr(user, "pk", None) is None:
         return
-    with translation.override(None):
+    with translation.override("fa"):  # The names on the form.
         names = "، ".join(
             str(cast(Any, Plan._meta.get_field(name)).verbose_name) for name in changed
         )
@@ -2533,6 +2539,7 @@ def _log_terms(plan: Plan, link: PlanSupplierLink, changed: Sequence[str], *, us
     )
 
 
+# A plan as it was before its price went up, and as it is.
 type Raises = dict[int, tuple[Decimal, Plan]]
 
 

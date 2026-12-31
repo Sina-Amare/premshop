@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ValidationError
 from django.urls import reverse
@@ -24,6 +24,9 @@ from apps.core.formatting import panel_toman, to_panel_digits
 from apps.core.panel_links import with_return_to
 from apps.orders.models import SUPPLIER_HOLD, DiscountRedemption, Order, OrderItem
 from apps.orders.services import refuse_ended_code
+
+if TYPE_CHECKING:
+    from apps.catalog.supplier_watch import PlanSupplySummary
 
 # The one to buy from now and the next that has it; the rest are on the plan's own page.
 SHOWN = 2
@@ -61,23 +64,39 @@ def _handle_url(supplier: SupplierSnapshot) -> str:
     return f"https://t.me/{found[1]}"
 
 
-def plan_sources(plan: Plan, back: str) -> tuple[list[Source], int]:
-    """The offer to buy now and the next one after it, and how many offers the plan has in all.
+def supply_of_order(plan: Plan) -> PlanSupplySummary | None:
+    """From whom to buy for an order in hand. None without a supplier.
 
-    The order in hand is itself one of the plan's open orders, so none are kept back here: the
-    last one a supplier has is there for this very order.
+    The order is itself one of the plan's open orders, so none are kept back here: the last one a
+    supplier has is there for this very order, while the next customer is sold from another.
     """
     # The supply pages import the panel's order pages in turn (catalog/dashboard.py).
-    from apps.catalog import supplier_feed, supplier_offers_admin, supplier_watch
-    from apps.catalog.supplier_watch_admin import _quote_display
+    from apps.catalog import supplier_watch
 
     links = list(supplier_watch.plan_links([plan.pk]))
     if not links:
-        return [], 0
+        return None
     rate = supplier_watch.usdt_rate_of(supplier_watch.get_watch_settings())
-    supply = supplier_watch.evaluate_plan_supply(
+    return supplier_watch.evaluate_plan_supply(
         plan, links, usdt_rate_toman=rate, state=getattr(plan, "watch_state", None), reserved=0
     )
+
+
+def delivery_note(plan: Plan, supply: PlanSupplySummary | None) -> str:
+    """The operator's own note on delivering it, that of the supplier to buy from before others."""
+    ev = supply.current_eval if supply is not None else None
+    terms = plan.terms_from(ev.link.terms) if ev is not None else plan.terms
+    return terms.delivery_template
+
+
+def plan_sources(supply: PlanSupplySummary | None, back: str) -> tuple[list[Source], int]:
+    """The offer to buy now and the next one after it, and how many offers the plan has in all."""
+    from apps.catalog import supplier_feed, supplier_offers_admin, supplier_watch
+    from apps.catalog.supplier_watch_admin import _quote_display
+
+    if supply is None:
+        return [], 0
+    rate = supplier_watch.usdt_rate_of(supplier_watch.get_watch_settings())
     places = {ev.link.pk: place for place, ev in enumerate(supply.link_evals)}
     ready = {ev.link.pk for ev in supply.ready_backups}
     in_use = supply.current_eval.link.pk if supply.current_eval is not None else None
@@ -122,7 +141,7 @@ def plan_sources(plan: Plan, back: str) -> tuple[list[Source], int]:
                 state_tone=state.tone,
             )
         )
-    return sources, len(links)
+    return sources, len(supply.link_evals)
 
 
 def _ordered_as(item: OrderItem) -> dict[str, str]:
