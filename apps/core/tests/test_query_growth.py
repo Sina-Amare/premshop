@@ -76,7 +76,7 @@ class Shop:
             name=f"سرویس {self.products}",
             slug=f"service-{self.products}",
             status=Product.Status.ACTIVE,
-            warranty=Product.Warranty.DAYS_7,
+            warranty="days_7",
             # Renewable, so a delivered item's renewal check is counted, not skipped.
             renewable=True,
         )
@@ -381,7 +381,7 @@ def test_supplier_catalog_queries_stay_steady_as_supplier_items_grow(client, que
                 name=f"supplied-{item.product_id}",
                 slug=f"supplied-{item.product_id}",
                 status=Product.Status.ACTIVE,
-                warranty=Product.Warranty.DAYS_28,
+                warranty="days_28",
             )
             plan = Plan.objects.create(
                 product=product,

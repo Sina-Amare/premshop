@@ -384,7 +384,7 @@ STOPPED = OrderItemEvent.ClaimReason.STOPPED
 @pytest.fixture
 def week(plan):
     """A plan sold as 30 days with the 7-day warranty."""
-    Product.objects.filter(pk=plan.product_id).update(warranty=Product.Warranty.DAYS_7)
+    Product.objects.filter(pk=plan.product_id).update(warranty="days_7")
     Plan.objects.filter(pk=plan.pk).update(duration_days=30)
     plan.refresh_from_db()
 
@@ -455,7 +455,7 @@ def test_a_renewal_delivered_before_keeps_the_warranty_it_was_given(operator, we
     assert order_status.warranty_last_day(renewal) == given
 
 
-NEW_PERIOD = "۷ روز پس از شروع دوره‌ی جدید"
+NEW_PERIOD = "تا ۷ روز پس از شروع دوره‌ی جدید"
 
 
 def test_the_buyer_of_a_renewal_reads_when_its_warranty_starts(client, operator, week, delivered):

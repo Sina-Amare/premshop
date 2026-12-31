@@ -30,6 +30,7 @@ DELIVERED_AT = datetime(2026, 12, 1, 1, 0, tzinfo=TEHRAN).astimezone(UTC)
         ("days_7", date(2026, 12, 3), date(2027, 1, 7)),
         ("days_7", None, date(2027, 1, 7)),
         ("days_28", None, date(2027, 1, 28)),
+        ("days_25", None, date(2027, 1, 25)),
         ("full_period", date(2027, 1, 1), date(2027, 1, 31)),
         (None, None, date(2026, 12, 31)),
     ],

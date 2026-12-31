@@ -30,7 +30,7 @@ def _seed_watch_plan() -> Plan:
         usage_notes="- اکانت آماده.",
         refund_note="بازگشت روزهای باقی‌مانده در صورت قطع سرویس.",
         delivery_type=Product.DeliveryType.READY_ACCOUNT,
-        warranty=Product.Warranty.DAYS_28,
+        warranty="days_28",
         status=Product.Status.ACTIVE,
     )
     plan = Plan.objects.create(

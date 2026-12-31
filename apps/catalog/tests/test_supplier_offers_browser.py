@@ -55,7 +55,7 @@ def _product(name: str, slug: str, *, prices: tuple[int, ...] = (3_800_000,)) ->
         slug=slug,
         short_description="توضیح کوتاه.",
         delivery_type=Product.DeliveryType.READY_ACCOUNT,
-        warranty=Product.Warranty.DAYS_28,
+        warranty="days_28",
         status=Product.Status.ACTIVE,
     )
     return [

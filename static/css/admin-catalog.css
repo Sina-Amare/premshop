@@ -41,6 +41,11 @@ html body .form-section h2:focus { outline: none; }
 }
 /* A start stands over its end, day under day and hour under hour. */
 .form-section .field-row:has(.datetime):not(.hidden) { grid-template-columns: minmax(0, 1fr); }
+/* The number of days stands beside its kind, and only for the kind that has one. */
+.warranty { display: flex; gap: 8px; }
+.warranty > :first-child { flex: 1 1 0; min-inline-size: 0; }
+.warranty > :last-child { flex: 0 0 7rem; }
+.warranty:not(:has(option[value="days"]:checked)) > :last-child { display: none; }
 /* The heads of one line share a row and the boxes the next, so a label of two lines on a phone
    does not push its box under the one beside it. A switch stands where the boxes stand. */
 .form-section .field-line { position: relative; display: grid; grid-template: subgrid / minmax(0, 1fr); grid-row: span 2; row-gap: 0; min-inline-size: 0; }

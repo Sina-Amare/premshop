@@ -2869,11 +2869,11 @@ msgstr "The code must be 4 to 8 Latin letters or digits."
 msgid "کد پاسخ SMTP"
 msgstr "SMTP reply code"
 
-msgid "۷ روز پس از تحویل"
-msgstr "7 days after delivery"
+msgid "چند روز پس از تحویل"
+msgstr "Some days after delivery"
 
-msgid "۷ روز پس از شروع دوره‌ی جدید"
-msgstr "7 days after the new period starts"
+msgid "تعداد روز گارانتی را بنویسید، از ۱ تا ۳۶۶۰."
+msgstr "Type the number of warranty days, from 1 to 3660."
 
 msgid "اگر «لازم است» باشد، اطلاعات را بعد از پرداخت می‌گیریم و مهلت تحویل از همان‌وقت شروع می‌شود."
 msgstr "With “Required”, the customer is asked for details after payment, and the delivery deadline does not start until they arrive."
@@ -3495,11 +3495,13 @@ msgstr "%(days)s d"
 msgid "%(days)s روز و %(hours)s ساعت"
 msgstr "%(days)s d %(hours)s h"
 
-msgid "تا ۲۸ روز پس از تحویل"
-msgstr "Up to 28 days after delivery"
+#, python-format
+msgid "تا %(days)s روز پس از تحویل"
+msgstr "Up to %(days)s days after delivery"
 
-msgid "تا ۲۸ روز پس از شروع دوره‌ی جدید"
-msgstr "Up to 28 days after the new period starts"
+#, python-format
+msgid "تا %(days)s روز پس از شروع دوره‌ی جدید"
+msgstr "Up to %(days)s days after the new period starts"
 
 msgid "برچسب‌های کارت"
 msgstr "Card tags"
@@ -10300,3 +10302,9 @@ msgstr "The price on the maker’s site, one picture for every plan. Customers s
 
 msgid "کنار قیمت رسمی، بالای دکمه‌ی خرید"
 msgstr "Beside the official price, above the buy button"
+
+msgid "تعداد روز گارانتی"
+msgstr "Number of warranty days"
+
+msgid "تعداد روز"
+msgstr "Days"

@@ -347,6 +347,8 @@ def test_a_warranty_refund_pays_for_the_days_left(buyer, plan, operator):
         ("days_28", date(2027, 2, 1), (2026, 11, 17), 103448),  # 15 of 29 days
         ("days_28", date(2027, 2, 1), (2026, 12, 1), 6897),  # 1 of 29
         ("days_28", date(2026, 11, 12), (2026, 11, 8), 100000),  # ends with the subscription
+        ("days_25", date(2027, 2, 1), (2026, 11, 3), 200000),
+        ("days_25", date(2027, 2, 1), (2026, 11, 28), 7692),  # 1 of 26
         ("days_7", None, (2026, 11, 6), 125000),  # 5 of 8: no end date changes nothing
     ],
 )
@@ -361,6 +363,22 @@ def test_a_warranty_refund_counts_the_days_of_the_warranty_not_of_the_subscripti
         legacy_claim(item, operator)
         cancel(item, operator, "warranty_refund")
     assert Refund.objects.get().amount == owed
+
+
+def test_a_warranty_whose_end_was_not_written_down_is_refunded_by_the_same_day(
+    buyer, plan, operator
+):
+    """A release that did not know 25 days delivered it with no end; the customer's page counts it."""
+    Product.objects.filter(pk=plan.product_id).update(warranty="days_25")
+    with tehran(2026, 11, 3):
+        _, item = queued(buyer, plan, operator)
+        deliver(item, operator, expires_at=date(2027, 2, 1))
+    OrderItem.objects.filter(pk=item.pk).update(warranty_ends_on=None)
+    item.refresh_from_db()
+    with tehran(2026, 11, 28):
+        legacy_claim(item, operator)
+        cancel(item, operator, "warranty_refund")
+    assert Refund.objects.get().amount == 7692
 
 
 # The discount use: held from placement, released when nothing it covered is delivered

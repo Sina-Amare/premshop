@@ -39,7 +39,7 @@ def catalogue():
     gifts = Category.objects.create(name="گیفت کارت", slug="gift")
     shapes = [
         ("full", subs, Product.DeliveryType.ON_CUSTOMER_ACCOUNT, Product.Warranty.FULL_PERIOD, 1),
-        ("week", subs, Product.DeliveryType.READY_ACCOUNT, Product.Warranty.DAYS_7, 24),
+        ("week", subs, Product.DeliveryType.READY_ACCOUNT, "days_7", 24),
         ("card", gifts, Product.DeliveryType.GIFT_CARD, Product.Warranty.NONE, DELIVERY_CAP_HOURS),
         ("code", gifts, Product.DeliveryType.CODE_LICENSE, Product.Warranty.NONE, 48),
     ]

@@ -572,7 +572,7 @@ def test_an_offer_suggests_the_plans_of_its_own_name_and_finds_the_rest(
         category=plan.product.category,
         name="Spotify Premium",
         slug="spotify-premium",
-        warranty=Product.Warranty.DAYS_28,
+        warranty="days_28",
         status=Product.Status.DRAFT,
     )
     draft_plan = Plan.objects.create(

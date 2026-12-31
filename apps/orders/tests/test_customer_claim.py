@@ -130,7 +130,7 @@ def test_no_end_date_and_no_warranty_offers_and_accepts_only_a(buyer, plan, oper
         submit(item, buyer, reason)
 
 
-@pytest.mark.parametrize(("warranty", "days"), [("days_7", 7), ("days_28", 28)])
+@pytest.mark.parametrize(("warranty", "days"), [("days_3", 3), ("days_7", 7), ("days_28", 28)])
 @pytest.mark.parametrize("channel", ["website", "panel"])
 def test_an_undated_product_that_stops_inside_its_warranty_can_be_claimed(
     client, buyer, plan, operator, warranty, days, channel

@@ -131,9 +131,9 @@ def test_a_paused_queued_item_never_reads_as_late(minutes):
 @pytest.mark.parametrize(
     "warranty, span",
     [
-        (Product.Warranty.DAYS_7, 3),
-        (Product.Warranty.DAYS_7, 30),
-        (Product.Warranty.DAYS_7, None),
+        ("days_7", 3),
+        ("days_7", 30),
+        ("days_7", None),
         ("days_28", 30),
         (Product.Warranty.FULL_PERIOD, 20),
     ],

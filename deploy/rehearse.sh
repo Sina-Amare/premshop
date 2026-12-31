@@ -157,7 +157,7 @@ from apps.orders.services import OrderLine, place_order
 category = Category.objects.create(name="Rehearsal", slug="rehearsal")
 product = Product.objects.create(
     category=category, name="Rehearsal", slug="rehearsal", status=Product.Status.ACTIVE,
-    warranty=Product.Warranty.DAYS_7,
+    warranty="days_7",
 )
 plan = Plan.objects.create(
     product=product, title="Rehearsal", sale_price=Decimal("200000"),
