@@ -2636,7 +2636,7 @@ def test_a_section_image_without_its_description_is_refused(
     data[f"{row}-{name}_alt"] = "صفحه‌ی تنظیمات"
     data[f"{row}-{name}"].seek(0)
     assert client.post(change_url(draft), data).status_code == 302
-    assert getattr(draft.sections.get(), name).name.endswith(".webp")
+    assert getattr(draft.sections.get(), name).name.startswith("sections/")
 
 
 @pytest.mark.parametrize("name", ProductSection.PICTURES)

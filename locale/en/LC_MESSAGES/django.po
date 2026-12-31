@@ -592,6 +592,9 @@ msgstr "The product’s logo, PNG, JPEG or WebP. Square, with transparent paddin
 msgid "متن آزاد"
 msgstr "Free text"
 
+msgid "متن جایگزین تصویر"
+msgstr "Image alternative text"
+
 msgid "تصویر اول"
 msgstr "First image"
 
@@ -616,11 +619,8 @@ msgstr "Stands beside the second heading."
 msgid "کنار تیتر سوم می‌آید."
 msgstr "Stands beside the third heading."
 
-msgid "تصویرها"
-msgstr "Images"
-
-msgid "در مزیت‌ها و امکانات، تصویر اول کنار تیتر اول می‌آید، دومی کنار تیتر دوم و سومی کنار تیتر سوم. ویژگی‌های تصویردار بالاتر از بقیه دیده می‌شوند. در بخش‌های دیگر، تصویرها زیر متن می‌آیند."
-msgstr "In Benefits and Features, the first image stands beside the first heading, the second beside the second and the third beside the third. Features with an image are shown above the rest. In other sections, images follow the text."
+msgid "در مزیت‌ها و امکانات، تصویر اول کنار تیتر اول می‌آید، دومی کنار تیتر دوم و سومی کنار تیتر سوم. ویژگی‌های تصویردار بالاتر از بقیه دیده می‌شوند و برای هر ویژگی بی‌تصویر، سایت از روی تیترش یک طرح ساده می‌گذارد. در بخش‌های دیگر، تصویرها زیر متن می‌آیند."
+msgstr "In Benefits and Features, the first image stands beside the first heading, the second beside the second and the third beside the third. Features with an image are shown above the rest, and the site gives each of the others a simple drawing chosen by its heading. In other sections, images follow the text."
 
 msgid "این محصول روی سایت است و متنش هنوز جای خالی دارد. جاهای خالی را پر کنید و دوباره ذخیره کنید."
 msgstr "A published product is not saved with an unfilled placeholder."

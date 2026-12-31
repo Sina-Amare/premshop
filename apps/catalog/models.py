@@ -2029,7 +2029,6 @@ class ProductSection(ChecksNameTheirField, PageRow):
         upload_to="sections/",
         blank=True,
         max_side=1600,
-        webp=True,
         help_text=_(
             "PNG،\u200f JPEG یا WebP. هیچ‌وقت اطلاعات ورود اکانت یا داده‌ی مشتری را نشان ندهد."
         ),
@@ -2049,7 +2048,6 @@ class ProductSection(ChecksNameTheirField, PageRow):
         default="",
         db_default="",
         max_side=1600,
-        webp=True,
         help_text=_("کنار تیتر دوم می‌آید."),
     )
     image_2_alt = models.CharField(
@@ -2062,7 +2060,6 @@ class ProductSection(ChecksNameTheirField, PageRow):
         default="",
         db_default="",
         max_side=1600,
-        webp=True,
         help_text=_("کنار تیتر سوم می‌آید."),
     )
     image_3_alt = models.CharField(

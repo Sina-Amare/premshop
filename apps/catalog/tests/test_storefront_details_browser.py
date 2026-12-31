@@ -165,8 +165,8 @@ def test_a_feature_with_a_picture_takes_the_row_and_the_rest_stand_two_by_two(
         else:
             assert pictured["picture"]["x"] < pictured["words"]["x"], "not side by side"
             assert second["block"]["y"] == third["block"]["y"] < last["block"]["y"]
-            assert second["block"]["width"] < whole / 2
-            assert last["block"]["width"] == whole, "an empty slot beside the last one"
+            assert whole * 0.95 < second["block"]["width"] + third["block"]["width"] < whole
+            assert abs(last["block"]["width"] - whole) <= 1, "an empty slot beside the last one"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     finally:
         context.close()

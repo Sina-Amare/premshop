@@ -22,7 +22,6 @@ class Migration(migrations.Migration):
                 max_side=1600,
                 upload_to="sections/",
                 verbose_name="تصویر دوم",
-                webp=True,
             ),
         ),
         migrations.AddField(
@@ -47,7 +46,6 @@ class Migration(migrations.Migration):
                 max_side=1600,
                 upload_to="sections/",
                 verbose_name="تصویر سوم",
-                webp=True,
             ),
         ),
         migrations.AddField(
@@ -80,7 +78,6 @@ class Migration(migrations.Migration):
                 max_side=1600,
                 upload_to="sections/",
                 verbose_name="تصویر اول",
-                webp=True,
             ),
         ),
         migrations.AlterField(

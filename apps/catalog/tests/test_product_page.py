@@ -7,10 +7,12 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from django.template.loader import get_template
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.catalog.models import Category, Plan, Product, ProductQuestion, ProductSection
+from apps.catalog.templatetags.product_sections import SCENES, features_of
 
 pytestmark = pytest.mark.django_db
 
@@ -189,6 +191,39 @@ def test_features_with_a_picture_stand_above_the_ones_without(client, product):
     with_pictures(row, 2)
 
     assert outline(page(client, product)) == ["دو", "sections/2.png", "یک", "سه"]
+
+
+def test_a_feature_without_a_picture_is_drawn_by_what_its_heading_says():
+    headings = {
+        "ساخت ویدیو و تصویر با Grok Imagine": "video",
+        "عکس کالا برای پست و استوری": "photo",
+        "کدنویسی با چند ایجنت": "code",
+        "کدام مدل به کارتان می‌آید": "model",
+        "یک عکس دیگر": "spark",  # The drawing of a photo is already there.
+        "۴۰۰ گیگابایت فضای ابری": "storage",
+        "سهمیه‌ی ۲ برابری": "quota",
+    }
+    body = "\n\n".join(f"### {heading}\nمتن." for heading in headings)
+    features = features_of(ProductSection(kind=Kind.BENEFITS, body=body))["features"]
+
+    assert [feature["scene"] for feature in features] == list(headings.values())
+    assert [feature["figure"] for feature in features if feature["figure"]] == [
+        "۴۰۰ گیگابایت",
+        "۲ برابر",
+    ]
+
+
+def test_every_drawing_a_heading_can_ask_for_is_there():
+    drawings = get_template("catalog/sections/_scene.html").template.source
+    assert set(re.findall(r'scene == "(\w+)"', drawings)) == set(SCENES)
+
+
+def test_the_longer_of_two_features_gets_the_wider_tile_and_an_odd_last_one_the_row():
+    body = "### یک\nکوتاه.\n\n### دو\nمتنی که بلندتر است.\n\n### سه\nمتن."
+    features = features_of(ProductSection(kind=Kind.BENEFITS, body=body))["features"]
+
+    looks = [feature["look"].rpartition("--")[2] for feature in features]
+    assert looks == ["drawn", "wide", "row"]
 
 
 @pytest.mark.parametrize(
