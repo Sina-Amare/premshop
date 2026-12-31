@@ -2286,7 +2286,8 @@ def set_link_terms(
             ),
         )
     was_confirmed = link.verified_promise_fingerprint == compute_promise_fingerprint(link, plan)
-    if is_sold_on_terms_of(link, plan, state):
+    is_last_used = bool(link.terms) and plan.supplier_terms == link.terms
+    if state.current_link_id == link.pk or (state.current_link_id is None and is_last_used):
         # `_follow` leaves them alone where none fits or a loss can't be counted.
         plan.supplier_terms = terms
         Plan.objects.filter(pk=plan.pk).update(supplier_terms=terms)
@@ -2298,13 +2299,6 @@ def set_link_terms(
     _settle_plan(plan, state, links, now=timezone.now())
     _log_terms(plan, link, changed, user=user)
     return link
-
-
-def is_sold_on_terms_of(link: PlanSupplierLink, plan: Plan, state: PlanWatchState) -> bool:
-    """This one is in use, or no offer fits now and it was the last."""
-    if state.current_link_id is not None:
-        return state.current_link_id == link.pk
-    return bool(link.terms) and plan.supplier_terms == link.terms
 
 
 def terms_mark(link: PlanSupplierLink) -> str:

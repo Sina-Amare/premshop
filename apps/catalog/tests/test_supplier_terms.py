@@ -205,7 +205,10 @@ def test_an_empty_term_is_the_plans_and_a_supplier_may_take_a_text_away(
 
 
 def test_the_last_suppliers_terms_stay_until_another_is_known_and_go_with_its_link(
-    suppliers: Suppliers, two: tuple[Plan, PlanSupplierLink, PlanSupplierLink]
+    client: Client,
+    owner: User,
+    suppliers: Suppliers,
+    two: tuple[Plan, PlanSupplierLink, PlanSupplierLink],
 ) -> None:
     plan, first, second = two
     suppliers.says("first", 10, 0)
@@ -214,6 +217,13 @@ def test_the_last_suppliers_terms_stay_until_another_is_known_and_go_with_its_li
         suppliers.says(key, 11, 5, name="ChatGPT Plus 12 months")
     assert PlanWatchState.objects.get(plan=plan).current_link_id is None
     assert fresh(plan).supplier_terms == SHORT, "what is sold on is sold as before"
+    client.force_login(owner, backend=PASSWORD_BACKEND)
+    for boxes, warranty in (({}, "days_28"), ({"warranty": "none"}, "days_28")):
+        # Emptied, it is the plan's again at once, and nothing says this one was the last.
+        body = client.post(terms_url(second), sent(second, **boxes), follow=True).content.decode()
+        assert ("مشتری از همین حالا آن را می‌بیند" in body) is (not boxes)
+        assert fresh(plan).terms.warranty == warranty
+    Plan.objects.filter(pk=plan.pk).update(supplier_terms={"warranty": "none"})
     say(second, {"warranty": "days_7"})
     assert fresh(plan).terms.warranty == "days_7"
     supplier_watch.remove_plan_link(second.pk)

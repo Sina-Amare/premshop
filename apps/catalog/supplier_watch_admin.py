@@ -1859,7 +1859,9 @@ def supplier_watch_link_terms_view(
         raised, error = {}, exc.message
     else:
         state = PlanWatchState.objects.get(plan=plan)
-        used = supplier_watch.is_sold_on_terms_of(link, _plan_or_404(plan.pk), state)
+        # With none in use the last one's terms stay on the plan (`supplier_watch._follow`).
+        plan = _plan_or_404(plan.pk)
+        used = state.current_link_id in (None, link_id) and plan.supplier_terms == link.terms
         pattern = (
             gettext("شرایط «%(supplier)s» ذخیره شد و مشتری از همین حالا آن را می‌بیند.")
             if used
