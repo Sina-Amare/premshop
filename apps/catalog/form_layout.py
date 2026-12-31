@@ -102,9 +102,19 @@ def _activation_note(form: Any) -> str:
 
 def _own_terms_note(form: Any) -> str:
     plan: Plan = form.instance
+    note = own_terms_words(plan, gettext("مثل محصول"))
+    return (
+        panel_join((note, gettext("شرایط تأمین‌کننده جایش را گرفته")))
+        if plan.supplier_terms
+        else note
+    )
+
+
+def own_terms_words(plan: Plan, same: str) -> str:
+    """The terms a plan has of its own, in one line; ``same`` when it has none."""
     own = plan.own_terms
     if not own:
-        return gettext("مثل محصول")
+        return same
     warranty = plan.get_warranty_display()  # Empty for a number the form just refused.
     said = {
         "delivery_type": plan.get_delivery_type_display(),

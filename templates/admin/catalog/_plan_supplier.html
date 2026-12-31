@@ -34,6 +34,8 @@ a word about that, and at its end the comparison and the actions on its place.{%
   {% endif %}
   {% if card.link.verification_note %}<p class="link-card__hint">{% translate "یادداشت تأیید" %}: <span dir="auto">{{ card.link.verification_note }}</span></p>{% endif %}
 
+  {% include "admin/catalog/_link_terms.html" %}
+
   <div class="plan-supplier__foot">
     <details class="panel-fold link-card__compare"{% if card.state.key == "unverified" %} open{% endif %}>
       <summary>{% translate "مقایسه‌ی پلن و پیشنهاد" %}</summary>

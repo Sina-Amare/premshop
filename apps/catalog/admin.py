@@ -103,6 +103,7 @@ from apps.catalog.models import (
     unreviewed_input,
 )
 from apps.catalog.placements import status_meaning
+from apps.catalog.terms_fields import OneParagraphWidget, WarrantyField, WarrantyWidget
 from apps.catalog.views import product_page
 from apps.core.admin_delete import HideLinkRows
 from apps.core.admin_lists import ListPageMixin, PanelChangeList
@@ -115,7 +116,6 @@ from apps.core.formatting import (
     panel_moment,
     panel_percent,
     panel_toman,
-    to_latin_digits,
     to_panel_digits,
 )
 from apps.core.panel_dates import ends_the_day
@@ -167,58 +167,6 @@ class BrandColourWidget(UnfoldAdminTextInputWidget):
         return super().render(name, value, attrs, renderer) + render_to_string(
             "admin/catalog/brand_colour.html", {"product": self.product}
         )
-
-
-class WarrantyWidget(forms.MultiWidget):
-    """The kind, and beside it the number of days, which shows only for that kind (.warranty)."""
-
-    DAYS = "days"
-
-    def __init__(self, attrs: Any = None) -> None:
-        # «decimal» keeps a comma or a space for the server to refuse: «7 تا 10» is not 710.
-        numeric = {"inputmode": "numeric", "dir": "ltr", "data-format": "decimal"}
-        said = {"aria-label": _("تعداد روز گارانتی"), "placeholder": _("تعداد روز")}
-        kinds, days = UnfoldAdminSelectWidget(), UnfoldAdminTextInputWidget(numeric | said)
-        super().__init__({"": kinds, self.DAYS: days}, attrs)
-        self.offer()
-
-    def offer(self, *first: tuple[str, Any]) -> None:
-        none, full = Product.Warranty.choices
-        kinds = [*first, none, (self.DAYS, _("چند روز پس از تحویل")), full]
-        cast(Any, self.widgets[0]).choices = kinds
-
-    def decompress(self, value: str | None) -> list[Any]:
-        days = Product.Warranty.fixed_days(value)
-        return [self.DAYS, days] if days else [value, None]
-
-    def value_from_datadict(self, data: Any, files: Any, name: str) -> list[Any]:
-        kind, days = super().value_from_datadict(data, files, name)
-        # A page opened before the days had a box of their own sends «days_28» as the kind.
-        return self.decompress(kind) if Product.Warranty.fixed_days(kind) else [kind, days]
-
-    def get_context(self, name: str, value: Any, attrs: Any) -> dict[str, Any]:
-        context: dict[str, Any] = super().get_context(name, value, attrs)
-        # The label, the steps and an error lead to the first box by the name of the field.
-        if id_ := context["widget"]["attrs"].get("id"):
-            context["widget"]["subwidgets"][0]["attrs"]["id"] = id_
-        return context
-
-    def id_for_label(self, id_: str) -> str:
-        return id_
-
-    def render(self, name: str, value: Any, attrs: Any = None, renderer: Any = None) -> SafeString:
-        return format_html(
-            '<div class="warranty">{}</div>', super().render(name, value, attrs, renderer)
-        )
-
-
-class WarrantyField(forms.CharField):
-    def to_python(self, value: Any) -> str:
-        if isinstance(value, list):
-            kind, days = value
-            typed = to_latin_digits(str(days or "")).strip()
-            value = f"days_{typed.lstrip('0')}" if kind == WarrantyWidget.DAYS else kind
-        return cast(str, super().to_python(value))
 
 
 class DraggedRowForm(KeepsNewerValues):
@@ -334,14 +282,6 @@ class ProductRowsFormSet(NewerRowsFormSet):
         if getattr(form, "cleaned_data", {}).get("DELETE"):
             return False
         return form.instance.pk is not None or form.has_changed()
-
-
-class OneParagraphWidget(UnfoldAdminTextareaWidget):
-    """Shown to the customer as one paragraph, so its lines are joined before they are counted."""
-
-    def value_from_datadict(self, data: Any, files: Any, name: str) -> str | None:
-        value = super().value_from_datadict(data, files, name)
-        return None if value is None else " ".join(value.split())
 
 
 class ProductForm(KeepsNewerValues):
@@ -1415,6 +1355,7 @@ class ProductAdmin(
             supplier_watch_link_move_view,
             supplier_watch_link_primary_view,
             supplier_watch_link_remove_view,
+            supplier_watch_link_terms_view,
             supplier_watch_link_verify_view,
             supplier_watch_overview_view,
             supplier_watch_plan_approve_view,
@@ -1554,6 +1495,15 @@ class ProductAdmin(
                     )
                 ),
                 name="catalog_product_supplier_watch_link_verify",
+            ),
+            path(
+                "suppliers/watch/link/<int:link_id>/terms/",
+                self.admin_site.admin_view(
+                    lambda request, link_id: supplier_watch_link_terms_view(
+                        self, request, link_id=link_id
+                    )
+                ),
+                name="catalog_product_supplier_watch_link_terms",
             ),
             path(
                 "suppliers/watch/link/<int:link_id>/primary/",

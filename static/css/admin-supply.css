@@ -606,6 +606,12 @@ html[dir="rtl"] .supply-table :is(th,td){text-align:right}
 .plan-supplier__foot>details[open],.plan-supplier__foot>details[open]+.link-card__actions{flex:1 1 100%}
 .plan-supplier__foot>details[open]+.link-card__actions{justify-content:flex-end;margin-block-start:8px;padding-block-start:8px;border-block-start:1px solid var(--panel-line)}
 .plan-supplier__compare{display:grid;gap:12px;min-inline-size:0}
+/* What the shop promises while it buys from this one, on the same card. */
+.link-terms__form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:16px 24px;align-items:start;margin:0;padding-block:4px 16px}
+.link-terms__form>:not(.link-terms__field),.link-terms__field:has(textarea){grid-column:1/-1}
+.link-terms__field{display:grid;gap:6px;min-inline-size:0}
+.link-terms__field label{font-size:12px;font-weight:500;color:var(--panel-text)}
+.link-terms__field :is(input,select,textarea){inline-size:100%;max-inline-size:none}
 .link-card__issues[data-tone="quiet"]{color:var(--panel-text)}
 
 .plan-price{display:grid;gap:16px}
