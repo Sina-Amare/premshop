@@ -172,7 +172,7 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
                 "quantity": 2,
                 "price": Decimal("200000"),
                 "amount": Decimal("400000"),
-                "warranty": "۷ روز پس از تحویل",
+                "warranty": "تا ۷ روز پس از تحویل",
                 "delivery": "فعال‌سازی روی اکانت شخصی",
             }
         ],

@@ -197,7 +197,8 @@ def test_the_product_list_renders_for_an_operator(client, operator, catalogue):
 def test_the_product_list_filters_by_warranty_and_delivery_type(client, operator, catalogue):
     response = client.get(reverse("admin:catalog_product_changelist"))
 
-    filtered = {getattr(spec, "field_path", None) for spec in response.context["cl"].filter_specs}
+    specs = response.context["cl"].filter_specs
+    filtered = {getattr(spec, "field_path", None) or spec.parameter_name for spec in specs}
     assert {"warranty", "delivery_type"} <= filtered
 
 

@@ -347,6 +347,8 @@ def test_a_warranty_refund_pays_for_the_days_left(buyer, plan, operator):
         ("days_28", date(2027, 2, 1), (2026, 11, 17), 103448),  # 15 of 29 days
         ("days_28", date(2027, 2, 1), (2026, 12, 1), 6897),  # 1 of 29
         ("days_28", date(2026, 11, 12), (2026, 11, 8), 100000),  # ends with the subscription
+        ("days_25", date(2027, 2, 1), (2026, 11, 3), 200000),
+        ("days_25", date(2027, 2, 1), (2026, 11, 28), 7692),  # 1 of 26
         ("days_7", None, (2026, 11, 6), 125000),  # 5 of 8: no end date changes nothing
     ],
 )

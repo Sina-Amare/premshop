@@ -9,7 +9,6 @@ from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 from django.utils import timezone
-from django.utils.translation import gettext_lazy
 
 from apps.catalog.models import Product
 from apps.orders.models import OrderItem
@@ -138,18 +137,10 @@ def pill(state: str) -> dict[str, Any]:
     return {"state": state, "label": label, "tone": tone, "badge": BADGE[tone], "icon": icon}
 
 
-_RENEWAL_WARRANTY = {
-    Product.Warranty.DAYS_7.value: gettext_lazy("۷ روز پس از شروع دوره‌ی جدید"),
-    Product.Warranty.DAYS_28.value: gettext_lazy("تا ۲۸ روز پس از شروع دوره‌ی جدید"),
-}
-
-
 def warranty_label(facts: Mapping[str, Any], *, renewal: bool) -> str:
     """The warranty as it was sold, named by the day its count starts."""
-    warranty = facts.get("warranty") or ""
-    if renewal and facts.get("duration_days") and warranty in _RENEWAL_WARRANTY:
-        return str(_RENEWAL_WARRANTY[warranty])
-    return str(dict(Product.Warranty.choices).get(warranty, ""))
+    counts_anew = renewal and bool(facts.get("duration_days"))
+    return Product.Warranty.text(facts.get("warranty"), renewal=counts_anew)
 
 
 def period_first_day(item: OrderItem, delivered: date) -> date:

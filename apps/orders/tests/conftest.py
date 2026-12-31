@@ -33,7 +33,7 @@ def plan():
         name="سرویس نمونه",
         slug="sample",
         status=Product.Status.ACTIVE,
-        warranty=Product.Warranty.DAYS_7,
+        warranty="days_7",
     )
     return Plan.objects.create(
         product=product,

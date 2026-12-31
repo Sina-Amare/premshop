@@ -679,6 +679,11 @@ def category_product_count(*, public_only: bool = False) -> CombinedExpression:
     )
 
 
+def validate_warranty(value: str) -> None:
+    if value not in Product.Warranty.values and not Product.Warranty.fixed_days(value):
+        raise ValidationError(_("تعداد روز گارانتی را بنویسید، از ۱ تا ۳۶۶۰."), code="warranty")
+
+
 class ProductQuerySet(models.QuerySet["Product"]):
     def in_category(self, category: Category) -> ProductQuerySet:
         return self.filter(Q(category=category) | Q(additional_categories=category)).distinct()
@@ -758,14 +763,28 @@ class Product(ChecksNameTheirField, models.Model):
         GIFT_CARD = "gift_card", _("کد گیفت کارت")
 
     class Warranty(models.TextChoices):
+        """One of these, or `days_<n>` for the n days after delivery."""
+
         NONE = "none", _("بدون گارانتی")
-        DAYS_7 = "days_7", _("۷ روز پس از تحویل")
-        DAYS_28 = "days_28", _("تا ۲۸ روز پس از تحویل")
         FULL_PERIOD = "full_period", _("تا پایان دوره")
 
         @classmethod
         def fixed_days(cls, value: str | None) -> int:
-            return {cls.DAYS_7.value: 7, cls.DAYS_28.value: 28}.get(value or "", 0)
+            found = re.fullmatch(r"days_([1-9][0-9]{0,3})", value or "")
+            days = int(found[1]) if found else 0
+            return days if days <= MAX_PLAN_DAYS else 0
+
+        @classmethod
+        def text(cls, value: str | None, *, renewal: bool = False) -> str:
+            """As a customer and the panel read it. A renewal counts from its own first day."""
+            if days := cls.fixed_days(value):
+                said = (
+                    gettext("تا %(days)s روز پس از شروع دوره‌ی جدید")
+                    if renewal
+                    else gettext("تا %(days)s روز پس از تحویل")
+                )
+                return said % {"days": to_panel_digits(days)}
+            return str(dict(cls.choices).get(value or "", ""))
 
     CHECK_FIELDS: ClassVar[dict[str, str]] = {
         "product_delivery_hours_1_to_48": "delivery_hours",
@@ -878,7 +897,7 @@ class Product(ChecksNameTheirField, models.Model):
     warranty = models.CharField(
         _("گارانتی"),
         max_length=24,
-        choices=Warranty.choices,
+        validators=[validate_warranty],
         default=Warranty.NONE,
     )
     delivery_hours = models.SmallIntegerField(
@@ -1223,6 +1242,9 @@ class Product(ChecksNameTheirField, models.Model):
         accounts = {kinds.READY_ACCOUNT, kinds.ON_CUSTOMER_ACCOUNT}
         return "اکانت" if self.delivery_type in accounts else "نوع تحویل"
 
+    def get_warranty_display(self) -> str:
+        return self.Warranty.text(self.warranty)
+
     @property
     def warranty_answer(self) -> str:
         """The warranty beside its own label."""
@@ -1233,8 +1255,8 @@ class Product(ChecksNameTheirField, models.Model):
         """The warranty where it stands alone."""
         if self.warranty == self.Warranty.NONE:
             return "بدون گارانتی"
-        if self.warranty == self.Warranty.DAYS_7:
-            return "گارانتی ۷ روز"
+        if days := self.Warranty.fixed_days(self.warranty):
+            return f"گارانتی {to_persian_digits(days)} روزه"
         return f"گارانتی {self.get_warranty_display()}"
 
     @property
@@ -1526,7 +1548,7 @@ class Plan(ChecksNameTheirField, PageRow):
     )
     delivery_hours = models.SmallIntegerField(_("مهلت تحویل (ساعت)"), null=True, blank=True)
     warranty = models.CharField(
-        _("گارانتی"), max_length=24, choices=Product.Warranty.choices, blank=True, default=""
+        _("گارانتی"), max_length=24, validators=[validate_warranty], blank=True, default=""
     )
     renewable = models.BooleanField(_("قابل تمدید"), null=True, blank=True)
     delivery_note = models.CharField(_("متن دلخواه مهلت"), max_length=120, blank=True, default="")
@@ -1765,6 +1787,9 @@ class Plan(ChecksNameTheirField, PageRow):
             is_none = isinstance(value, str) and is_not_applicable(value)
             setattr(terms, name, "" if is_none and name != "usage_notes" else value)
         return terms
+
+    def get_warranty_display(self) -> str:
+        return Product.Warranty.text(self.warranty)
 
     @property
     def is_renewable(self) -> bool:

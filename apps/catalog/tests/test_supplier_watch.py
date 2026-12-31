@@ -57,7 +57,7 @@ def _make_plan(
     slug: str = "chatgpt-plus-watch",
     status: str = Product.Status.ACTIVE,
     delivery_type: str = Product.DeliveryType.READY_ACCOUNT,
-    warranty: str = Product.Warranty.DAYS_28,
+    warranty: str = "days_28",
     max_quantity: int = 1,
     cost_price: int = 2_000_000,
     sale_price: int = 3_800_000,

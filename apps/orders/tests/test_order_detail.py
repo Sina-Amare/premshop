@@ -138,7 +138,7 @@ def second_plan():
         name="سرویس دوم",
         slug="second",
         status=Product.Status.ACTIVE,
-        warranty=Product.Warranty.DAYS_7,
+        warranty="days_7",
     )
     return Plan.objects.create(
         product=product,

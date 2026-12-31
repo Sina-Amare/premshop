@@ -54,6 +54,7 @@ MARKS = {
 
 T = Product.DeliveryType
 W = Product.Warranty
+W_7 = "days_7"
 
 
 def _normalise_mark(svg: bytes, pad: float) -> bytes:
@@ -141,7 +142,7 @@ PRODUCTS: list[dict[str, Any]] = [
         aliases="جمینای، جمنای، جیمینای، gemini، هوش مصنوعی گوگل",
         category="ai",
         delivery="",
-        warranty=W.DAYS_7,
+        warranty=W_7,
         hours=24,
         short="Gemini Advanced با امکانات Google AI Pro، بسته به پلن انتخابی.",
         specs=[("فضای ابری", "بسته به پلن انتخابی")],
@@ -201,7 +202,7 @@ PRODUCTS: list[dict[str, Any]] = [
         aliases="یوتیوب پریمیوم، یوتیوب پرمیوم، یوتوب، یوتیوب بدون تبلیغات، youtube، پریمیوم، پرمیوم",
         category="media",
         delivery=T.ON_CUSTOMER_ACCOUNT,
-        warranty=W.DAYS_7,
+        warranty=W_7,
         hours=12,
         short="YouTube Premium بدون تبلیغ، به همراه YouTube Music.",
         specs=[("ریجن", "ترکیه"), ("شامل", "YouTube Music")],
@@ -261,7 +262,7 @@ PRODUCTS: list[dict[str, Any]] = [
         aliases="میدجرنی، میدجورنی، مید جرنی، midjourney",
         category="content-creation",
         delivery=T.READY_ACCOUNT,
-        warranty=W.DAYS_7,
+        warranty=W_7,
         hours=24,
         short="پیش‌نویس، هنوز منتشر نشده.",
         specs=[],
@@ -274,7 +275,7 @@ PRODUCTS: list[dict[str, Any]] = [
         aliases="ادوبی، ادوب، فتوشاپ، photoshop، adobe، creative cloud، کریتیو کلاد",
         category="content-creation",
         delivery=T.ON_CUSTOMER_ACCOUNT,
-        warranty=W.DAYS_7,
+        warranty=W_7,
         hours=48,
         short="فعلاً ناموجود.",
         specs=[],

@@ -507,7 +507,9 @@ def compare_plan_and_offer(plan: Plan, item: SupplierItem) -> OfferComparison:
     if terms.warranty == Product.Warranty.FULL_PERIOD and plan.duration_days:
         promised_days = plan.duration_days
     if promised_days > 0:
-        if item.warranty_bucket in {"none", "short"}:
+        # A supplier's 3 days are enough for a plan that promises 3.
+        known = item.warranty_min_days if item.warranty_bucket == "short" else None
+        if item.warranty_bucket in {"none", "short"} and (known or 0) < promised_days:
             warnings.append(
                 (
                     "warranty_shorter",

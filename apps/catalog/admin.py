@@ -115,6 +115,7 @@ from apps.core.formatting import (
     panel_moment,
     panel_percent,
     panel_toman,
+    to_latin_digits,
     to_panel_digits,
 )
 from apps.core.panel_dates import ends_the_day
@@ -166,6 +167,52 @@ class BrandColourWidget(UnfoldAdminTextInputWidget):
         return super().render(name, value, attrs, renderer) + render_to_string(
             "admin/catalog/brand_colour.html", {"product": self.product}
         )
+
+
+class WarrantyWidget(forms.MultiWidget):
+    """The kind, and beside it the number of days, which shows only for that kind (.warranty)."""
+
+    DAYS = "days"
+
+    def __init__(self, attrs: Any = None) -> None:
+        numeric = {"inputmode": "numeric", "dir": "ltr", "data-format": "number"}
+        said = {"aria-label": _("تعداد روز گارانتی"), "placeholder": _("تعداد روز")}
+        kinds, days = UnfoldAdminSelectWidget(), UnfoldAdminTextInputWidget(numeric | said)
+        super().__init__({"": kinds, self.DAYS: days}, attrs)
+        self.offer()
+
+    def offer(self, *first: tuple[str, Any]) -> None:
+        none, full = Product.Warranty.choices
+        kinds = [*first, none, (self.DAYS, _("چند روز پس از تحویل")), full]
+        cast(Any, self.widgets[0]).choices = kinds
+
+    def decompress(self, value: str | None) -> list[Any]:
+        days = Product.Warranty.fixed_days(value)
+        return [self.DAYS, days] if days else [value, None]
+
+    def get_context(self, name: str, value: Any, attrs: Any) -> dict[str, Any]:
+        context: dict[str, Any] = super().get_context(name, value, attrs)
+        # The label, the steps and an error lead to the first box by the name of the field.
+        if id_ := context["widget"]["attrs"].get("id"):
+            context["widget"]["subwidgets"][0]["attrs"]["id"] = id_
+        return context
+
+    def id_for_label(self, id_: str) -> str:
+        return id_
+
+    def render(self, name: str, value: Any, attrs: Any = None, renderer: Any = None) -> SafeString:
+        return format_html(
+            '<div class="warranty">{}</div>', super().render(name, value, attrs, renderer)
+        )
+
+
+class WarrantyField(forms.CharField):
+    def to_python(self, value: Any) -> str:
+        if isinstance(value, list):
+            kind, days = value
+            typed = to_latin_digits(str(days or "")).strip()
+            value = f"days_{typed.lstrip('0')}" if kind == WarrantyWidget.DAYS else kind
+        return cast(str, super().to_python(value))
 
 
 class DraggedRowForm(KeepsNewerValues):
@@ -309,7 +356,9 @@ class ProductForm(KeepsNewerValues):
         widgets = {
             "additional_categories": UnfoldAdminCheckboxSelectMultipleWidget,
             "important_note": OneParagraphWidget(attrs={"rows": 3}),
+            "warranty": WarrantyWidget,
         }
+        field_classes = {"warranty": WarrantyField}
         # Said here and not on the model, where a changed word is a migration.
         help_texts = {
             "renewable": _(
@@ -443,8 +492,10 @@ class PlanForm(KeepsNewerValues):
     class Meta:
         # Said here and not on the model, where a changed word is a migration.
         labels = {"is_available": _("در حال فروش")}
+        field_classes = {"warranty": WarrantyField}
         # Dollars and cents, where every other price of the panel is a whole toman.
         widgets = {
+            "warranty": WarrantyWidget,
             "official_price_usd": UnfoldAdminTextInputWidget(
                 attrs={"inputmode": "decimal", "dir": "ltr", "data-format": "decimal"}
             ),
@@ -567,7 +618,9 @@ class PlanForm(KeepsNewerValues):
             if name == "renewable":
                 yes, no = ("true", gettext("بله")), ("false", gettext("خیر"))
                 widget.choices = [("unknown", label), yes, no]
-            elif name in ("delivery_type", "warranty"):
+            elif name == "warranty":
+                widget.offer(("", label))
+            elif name == "delivery_type":
                 field = cast(Any, self.fields[name])
                 field.choices = [("", label), *(pair for pair in field.choices if pair[0])]
             else:
@@ -821,6 +874,20 @@ class ProductQuestionInline(StackedInline):
     template = "admin/catalog/product/rows_inline.html"
     rows_fold = True
     fields = ["question", "answer", "sort_order"]
+
+
+class WarrantyFilter(admin.SimpleListFilter):
+    title = _("گارانتی")
+    parameter_name = "warranty"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, Any]]:
+        used = {*Product.objects.order_by().values_list("warranty", flat=True).distinct()}
+        days = sorted(used - {*Product.Warranty.values}, key=Product.Warranty.fixed_days)
+        none, full = Product.Warranty.values
+        return [(value, Product.Warranty.text(value)) for value in (none, *days, full)]
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> QuerySet[Any]:
+        return queryset.filter(warranty=self.value()) if self.value() else queryset
 
 
 class StaleFactsFilter(admin.SimpleListFilter):
@@ -1230,7 +1297,7 @@ class ProductAdmin(
         "updated",
     ]
     # Warranty and delivery type are not columns, so these are how to find them.
-    list_filter = ["status", "category", "warranty", "delivery_type", StaleFactsFilter]
+    list_filter = ["status", "category", WarrantyFilter, "delivery_type", StaleFactsFilter]
     main_filters = ("status__exact", "category__id__exact", SupplierFilter.parameter_name)
     empty_text = _(
         "محصول جدید اول «پیش‌نویس» است و مشتری آن را نمی‌بیند. هر وقت آماده شد، منتشرش کنید."
