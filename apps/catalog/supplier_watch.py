@@ -2365,8 +2365,14 @@ _ACCOUNT = re.compile(r"(?!joinchat$)[A-Za-z]\w{3,31}", re.ASCII)
 
 
 def _seller_of(url: str) -> tuple[str, str]:
-    """Who sells on a page: the site, or the account on Telegram."""
-    parts = urlsplit(url)
+    """Who sells on a page: the site, or the account on Telegram. A supplier's address, as the
+    operator writes it, is read the same way."""
+    if url.startswith("@"):
+        url = f"t.me/{url[1:]}"
+    try:
+        parts = urlsplit(url if "://" in url else f"https://{url}")
+    except ValueError:  # What is written there is free text.
+        return "", SupplierSnapshot.Kind.WEBSITE
     handle = (parts.hostname or "").removeprefix("www.")
     if handle not in {"t.me", "telegram.me"}:
         return handle[:120], SupplierSnapshot.Kind.WEBSITE
@@ -2380,17 +2386,21 @@ def _hand_supplier(url: str) -> SupplierSnapshot:
     """The supplier behind a page the operator buys from. The name and the address on its own page
     are the operator's to change, so it is known by the pages it already sells on."""
     handle, kind = _seller_of(url)
+
+    def is_theirs(address: str) -> bool:
+        return _seller_of(address)[0].lower() == handle.lower()
+
     # Two of these at once would make the site twice.
     supplier_feed._get_or_create_locked_settings()
     pages = SupplierItem.objects.exclude(purchase_url="").order_by("pk")
     for supplier_id, page in pages.values_list("supplier_id", "purchase_url"):
-        if _seller_of(page) == (handle, kind):
+        if is_theirs(page):
             return SupplierSnapshot.objects.defer("items", "avatar_data").get(pk=supplier_id)
     found = SupplierSnapshot.objects.defer("items", "avatar_data").filter(
-        handle=handle, catalog_mode=SupplierSnapshot.CatalogMode.MANUAL
+        catalog_mode=SupplierSnapshot.CatalogMode.MANUAL
     )
     for supplier in found.order_by("pk"):
-        if not supplier_feed.is_api_configured_for(supplier.key):
+        if is_theirs(supplier.handle) and not supplier_feed.is_api_configured_for(supplier.key):
             return supplier
     return supplier_feed.create_supplier(display_name=handle, kind=kind, handle=handle)
 

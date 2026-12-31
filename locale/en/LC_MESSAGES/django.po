@@ -10487,8 +10487,8 @@ msgstr "A dollar price is counted in toman at the site's Tether rate."
 msgid "الان موجود است"
 msgstr "In stock now"
 
-msgid "قیمت را با عدد بنویسید، مثل ۶٫۵ دلار یا ۶۵۰٬۰۰۰ تومان."
-msgstr "Write the price in digits, like 6.5 dollars or 650,000 toman."
+msgid "قیمت را فقط با عدد بنویسید، مثل ۶٫۵ یا ۶۵۰٬۰۰۰."
+msgstr "Write the price with digits only, like 6.5 or 650,000."
 
 msgid "دلار (تتر)"
 msgstr "Dollar (Tether)"

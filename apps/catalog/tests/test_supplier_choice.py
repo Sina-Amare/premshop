@@ -181,6 +181,17 @@ def test_the_operators_name_for_the_seller_stays(suppliers: Suppliers, plan: Pla
     names = {kept.supplier_item.supplier.label for kept in supplier_watch.plan_links([plan.pk])}
     assert names == {"Their name"}
 
+    # Its last page is gone, and a new one is still theirs. Free text in an address breaks nothing.
+    supplier_feed.create_supplier(
+        display_name="Notes", kind=SupplierSnapshot.Kind.WEBSITE, handle="[ask on the phone"
+    )
+    for kept in supplier_watch.plan_links([plan.pk]):
+        supplier_watch.remove_plan_link(kept.pk)
+    again = by_hand(plan, url="https://www.market.example/zz")
+    assert again.supplier_item.supplier.label == "Their name"
+    bot = by_hand(plan, url="https://t.me/SomeShopBot").supplier_item.supplier
+    assert by_hand(plan, url="https://t.me/someshopbot/5").supplier_item.supplier == bot
+
 
 @pytest.mark.parametrize(
     ("page", "seller"),
@@ -431,6 +442,8 @@ def test_whatever_the_lists_say_the_choice_stands_still_and_is_the_cheapest(
         ("۶۵۰٬۰۰۰", "IRT", "650000"),
         ("۶۵۰،۰۰۰", "IRT", "650000"),
         ("1 650 000", "IRT", "1650000"),
+        ("1\u00a0650\u202f000", "IRT", "1650000"),
+        ("\u200e$ 6.5\u200f", "USD", "6.5"),
         ("6,5", "USD", None),
         ("6,50", "USD", None),
         ("6,500", "USD", None),

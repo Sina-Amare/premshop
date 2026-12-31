@@ -189,7 +189,7 @@ def test_a_page_to_buy_from_is_added_and_kept_over_the_form(
     new.get_by_label("لینک صفحه‌ی خرید").fill("https://market.example/itm/some-offer/6298")
     new.get_by_label("قیمت خرید هر عدد").fill("شش")
     new.get_by_role("button", name="افزودن تأمین‌کننده").click()
-    expect(new.locator(".supply-field-error")).to_contain_text("قیمت را با عدد بنویسید")
+    expect(new.locator(".supply-field-error")).to_contain_text("قیمت را فقط با عدد بنویسید")
     new.get_by_label("قیمت خرید هر عدد").fill("۶٫۵")
     new.get_by_role("button", name="افزودن تأمین‌کننده").click()
     expect(window.locator("[data-supply-messages]")).to_contain_text("اضافه شد")
@@ -265,7 +265,14 @@ def test_a_new_sign_in_elsewhere_and_a_lost_answer_lose_nothing(
     add.click()
     expect(window.locator("[data-supply-messages]")).to_contain_text("اضافه شد")
 
+    # The form's own buttons are sent from here too, with what is half written still in it.
+    page.keyboard.press("Escape")
+    expect(window).to_be_hidden()
+    expect(page.locator(".plan-supply__links li")).to_have_count(3)
+
     # Closed before the answer: the form still shows what was done.
+    page.locator(".plan-supply").get_by_role("link", name="تأمین و سود پلن").first.click()
+    expect(window.locator(".plan-supplier")).to_have_count(3)
     held: list[Any] = []
     page.route("**/remove/", lambda route: held.append(route))
     window.locator(".plan-supplier .link-card__remove").first.click()
@@ -273,3 +280,43 @@ def test_a_new_sign_in_elsewhere_and_a_lost_answer_lose_nothing(
     expect(window).to_be_hidden()
     held[0].continue_()
     expect(page.locator(".plan-supply__links li")).to_have_count(2)
+
+
+def test_the_forms_own_buttons_outlive_a_new_sign_in_and_a_lost_connection(
+    open_panel: Callable[..., Page],
+    suppliers: Suppliers,  # noqa: F811
+    plan: Plan,  # noqa: F811
+    live_server: Any,
+):
+    _two(suppliers, plan)
+    page = open_panel(reverse("admin:catalog_product_change", args=[plan.product_id]))
+    name = page.locator("#id_name")
+    name.fill("half written")
+    owner = User.objects.get(is_superuser=True)
+    Session.objects.all().delete()
+    again = Client()
+    again.force_login(owner, backend=PASSWORD_BACKEND)
+    page.context.clear_cookies()
+    page.context.add_cookies(browser_cookies(again, live_server.url))
+    box = page.locator(".plan-supply").first
+    box.locator("button[formaction*='/primary/']").first.click()
+    window = page.locator("#supply-window")
+    expect(window.locator(".plan-supplier").first).to_contain_text("second")
+    page.keyboard.press("Escape")
+    expect(window).to_be_hidden()
+    expect(name).to_have_value("half written")
+
+    # Done on the server, and the connection went before it could say so.
+    page.once("dialog", lambda asked: asked.accept())
+    page.reload()
+
+    def lost(route: Any) -> None:
+        route.fetch()
+        route.abort()
+
+    page.route("**/remove/", lost)
+    page.locator(".plan-supply").get_by_role("link", name="تأمین و سود پلن").first.click()
+    window.locator(".plan-supplier .link-card__remove").first.click()
+    expect(window.locator("[data-supply-messages]")).to_contain_text("ارتباط برقرار نشد")
+    page.keyboard.press("Escape")
+    expect(page.locator(".plan-supply__links li")).to_have_count(1)

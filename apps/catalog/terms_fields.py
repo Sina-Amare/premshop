@@ -177,7 +177,7 @@ class LinkTermsForm(forms.Form):
 
 
 # A comma stands only before three digits: «6,5» is six and a half to who types it, not 65.
-_PRICE = re.compile(r"\$?((?:\d{1,3}(?:[, ]\d{3})+|\d+)(?:\.\d{1,4})?)\$?")
+_PRICE = re.compile(r"(?:\d{1,3}(?:[, ]\d{3})+|\d+)(?:\.\d{1,4})?")
 
 
 class HandOfferForm(forms.Form):
@@ -230,10 +230,11 @@ class HandOfferForm(forms.Form):
 
     def clean_price(self) -> Decimal:
         typed = to_latin_digits(self.cleaned_data["price"]).translate(str.maketrans("٫٬،", ".,,"))
-        found = _PRICE.fullmatch(typed)
-        price = Decimal(re.sub(r"[, ]", "", found[1])) if found else None
+        # A copied price brings its own spaces and direction marks along.
+        typed = re.sub(r"[\u200e\u200f\u2066-\u2069]", "", re.sub(r"\s", " ", typed)).strip(" $")
+        price = Decimal(re.sub(r"[, ]", "", typed)) if _PRICE.fullmatch(typed) else None
         if not price:
-            raise ValidationError(_("قیمت را با عدد بنویسید، مثل ۶٫۵ دلار یا ۶۵۰٬۰۰۰ تومان."))
+            raise ValidationError(_("قیمت را فقط با عدد بنویسید، مثل ۶٫۵ یا ۶۵۰٬۰۰۰."))
         return price
 
     def clean(self) -> dict[str, Any]:

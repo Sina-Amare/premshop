@@ -46,6 +46,9 @@
     const first = [...field.options].find((option) => option.defaultSelected) || field.options[0];
     return field.value !== first?.value;
   };
+  // Back in the browser puts typed text back into the form, and says so to nobody.
+  const isEdited = () =>
+    edited || [...(form?.querySelectorAll("input, select, textarea") || [])].some(isTyped);
   // Whether something typed in the window would go, other than what is being sent.
   const wouldLose = (sent = null) =>
     [...body.querySelectorAll("input, select, textarea")].some((field) => field.form !== sent && isTyped(field)) ||
@@ -55,6 +58,8 @@
   let turn = 0;
   let changed = false;
   let sending = 0;
+  let leaving = false;
+  window.addEventListener("beforeunload", () => { leaving = true; });
   let openPlan = null;
   let planPage = "";
 
@@ -106,7 +111,7 @@
   // then it stays, and saving it keeps the newer price (apps/core/form_snapshot.py). What is still
   // being sent is waited for, or the form would come back as it was before it.
   const renewForm = () => {
-    if (win.open || sending || !changed || edited || !openPlan) return false;
+    if (win.open || leaving || sending || !changed || !openPlan || isEdited()) return false;
     comeBackTo(openPlan);
     window.location.reload();
     return true;
@@ -140,7 +145,7 @@
     if (options.body) sending += 1;
     try {
       let answer = await ask(url, options);
-      if (answer.status === 403 && options.body && planPage) answer = await askAgain(url, options);
+      if (answer.status === 403 && options.body) answer = await askAgain(url, options);
       if (!isPlan(answer)) {
         if (isHere()) sayFailed(win.dataset.refused);
         return;
@@ -156,6 +161,8 @@
         boxOf(box.dataset.supplyBox)?.replaceChildren(box.content);
       }
     } catch {
+      // Whether it was done before the connection went is not known: the form is loaded again.
+      changed ||= Boolean(options.body);
       if (isHere()) sayFailed(win.dataset.failed);
     } finally {
       if (mine === turn) win.removeAttribute("aria-busy");
@@ -214,7 +221,7 @@
     const button = event.submitter;
     const plan = button?.closest("[data-supply-of]")?.dataset.supplyOf;
     if (!button || !plan) return;
-    if (!edited) {
+    if (!isEdited()) {
       comeBackTo(plan);
       return;
     }
@@ -222,6 +229,8 @@
     if (win.getAttribute("aria-busy") === "true") return;
     const data = new FormData(actions, button);
     data.delete("from_form");
+    openPlan ||= plan;
+    planPage ||= boxOf(plan).querySelector("a[data-supply-open]").href;
     load(button.formAction, { method: "POST", body: data });
   });
 
