@@ -16,7 +16,7 @@ sections the steps do not link to have no id of their own.
     {% if fieldset.name %}<h2 id="{{ title_id }}">{{ fieldset.name|capfirst }}</h2>{% endif %}
     {% if fieldset.description %}<p class="form-section__lead">{{ fieldset.description }}</p>{% endif %}
     <div class="panel-box">
-      {% if "section-supply" in fieldset.classes and request.user.is_superuser %}<div class="plan-supply">{% plan_supply original "section-supply" %}</div>{% endif %}
+      {% if "section-supply" in fieldset.classes and request.user.is_superuser %}<div class="plan-supply" data-supply-of="{{ original.pk|default_if_none:"" }}">{% plan_supply original "section-supply" %}</div>{% endif %}
       {% include "admin/catalog/_field_rows.html" %}
     </div>
   {% endif %}

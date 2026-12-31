@@ -41,7 +41,7 @@ from apps.catalog.models import (
     SupplierRefreshJob,
     SupplierSettings,
 )
-from apps.catalog.terms_fields import LinkTermsForm
+from apps.catalog.terms_fields import HandOfferForm, LinkTermsForm
 from apps.core import formatting
 from apps.core.admin_return import place_name
 from apps.core.panel_links import RETURN_PARAM, read_return_to, with_return_to
@@ -274,6 +274,13 @@ def _held_back(plan: Plan) -> str:
     return ""
 
 
+def _waiting_words(ev: supplier_watch.LinkUsability) -> str:
+    """Why a plan is not sold though this supplier has it, and what the operator can do."""
+    text = gettext("فروش این پلن متوقف است. «%(supplier)s» موجودی دارد، ولی منتظر تأیید شماست.")
+    why = " ".join(message for _code, message in ev.comparison.differences)
+    return f"{text % {'supplier': _isolated(ev.supplier.label)}} {why}"
+
+
 def _outcome_of(
     plan: Plan, supply: supplier_watch.PlanSupplySummary, *, usdt_rate: int | None, now: Any
 ) -> tuple[str, str]:
@@ -292,6 +299,8 @@ def _outcome_of(
             " موجودی آن را خودتان وارد می‌کنید."
         )
         return text % {"profit": _profit_words(profit)}, "problem" if profit < 0 else "attention"
+    if waiting := supply.waiting_eval:
+        return _waiting_words(waiting), "problem"
     if supply.supply_state == supplier_watch.OUT_OF_STOCK:
         text = gettext("فروش این پلن متوقف است، چون الان هیچ تأمین‌کننده‌ای آن را ندارد.")
         if not _held_back(plan):
@@ -335,7 +344,7 @@ def _outcome_of(
         return f"{why} {then}", tone
     lines = []
     if supply.supply_state == supplier_watch.FROM_A_BACKUP:
-        lines.append(_why_not_used(supply.link_evals[0]))
+        lines.append(_why_not_used(supply.preferred[0]))
     if ev.reading.is_silent:
         lines.append(_why_not_used(ev))
     if supply.cost is None:
@@ -349,6 +358,8 @@ def _outcome_of(
         text = gettext("هر عدد را %(cost)s از %(supplier)s می‌خرید و هر فروش %(profit)s دارد.")
     is_plain = not lines and supply.cost is not None and supply.cost <= price
     lines.append(text % money)
+    if ev.item.is_by_hand:
+        lines.append(gettext("قیمت و موجودی این تأمین‌کننده را خودتان نوشته‌اید."))
     return " ".join(lines), "done" if is_plain else "attention"
 
 
@@ -398,7 +409,9 @@ def build_plan_sourcing_panel(
         state = supply.state_of(ev)
         link_entries.append(
             {
-                "role_label": _role_label(place, len(supply.link_evals)),
+                "role_label": _role_label(
+                    place, len(supply.link_evals), by_price=plan.buys_cheapest
+                ),
                 "is_in_use": ev is in_use,
                 "supplier_label": ev.supplier.label,
                 "offer_name": ev.item.name,
@@ -407,6 +420,8 @@ def build_plan_sourcing_panel(
                 "status_label": str(state.label),
                 "status_tone": state.tone,
                 "anchor_url": f"{plan_watch_url}#link-{ev.link.pk}",
+                "remove_url": _link_action("remove", ev.link.pk),
+                **_places(plan, supply.link_evals, place),
             }
         )
     state = supplier_watch.plan_state(supply)
@@ -421,7 +436,34 @@ def build_plan_sourcing_panel(
     }
 
 
-def _role_label(place: int, total: int) -> str:
+def _link_action(name: str, link_id: int) -> str:
+    return reverse(f"admin:catalog_product_supplier_watch_link_{name}", kwargs={"link_id": link_id})
+
+
+def _places(
+    plan: Plan, evals: Sequence[supplier_watch.LinkUsability], place: int
+) -> dict[str, str]:
+    """Where a press on «up» and «down» goes. Into the first place and out of it leads «choose as
+    the main one», as on the plan's page: the first supplier is never moved by a step."""
+    urls: dict[str, str] = {}
+    if plan.buys_cheapest:
+        return urls  # The price decides, not the place.
+    if place > 0:
+        name = "primary" if place == 1 else "move"
+        urls["up_url"] = _link_action(name, evals[place].link.pk)
+    if place < len(evals) - 1:
+        below = evals[place + 1].link.pk
+        urls["down_url"] = (
+            _link_action("primary", below)
+            if place == 0
+            else _link_action("move", evals[place].link.pk)
+        )
+    return urls
+
+
+def _role_label(place: int, total: int, *, by_price: bool = False) -> str:
+    if by_price:
+        return gettext("تأمین‌کننده")
     if place == 0:
         return gettext("اصلی")
     if total == 2:
@@ -429,19 +471,24 @@ def _role_label(place: int, total: int) -> str:
     return gettext("جایگزین %(num)s") % {"num": formatting.to_panel_digits(place)}
 
 
-def render_plan_supply_inline_html(plan: Plan | None, *, back: str = "") -> SafeString:
+def render_plan_supply_inline_html(
+    plan: Plan | None, *, back: str = "", links: Sequence[PlanSupplierLink] | None = None
+) -> SafeString:
     """The owner's summary of a plan's suppliers, on the product form and the plan form.
 
-    `back` is the address of that form: every link leads to a page that returns there."""
+    `back` is the address of that form: every link leads to a page that returns there. A form
+    has read its plans' `links` already, another page brings them."""
     if plan is None or plan.pk is None:
         return render_to_string(
             "admin/catalog/product/_plan_supply_inline.html",
             {"unsaved": True},
         )
     settings_row = watch_settings_from_obj(plan)
-    links = list(plan.supplier_links.all())
+    links = list(plan.supplier_links.all() if links is None else links)
     summary = build_plan_sourcing_panel(plan, links, settings_row=settings_row)
     offers = reverse("admin:catalog_product_supplier_offers")
+    summary["find_url"] = with_return_to(f"{summary['plan_watch_url']}?find=1", back)
+    summary["hand_url"] = f"{with_return_to(f'{summary["plan_watch_url"]}?hand=1', back)}#plan-hand"
     summary["plan_watch_url"] = with_return_to(summary["plan_watch_url"], back)
     summary["choose_url"] = with_return_to(f"{offers}?plan={plan.pk}", back)
     for link in summary["links"]:
@@ -597,10 +644,10 @@ def _plan_issues(
 ) -> list[dict[str, str]]:
     """What the state of a linked plan does not say yet."""
     issues: list[dict[str, str]] = []
-    first = supply.link_evals[0]
+    first = supply.preferred[0]
     if supply.supply_state == supplier_watch.FROM_A_BACKUP:
         issues.append({"text": _why_not_used(first), "tone": "quiet"})
-    for ev in supply.link_evals[1:]:
+    for ev in supply.preferred[1:]:
         state = supply.state_of(ev)
         if state.key == "unverified" or state.needs_another_offer or _waits_for_rate(ev):
             issues.append({"text": _why_not_used(ev), "tone": state.tone})
@@ -673,7 +720,7 @@ def _format_plan_row(
         plan, cost=_known_cost(plan, supply), at=now, active_codes=active_codes
     )
     problems = _plan_problems(plan, supply, margin)
-    shown = supply.current_eval or supply.link_evals[0]
+    shown = supply.current_eval or supply.preferred[0]
     state = supplier_watch.plan_state(supply)
     return {
         "plan": plan,
@@ -1096,6 +1143,7 @@ def _link_card(
     active_job: SupplierRefreshJob | None,
     plan_url: str = "",
     refused_terms: LinkTermsForm | None = None,
+    refused_hand: HandOfferForm | None = None,
 ) -> dict[str, Any]:
     ev, total = supply.link_evals[position], len(supply.link_evals)
     item, reading = ev.item, ev.reading
@@ -1108,7 +1156,8 @@ def _link_card(
             f"admin:catalog_product_supplier_watch_link_{name}", kwargs={"link_id": ev.link.pk}
         )
 
-    if not item.is_active:
+    by_price = supply.plan.buys_cheapest
+    if item.left_its_list:
         # The list leaves its last stock on an offer it no longer holds.
         stock = ""
     elif reading.available is not None:
@@ -1120,12 +1169,12 @@ def _link_card(
         "link": ev.link,
         "item": item,
         "supplier": ev.supplier,
-        "is_primary": position == 0,
+        "can_be_primary": position > 0 and not by_price,
         "is_in_use": ev is _supplier_in_use(supply),
         "is_just_linked": ev.link.pk == just_linked_id,
-        "can_move_up": position > 1,
-        "can_move_down": 0 < position < total - 1,
-        "role_label": _role_label(position, total),
+        "can_move_up": position > 1 and not by_price,
+        "can_move_down": 0 < position < total - 1 and not by_price,
+        "role_label": _role_label(position, total, by_price=by_price),
         "state": state,
         "state_label": state.label,
         "state_tone": state.tone,
@@ -1138,10 +1187,14 @@ def _link_card(
             else []
         ),
         "cautions": [message for _code, message in ev.comparison.warnings],
-        "price_display": _quote_display(item),
+        "price_display": "" if item.price_currency == supplier_feed.TOMAN else _quote_display(item),
         "cost_display": _toman(supply.costs[ev.link.pk]),
         "stock_display": stock,
-        "offer_url": supplier_offers_admin.offer_url(item.pk, return_to=here),
+        "offer_url": (
+            item.purchase_url or supplier_offers_admin.offer_url(item.pk, return_to=here)
+        ),
+        "hand_form": (refused_hand or HandOfferForm(ev.link)) if item.is_by_hand else None,
+        "hand_url": action("hand"),
         "supplier_url": with_return_to(
             reverse(
                 "admin:catalog_product_supplier_detail", kwargs={"supplier_key": ev.supplier.key}
@@ -1149,6 +1202,7 @@ def _link_card(
             here,
         ),
         "description": supplier_feed.readable_description(item.description),
+        "warranty_text": item.warranty_summary,
         "terms_form": refused_terms or LinkTermsForm(ev.link, supply.plan),
         "terms_refused": refused_terms is not None,
         "terms_note": form_layout.own_terms_words(Plan(**ev.link.terms), gettext("مثل پلن")),
@@ -1299,7 +1353,11 @@ def _plan_lead(
         return held
     if not supply.link_evals:
         return ""
-    ev, first = supply.current_eval, supply.link_evals[0]
+    ev, first = supply.current_eval, supply.preferred[0]
+    if waiting := supply.waiting_eval:
+        return gettext(
+            "فروش متوقف است. «%(supplier)s» موجودی دارد، ولی تا تأییدش نکنید از او نمی‌خرید."
+        ) % {"supplier": _isolated(waiting.supplier.label)}
     if supply.supply_state == supplier_watch.OUT_OF_STOCK:
         return gettext("فروش متوقف است. با موجود شدن یکی از تأمین‌کننده‌ها، دوباره شروع می‌شود.")
     if supply.supply_state == supplier_watch.STOPPED_FOR_LOSS:
@@ -1322,13 +1380,16 @@ def _plan_lead(
         ) % {"cost": _toman(accepted)}
     names = {"supplier": _isolated(ev.supplier.label)}
     if supply.supply_state == supplier_watch.FROM_A_BACKUP:
-        now = (
-            gettext(
-                "فعلاً این پلن را از %(supplier)s می‌خرید. با رفع مشکل تأمین‌کننده‌ی "
-                "اصلی، پلن به او برمی‌گردد."
-            )
-            % names
+        text = gettext(
+            "فعلاً این پلن را از %(supplier)s می‌خرید. با رفع مشکل تأمین‌کننده‌ی "
+            "اصلی، پلن به او برمی‌گردد."
         )
+        if plan.buys_cheapest:
+            text = gettext(
+                "فعلاً این پلن را از %(supplier)s می‌خرید. با رفع این مشکل، دوباره از "
+                "ارزان‌ترین می‌خرید."
+            )
+        now = text % names
         # A difference or a wrong offer stands among the things to do, with its step.
         state = supplier_watch.link_state(first)
         is_told = state.key == "unverified" or state.needs_another_offer or _waits_for_rate(first)
@@ -1461,6 +1522,7 @@ def _build_plan_review_context(
     approval_error: str = "",
     submitted_form: dict[str, str] | None = None,
     refused_terms: tuple[int, dict[str, Any]] | None = None,
+    refused_hand: tuple[int | None, HandOfferForm] | None = None,
 ) -> dict[str, Any]:
     now = timezone.now()
     settings_row = supplier_watch.get_watch_settings()
@@ -1483,6 +1545,9 @@ def _build_plan_review_context(
         f"{reverse('admin:catalog_product_supplier_offers')}?{urlencode({'plan': plan.pk})}",
         plan_url,
     )
+    # Inside the window over the product's form the search opens in the window too.
+    find_url = with_return_to(f"{base_url}?find=1", return_to)
+    choose_url = find_url if supplier_offers_admin.wants_fragment(request) else offers_url
     product_change = reverse("admin:catalog_product_change", args=[plan.product_id])
     active_jobs = supplier_admin._active_jobs_by_supplier() if links else {}
     link_cards = [
@@ -1497,10 +1562,18 @@ def _build_plan_review_context(
                 if refused_terms is not None and refused_terms[0] == ev.link.pk
                 else None
             ),
+            refused_hand=(
+                refused_hand[1]
+                if refused_hand is not None and refused_hand[0] == ev.link.pk
+                else None
+            ),
         )
         for position, ev in enumerate(supply.link_evals)
     ]
     state = supplier_watch.plan_state(supply)
+    new_hand = refused_hand[1] if refused_hand is not None and refused_hand[0] is None else None
+    if new_hand is None and (request.GET.get("hand") == "1" or not links):
+        new_hand = HandOfferForm(None, url=plan.supplier_url)
     return {
         **admin_instance.admin_site.each_context(request),
         # The last crumb: the ones before it already say «تأمین و سود پلن‌ها».
@@ -1519,6 +1592,17 @@ def _build_plan_review_context(
         ),
         "plan_history_url": reverse("admin:catalog_plan_history", args=[plan.pk]),
         "offers_url": offers_url,
+        "choose_url": choose_url,
+        "hand_url": f"{with_return_to(f'{base_url}?hand=1', return_to)}#plan-hand",
+        "new_hand": new_hand,
+        "new_hand_url": reverse(
+            "admin:catalog_product_supplier_watch_plan_hand", kwargs={"plan_id": plan.pk}
+        ),
+        "order_url": reverse(
+            "admin:catalog_product_supplier_watch_plan_order", kwargs={"plan_id": plan.pk}
+        ),
+        # With one supplier there is nothing to choose between.
+        "can_choose_order": len(links) > 1 or plan.buys_cheapest,
         **supplier_offers_admin.rate_context(settings_row, next_url=plan_url, request=request),
         "supply_label": state.label,
         "supply_tone": state.tone,
@@ -1532,7 +1616,7 @@ def _build_plan_review_context(
             formatting.panel_toman(plan.promo_price) if plan.promo_price is not None else ""
         ),
         "decisions": _plan_decisions(
-            plan, supply, margin, link_cards, usdt_rate=usdt_rate, offers_url=offers_url
+            plan, supply, margin, link_cards, usdt_rate=usdt_rate, offers_url=choose_url
         ),
         "link_cards": link_cards,
         "price_token": supplier_watch.build_price_token(plan, at=now),
@@ -1540,13 +1624,67 @@ def _build_plan_review_context(
             "admin:catalog_product_supplier_watch_plan_approve", kwargs={"plan_id": plan.pk}
         ),
         "approval_error": approval_error,
-        "is_refused": bool(approval_error) or refused_terms is not None,
+        "is_refused": bool(approval_error or refused_terms or refused_hand),
         "price_form": _price_form(plan, submitted_form, now),
         "code_risk": _has_code_risk(margin),
         "history": _plan_history(plan),
         "supplier_i18n": supplier_admin._rate_i18n_payload(),
         **supplier_admin.refresh_program(request),
     }
+
+
+FOUND_AT_ONCE = 12
+
+
+def _find_context(request: HttpRequest, plan: Plan, rate: int | None) -> dict[str, Any]:
+    """The offers closest to a plan, for the search inside its window."""
+    usual = plan_matching.default_offer_query(plan.product)
+    q = supplier_feed.clamp_search_query(request.GET.get("q", usual))
+    offers, _counts = supplier_feed.query_supplier_items(
+        q=q,
+        sort="match",
+        whole_words=q == usual,
+        closeness=plan_matching.closeness_to(plan),
+    )
+    rows = list(offers[: FOUND_AT_ONCE + 1])
+    linked = set(plan.supplier_links.values_list("supplier_item_id", flat=True))
+    now = timezone.now()
+    finds = [
+        {
+            **supplier_offers_admin.decorate_offer(row, rate=rate, now=now, with_description=True),
+            "is_linked_here": row.pk in linked,
+        }
+        for row in rows[:FOUND_AT_ONCE]
+    ]
+    return {"finds": finds, "finds_more": len(rows) > FOUND_AT_ONCE, "find_q": q}
+
+
+def _show_plan(
+    request: HttpRequest, plan: Plan, context: dict[str, Any], *, status: int = 200
+) -> HttpResponse:
+    """The plan's page, or the same as the window over the product's form when its script asks.
+
+    Every action on a plan answers with its page, so each works in that window too."""
+    if not supplier_offers_admin.wants_fragment(request):
+        return supplier_admin._private(
+            render(request, "admin/catalog/supplier_watch_plan.html", context, status=status)
+        )
+    context |= {
+        "in_window": True,
+        "plan_base_url": reverse(
+            "admin:catalog_product_supplier_watch_plan", kwargs={"plan_id": plan.pk}
+        ),
+        "all_offers_url": context["offers_url"],
+        "supply_box": render_plan_supply_inline_html(
+            plan, back=context["return_to"], links=list(supplier_watch.plan_links([plan.pk]))
+        ),
+    }
+    if request.GET.get("find") == "1" or not context["link_cards"]:
+        rate = supplier_watch.usdt_rate_of(supplier_watch.get_watch_settings())
+        context |= _find_context(request, plan, rate)
+    response = supplier_offers_admin.fragment(request, "admin/catalog/_plan_window.html", context)
+    response.status_code = status
+    return response
 
 
 def _plan_or_404(plan_id: int) -> Plan:
@@ -1560,15 +1698,14 @@ def supplier_watch_plan_view(
     admin_instance: Any, request: HttpRequest, *, plan_id: int
 ) -> HttpResponse:
     supplier_admin._require_owner(request)
+    plan = _plan_or_404(plan_id)
     context = _build_plan_review_context(
         admin_instance,
         request,
-        _plan_or_404(plan_id),
+        plan,
         just_linked_id=supplier_offers_admin.digits_id(request.GET.get("linked")),
     )
-    return supplier_admin._private(
-        render(request, "admin/catalog/supplier_watch_plan.html", context)
-    )
+    return _show_plan(request, plan, context)
 
 
 def supplier_watch_plan_approve_view(
@@ -1629,9 +1766,7 @@ def supplier_watch_plan_approve_view(
             approval_error=exc.message,
             submitted_form=submitted,
         )
-        return supplier_admin._private(
-            render(request, "admin/catalog/supplier_watch_plan.html", context, status=400)
-        )
+        return _show_plan(request, plan, context, status=400)
 
     notice = gettext("قیمت فروش پلن «%(plan)s» ذخیره شد.") % {
         "plan": supplier_offers_admin.plan_name(plan)
@@ -1685,6 +1820,9 @@ def _after_link_action(
         text, tone = outcome(plan_id, price_was=was)
         notice = f"{notice} {text}"
     next_url = supplier_admin._safe_return_url(request.POST.get("next", ""), fallback="")
+    if request.POST.get("from_form") == "1":
+        # A button in the product's own form: back to it, not to the plan's page.
+        next_url = read_return_to(request)
     on_offer = request.POST.get("offer_page") == "1"
     if on_offer and item_id is None:
         # The link went away in another tab. The offer is still what the operator is looking at.
@@ -1846,9 +1984,7 @@ def supplier_watch_link_terms_view(
         context = _build_plan_review_context(
             admin_instance, request, plan, refused_terms=(link.pk, request.POST)
         )
-        return supplier_admin._private(
-            render(request, "admin/catalog/supplier_watch_plan.html", context, status=400)
-        )
+        return _show_plan(request, plan, context, status=400)
     notice = error = ""
     try:
         with supplier_watch.noted_raises(request.user, plan.pk) as raised:
@@ -1878,6 +2014,84 @@ def supplier_watch_link_terms_view(
         notice=notice,
         error=error,
         link_id=link_id,
+        raised=raised,
+    )
+
+
+def supplier_watch_hand_view(
+    admin_instance: Any,
+    request: HttpRequest,
+    *,
+    plan_id: int | None = None,
+    link_id: int | None = None,
+) -> HttpResponse:
+    """Save a supplier the owner keeps by hand: a new one of a plan, or the one of a link."""
+    supplier_admin._require_owner(request)
+    link = supplier_watch.offer_links().filter(pk=link_id).first() if link_id else None
+    if link is not None:
+        plan_id = link.plan_id
+    if plan_id is None or (link is not None and not link.supplier_item.is_by_hand):
+        raise Http404
+    plan = _plan_or_404(plan_id)
+    if request.method != "POST":
+        # A refused form leaves this address in the bar; opened again it is the plan's page.
+        return supplier_admin._private(
+            redirect("admin:catalog_product_supplier_watch_plan", plan_id=plan.pk)
+        )
+    form = HandOfferForm(link, request.POST)
+    if form.is_valid():
+        try:
+            with supplier_watch.noted_raises(request.user, plan.pk) as raised:
+                saved = (
+                    supplier_watch.add_hand_link(plan.pk, form.offer(), user=request.user)
+                    if link is None
+                    else supplier_watch.set_hand_offer(link.pk, form.offer(), user=request.user)
+                )
+        except supplier_watch.WatchServiceError as exc:
+            form.add_error("url", exc.message)
+        else:
+            text = (
+                gettext("«%(supplier)s» به تأمین‌کننده‌های این پلن اضافه شد.")
+                if link is None
+                else gettext("قیمت و موجودی «%(supplier)s» ذخیره شد.")
+            )
+            return _after_link_action(
+                admin_instance,
+                request,
+                plan_id=plan.pk,
+                item_id=saved.supplier_item_id,
+                notice=text % {"supplier": f"\u2068{saved.supplier_item.supplier.label}\u2069"},
+                linked=saved.pk if link is None else None,
+                link_id=saved.pk,
+                raised=raised,
+            )
+    context = _build_plan_review_context(
+        admin_instance, request, plan, refused_hand=(link.pk if link else None, form)
+    )
+    return _show_plan(request, plan, context, status=400)
+
+
+def supplier_watch_plan_order_view(
+    admin_instance: Any, request: HttpRequest, *, plan_id: int
+) -> HttpResponse:
+    """Buy a plan from the cheapest of its suppliers, or in the owner's own order."""
+    supplier_admin._require_owner(request)
+    if request.method != "POST":
+        return supplier_admin._private(HttpResponseNotAllowed(["POST"]))
+    by_price = request.POST.get("order") == "price"
+    plan = _plan_or_404(plan_id)
+    with supplier_watch.noted_raises(request.user, plan.pk) as raised:
+        supplier_watch.set_buys_cheapest(plan.pk, by_price)
+    return _after_link_action(
+        admin_instance,
+        request,
+        plan_id=plan.pk,
+        item_id=None,
+        notice=(
+            gettext("از این به بعد، این پلن را از ارزان‌ترین تأمین‌کننده‌ی موجود می‌خرید.")
+            if by_price
+            else gettext("از این به بعد، این پلن را به ترتیب همین فهرست می‌خرید.")
+        ),
         raised=raised,
     )
 

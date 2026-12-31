@@ -1,7 +1,13 @@
 {% load i18n %}
 {% comment %}What the customer is promised while the plan is bought from this supplier. An empty box follows the plan.{% endcomment %}
-<details class="panel-fold link-card__compare link-terms"{% if card.terms_refused %} open{% endif %}>
+<details class="panel-fold link-card__compare link-terms"{% if card.terms_refused or card.is_just_linked %} open{% endif %}>
   <summary>{% translate "گارانتی و شرایط این تأمین‌کننده" %}: {{ card.terms_note }}</summary>
+  <div class="link-terms__pair">
+  {% if not card.hand_form %}<aside class="link-terms__source" aria-label="{% translate "نوشته‌ی تأمین‌کننده" %}">
+    <h4>{% translate "نوشته‌ی تأمین‌کننده" %}</h4>
+    {% if card.warranty_text %}<p class="link-card__hint">{% translate "متن گارانتی" %}: <bdi>{{ card.warranty_text }}</bdi></p>{% endif %}
+    {% if card.description %}<div class="supplier-desc" dir="auto" tabindex="0">{{ card.description }}</div>{% else %}<p class="link-card__hint">{% translate "تأمین‌کننده توضیحی ننوشته است." %}</p>{% endif %}
+  </aside>{% endif %}
   <form method="post" action="{{ card.terms_url }}" class="link-terms__form" novalidate>
     {% csrf_token %}
     {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
@@ -17,4 +23,5 @@
     {% endfor %}
     <div><button type="submit" class="supplier-btn supplier-btn--primary">{% translate "ذخیره‌ی شرایط" %}<span class="sr-only">: {{ card.supplier.label }}</span></button></div>
   </form>
+  </div>
 </details>

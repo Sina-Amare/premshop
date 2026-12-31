@@ -28,6 +28,7 @@ import html
 import json
 import logging
 import math
+import secrets
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -37,6 +38,7 @@ from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from itertools import takewhile
 from typing import Any, NamedTuple, cast
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.contrib.admin.models import CHANGE, LogEntry
@@ -254,10 +256,13 @@ class PlanSupplySummary:
     uncovered: int
     # Why the first supplier is not the one in use.
     blocking_summary: str
+    # `link_evals` as the plan prefers them: in the operator's order, or the cheapest first.
+    preferred: tuple[LinkUsability, ...]
 
     @property
     def primary_eval(self) -> LinkUsability | None:
-        return self.link_evals[0] if self.link_evals else None
+        """The supplier the plan is bought from as long as nothing speaks against it."""
+        return self.preferred[0] if self.preferred else None
 
     @property
     def cost(self) -> int | None:
@@ -279,6 +284,24 @@ class PlanSupplySummary:
         return (self.stock if self.is_decided else self.plan.supplier_stock) == 0
 
     @property
+    def waiting_eval(self) -> LinkUsability | None:
+        """The first supplier that has it and is kept from a stopped plan only by the operator's
+        word: nobody ran out, somebody has to be confirmed."""
+        if self.supply_state != OUT_OF_STOCK:
+            return None
+        others = OUT_CODES | _UNKNOWN_CODES | MISMATCH_CODES
+        return next(
+            (
+                ev
+                for ev in self.link_evals
+                if DIFFERENCE_CODES.intersection(ev.reasons)
+                and not others.intersection(ev.reasons)
+                and not ev.reading.is_silent
+            ),
+            None,
+        )
+
+    @property
     def cost_in_use(self) -> int | None:
         """The cost the plan takes. With a least profit, none from a supplier that has none:
         nothing is bought at its price, and it may name any."""
@@ -292,10 +315,10 @@ class PlanSupplySummary:
         it offers no longer fits the plan. One that never fitted stands before nobody."""
         if self.current_eval is None:
             return False
-        before = takewhile(lambda ev: ev is not self.current_eval, self.link_evals)
-        gone = OUT_CODES - {"all_reserved"}
+        before = takewhile(lambda ev: ev is not self.current_eval, self.preferred)
         return any(
-            (ev.fits or ev.link.was_taken) and not gone.intersection(ev.reasons) for ev in before
+            (ev.fits or ev.link.was_taken) and not _RAN_OUT.intersection(ev.reasons)
+            for ev in before
         )
 
     def state_of(self, ev: LinkUsability) -> LinkState:
@@ -445,9 +468,30 @@ def _offer_requires_customer_account(item: SupplierItem) -> bool:
     )
 
 
+def _length_words(plan: Plan, item: SupplierItem) -> str:
+    """What differs between two lengths, in days: a shorter offer is sold as the whole plan once
+    it is confirmed, so the sentence says who comes up short."""
+    offered, sold = plan_matching.offer_duration_days(item) or 0, plan.duration_days or 0
+    text = (
+        gettext(
+            "این پیشنهاد %(offer)s روزه است و پلن %(plan)s روزه. اگر تأییدش کنید، مشتری پول "
+            "%(plan)s روز را می‌دهد و %(offer)s روز تحویل می‌گیرد."
+        )
+        if offered < sold
+        else gettext("این پیشنهاد %(offer)s روزه است و پلن %(plan)s روزه.")
+    )
+    return text % {
+        "offer": formatting.to_panel_digits(offered),
+        "plan": formatting.to_panel_digits(sold),
+    }
+
+
 def compare_plan_and_offer(link: PlanSupplierLink, plan: Plan) -> OfferComparison:
     """Compare what the plan promises while it is sold from a supplier with that one's offer."""
     item, terms = link.supplier_item, plan.terms_from(link.terms)
+    if item.is_by_hand:
+        # It was typed for this very plan, and there is no supplier's text to compare.
+        return OfferComparison(rows=(), hard_issues=(), differences=(), warnings=())
     hard_issues: list[tuple[str, str]] = []
     differences: list[tuple[str, str]] = []
     warnings: list[tuple[str, str]] = []
@@ -499,7 +543,7 @@ def compare_plan_and_offer(link: PlanSupplierLink, plan: Plan) -> OfferCompariso
         differences.append(
             (
                 "duration_mismatch",
-                gettext("مدت این پیشنهاد با مدت پلن یکی نیست."),
+                _length_words(plan, item),
             )
         )
 
@@ -616,7 +660,11 @@ def classify_offer_reading(
     ref = now or timezone.now()
     freshness = supplier_feed.supplier_freshness_state(supplier, now=ref)
     age = None if supplier.fetched_at is None else max(timedelta(), ref - supplier.fetched_at)
-    if age is None:
+    if item.is_by_hand:
+        # No list says otherwise and none grows old: it stands until the operator changes it.
+        freshness, age = "fresh", None
+        state = "in_stock" if item.stock_status == "in_stock" else "confirmed_oos"
+    elif age is None:
         state = "unknown"
     elif not item.is_active:
         state = (
@@ -636,7 +684,7 @@ def classify_offer_reading(
         error_code=supplier.last_error_code,
         fetched_at=supplier.fetched_at,
         age_minutes=None if age is None else int(age.total_seconds() // 60),
-        is_silent=_is_silent(supplier, now=ref),
+        is_silent=not item.is_by_hand and _is_silent(supplier, now=ref),
         available=item.available,
         has_wallet_warning=bool(supplier.wallet_error_code),
         wallet_error_code=supplier.wallet_error_code,
@@ -675,7 +723,7 @@ def evaluate_link_usability(
     elif reading.state == "unknown":
         reasons.append("stock_unknown")
     elif reading.state in {"confirmed_oos", "inferred_oos"}:
-        if item.is_active:
+        if not item.left_its_list:
             reasons.append(reading.state)
 
     return LinkUsability(
@@ -699,11 +747,14 @@ FOR_LOSS = LinkState("loss", _("فروش متوقف به‌خاطر ضرر"), "p
 TOO_DEAR = LinkState("dear", _("گران‌تر از قیمت فروش"), "attention")
 NO_PRICE = LinkState("unpriced", _("قیمت نامشخص"), "attention")
 NOBODY_HAS_IT = LinkState("out", _("هیچ تأمین‌کننده‌ای موجود ندارد"), "problem")
+WAITS_FOR_WORD = LinkState("waits", _("تأمین‌کننده منتظر تأیید شماست"), "problem")
 MISMATCH_CODES = frozenset({"incompatible_min_quantity"})
 DIFFERENCE_CODES = frozenset({"incompatible_delivery", "duration_mismatch"})
 UNFIT_CODES = MISMATCH_CODES | DIFFERENCE_CODES
 _UNKNOWN_CODES = frozenset({"catalog_never_fetched", "stock_unknown"})
 OUT_CODES = frozenset({"offer_inactive", "confirmed_oos", "inferred_oos", "all_reserved"})
+# What a supplier says of itself. That orders have used up the last ones is ours to say.
+_RAN_OUT = OUT_CODES - {"all_reserved"}
 # Why an offer that fits cannot be bought now, short enough for a pill.
 _BLOCKED_LABELS: dict[str, tuple[Any, str]] = {
     "confirmed_oos": (_("ناموجود"), "problem"),
@@ -752,7 +803,7 @@ def plan_state(supply: PlanSupplySummary) -> LinkState:
     if supply.supply_state == STOPPED_FOR_LOSS:
         return FOR_LOSS
     if supply.supply_state == OUT_OF_STOCK:
-        return NOBODY_HAS_IT
+        return NOBODY_HAS_IT if supply.waiting_eval is None else WAITS_FOR_WORD
     if supply.supply_state == FROM_A_BACKUP:
         return FROM_BACKUP
     return link_state(supply.primary_eval)
@@ -761,6 +812,8 @@ def plan_state(supply: PlanSupplySummary) -> LinkState:
 def offer_cost(item: SupplierItem, usdt_rate_toman: int | None) -> int | None:
     """What one unit of an offer costs in toman. None without a price in dollars or a rate, and
     for a price of zero, which is a mistake in a list and not a gift."""
+    if item.price_currency == supplier_feed.TOMAN:
+        return min(int(item.price_amount), MAX_TOMAN) or None
     if item.usd_equivalent_price is None:
         return None
     cost = supplier_feed.estimate_toman(str(item.usd_equivalent_price), usdt_rate_toman)
@@ -776,7 +829,8 @@ def evaluate_plan_supply(
     reserved: int | None = None,
     now: datetime | None = None,
 ) -> PlanSupplySummary:
-    """Choose the supplier a plan is sold from now, in the operator's order.
+    """Choose the supplier a plan is sold from now, in the operator's order, or with
+    `Plan.buys_cheapest` from the cheapest to the dearest (`_cheapest_first`).
 
     The first that fits, has it and costs no more than the customer pays; a cost the operator
     agreed to (`PlanWatchState.accepted_cost`) is no loss, and for a plan with a least profit none
@@ -813,6 +867,9 @@ def evaluate_plan_supply(
         if own_cost is None or ev.link.pk == used:
             return int(plan.cost_price)
         return int(max(plan.cost_price, own_cost) if plan.supplier_stock == 0 else own_cost)
+
+    if plan.buys_cheapest:
+        evals = _cheapest_first(plan, evals, costs)
 
     def rank(ev: LinkUsability) -> tuple[bool, bool, bool]:
         unproven = ev.reading.is_silent if ev.usable else ev.link.pk != used
@@ -881,22 +938,55 @@ def evaluate_plan_supply(
             reasons = out if out and supply_state == OUT_OF_STOCK else first.reasons
             summary = str(USABILITY_REASON_LABELS[reasons[0]])
         elif first.reading.is_silent:
-            summary = gettext("تأمین‌کننده‌ی اصلی بیش از شش ساعت است جواب نمی‌دهد.")
+            summary = (
+                gettext("ارزان‌ترین تأمین‌کننده بیش از شش ساعت است جواب نمی‌دهد.")
+                if plan.buys_cheapest
+                else gettext("تأمین‌کننده‌ی اصلی بیش از شش ساعت است جواب نمی‌دهد.")
+            )
         elif costs[first.link.pk] is None:
-            summary = gettext("قیمت تأمین‌کننده‌ی اصلی به تومان حساب نمی‌شود.")
+            summary = (
+                gettext("قیمت ارزان‌ترین تأمین‌کننده به تومان حساب نمی‌شود.")
+                if plan.buys_cheapest
+                else gettext("قیمت تأمین‌کننده‌ی اصلی به تومان حساب نمی‌شود.")
+            )
         else:
             summary = gettext("قیمت تأمین‌کننده‌ی اصلی از قیمت فروش بیشتر است.")
     return PlanSupplySummary(
         plan=plan,
         supply_state=supply_state,
-        link_evals=tuple(evals),
+        link_evals=tuple(sorted(evals, key=lambda ev: (ev.link.priority, ev.link.pk or 0))),
         current_eval=current,
         ready_backups=tuple(ev for ev in without_loss if ev.usable and ev is not current),
         costs=costs,
         stock=0 if supply_state in {OUT_OF_STOCK, STOPPED_FOR_LOSS} else _stock_of(current),
         uncovered=uncovered,
         blocking_summary=summary,
+        preferred=tuple(evals),
     )
+
+
+def _cheapest_first(
+    plan: Plan,
+    evals: Sequence[LinkUsability],
+    costs: Mapping[int, int | None],
+) -> list[LinkUsability]:
+    """These suppliers by what they ask, and in the operator's order where that is the same.
+
+    One taken before whose price cannot be read now stands at the plan's own last cost: it may be
+    the one that asked it, and then whoever takes over only stands in for it. One the operator
+    keeps by hand comes after the lists: nobody checks its price, and an old one would win for
+    good."""
+    own = plan.cost_price if plan.cost_before_stopgap is None else plan.cost_before_stopgap
+
+    def place(ev: LinkUsability) -> tuple[bool, bool, bool, int, bool]:
+        cost = costs[ev.link.pk]
+        is_read = cost is not None
+        if cost is None and ev.link.was_taken and not _RAN_OUT.intersection(ev.reasons):
+            cost = int(own)
+        never_fitted = not ev.fits and not ev.link.was_taken
+        return never_fitted, ev.item.is_by_hand, cost is None, cost or 0, not is_read
+
+    return sorted(evals, key=place)
 
 
 def _stock_of(ev: LinkUsability | None) -> int | None:
@@ -1585,36 +1675,59 @@ def _tell_of_supply(
     price_line = _site_price_line(supply, news.price_was, now=now)
     code_line = "" if supply.is_stopped else _code_loss_line(plan, supply.cost, now=now)
     severity, silent, handled = SupplierAlert.Severity.URGENT, False, False
+    was = news.link_was
+    was_line = f"تأمین‌کننده‌ی قبلی: {was.supplier_item.supplier.label}" if was is not None else ""
+    # Its price and stock are only as good as the day they were typed.
+    hand_line = (
+        "قیمت و موجودی این تأمین‌کننده را خودتان وارد کرده‌اید. پیش از هر خرید، صفحه‌اش را ببینید."
+        if ev.item.is_by_hand
+        else ""
+    )
     if supply.supply_state == FROM_THE_FIRST:
         kind, title = SupplierAlert.Kind.PRIMARY_RECOVERED, "بازگشت به تأمین‌کننده‌ی اصلی"
         lines = [f"تأمین‌کننده: {ev.supplier.label}", cost_line, price_line, profit_line, code_line]
+        if plan.buys_cheapest:
+            title = "رفتن به ارزان‌ترین تأمین‌کننده"
+            lines = [lines[0], was_line if was != ev.link else "", *lines[1:]]
+        lines.append(hand_line)
         severity, silent, handled = SupplierAlert.Severity.INFO, True, True
     elif supply.supply_state == FROM_A_BACKUP:
         kind, title = (
             SupplierAlert.Kind.PRIMARY_UNUSABLE_BACKUP_READY,
             "رفتن به تأمین‌کننده‌ی جایگزین",
         )
-        was = news.link_was
         lines = [
             f"تأمین‌کننده‌ی فعلی: {ev.supplier.label}",
-            f"تأمین‌کننده‌ی قبلی: {was.supplier_item.supplier.label}" if was is not None else "",
+            was_line,
             f"علت: {supply.blocking_summary}",
             cost_line,
             price_line,
             profit_line,
             code_line,
+            hand_line,
         ]
-        severity, silent = SupplierAlert.Severity.INFO, True
+        severity, silent = SupplierAlert.Severity.INFO, not ev.item.is_by_hand
     elif supply.supply_state == OUT_OF_STOCK:
         kind, title = (
             SupplierAlert.Kind.ALL_SUPPLY_OOS,
             f"{stopped}، چون هیچ تأمین‌کننده‌ای موجودی ندارد",
         )
+        waiting = supply.waiting_eval
+        if waiting is not None:
+            title = f"{stopped}، چون تأمین‌کننده‌ی موجود هنوز تأیید نشده است"
         lines = [
-            f"تأمین‌کننده: {ev.supplier.label}",
-            f"علت: {supply.blocking_summary}",
+            f"تأمین‌کننده: {(waiting or ev).supplier.label}",
+            (
+                f"علت: {supply.blocking_summary}"
+                if waiting is None
+                else f"علت: {waiting.comparison.differences[0][1]}"
+            ),
             price_line,
-            ("با موجود شدن یکی از تأمین‌کننده‌ها، فروش دوباره شروع می‌شود."),
+            (
+                "با موجود شدن یکی از تأمین‌کننده‌ها، فروش دوباره شروع می‌شود."
+                if waiting is None
+                else "تأییدش کنید یا تأمین‌کننده‌ی دیگری وصل کنید تا فروش دوباره شروع شود."
+            ),
         ]
         if stood_still:
             # No sale is lost by it, and there is no price left to decide on.
@@ -2234,6 +2347,117 @@ def add_plan_link(
     return next(one for one in links if one.pk == link.pk)
 
 
+@dataclass(frozen=True)
+class HandOffer:
+    """What the operator types of a page they buy from themselves."""
+
+    url: str
+    price: Decimal
+    currency: str
+    has_it: bool = True
+
+
+def _hand_supplier(url: str) -> SupplierSnapshot:
+    """The supplier behind a page the operator buys from: the site, or the account on Telegram.
+    Its name can be changed on its own page, so it is known by its address."""
+    parts = urlsplit(url)
+    handle = (parts.hostname or "").removeprefix("www.")
+    kind = SupplierSnapshot.Kind.WEBSITE
+    account = parts.path.strip("/").split("/")[0]
+    if handle in {"t.me", "telegram.me"} and account:
+        handle, kind = f"@{account}", SupplierSnapshot.Kind.TELEGRAM_BOT
+    handle = handle[:120]
+    # Two of these at once would make the site twice.
+    supplier_feed._get_or_create_locked_settings()
+    found = SupplierSnapshot.objects.defer("items", "avatar_data").filter(
+        handle=handle, catalog_mode=SupplierSnapshot.CatalogMode.MANUAL
+    )
+    for supplier in found.order_by("pk"):
+        if not supplier_feed.is_api_configured_for(supplier.key):
+            return supplier
+    return supplier_feed.create_supplier(display_name=handle, kind=kind, handle=handle)
+
+
+def _write_hand_offer(item: SupplierItem, offer: HandOffer, *, now: datetime) -> None:
+    item.purchase_url = offer.url
+    item.name = offer.url.split("://", 1)[-1]
+    item.price_amount = offer.price
+    item.price_currency = offer.currency
+    item.usd_equivalent_price = None if offer.currency == supplier_feed.TOMAN else offer.price
+    item.stock_status = "in_stock" if offer.has_it else "out_of_stock"
+    item.last_seen_at = now
+    item.save()
+
+
+def _refuse_same_page(
+    links: Iterable[PlanSupplierLink], url: str, *, but: int | None = None
+) -> None:
+    if any(link.supplier_item.purchase_url == url and link.pk != but for link in links):
+        raise WatchServiceError(
+            "already_linked", gettext("این صفحه قبلاً به این پلن اضافه شده است.")
+        )
+
+
+@transaction.atomic
+def add_hand_link(plan_id: int, offer: HandOffer, *, user: Any) -> PlanSupplierLink:
+    """Give a plan a supplier without a list, after those it has: the operator says what it asks
+    and whether it has any, and buys there as from any other."""
+    product_id = Plan.objects.filter(pk=plan_id).values_list("product_id", flat=True).first()
+    if product_id is None:
+        raise WatchServiceError("plan_not_found", gettext("پلن انتخاب‌شده را پیدا نکردیم."))
+    now = timezone.now()
+    supplier = _hand_supplier(offer.url)
+    plan, state, links = _lock_plan(plan_id, product_id)
+    _refuse_same_page(links, offer.url)
+    item = SupplierItem(
+        supplier=supplier, product_id=f"hand-{secrets.token_hex(8)}", is_active=False
+    )
+    _write_hand_offer(item, offer, now=now)
+    link = PlanSupplierLink(
+        plan=plan, supplier_item=item, priority=links[-1].priority + 1 if links else 1
+    )
+    _reset_price_baseline(link, now=now)
+    _confirm(link, user=user, now=now)
+    link.save()
+    links = list(plan_links([plan.pk]))
+    _settle_plan(plan, state, links, now=now)
+    return next(one for one in links if one.pk == link.pk)
+
+
+@transaction.atomic
+def set_hand_offer(link_id: int, offer: HandOffer, *, user: Any) -> PlanSupplierLink:
+    """Write a new page, price or stock of a supplier the operator keeps by hand."""
+    now = timezone.now()
+    supplier = _hand_supplier(offer.url)
+    link, plan, state, links = _lock_link(link_id)
+    item = link.supplier_item
+    if not item.is_by_hand:
+        raise WatchServiceError(
+            "not_by_hand", gettext("قیمت و موجودی این پیشنهاد از فهرست تأمین‌کننده می‌آید.")
+        )
+    _refuse_same_page(links, offer.url, but=link.pk)
+    item.supplier = supplier
+    _write_hand_offer(item, offer, now=now)
+    _reset_price_baseline(link, now=now)
+    _confirm(link, user=user, now=now)
+    link.save()
+    _settle_plan(plan, state, links, now=now)
+    return link
+
+
+@transaction.atomic
+def set_buys_cheapest(plan_id: int, value: bool) -> None:
+    """Buy a plan from the cheapest supplier that has it, or again in the operator's order."""
+    product_id = Plan.objects.filter(pk=plan_id).values_list("product_id", flat=True).first()
+    if product_id is None:
+        raise WatchServiceError("plan_not_found", gettext("پلن انتخاب‌شده را پیدا نکردیم."))
+    plan, state, links = _lock_plan(plan_id, product_id)
+    plan.buys_cheapest = value
+    plan.save(update_fields=["buys_cheapest"])
+    if links:
+        _settle_plan(plan, state, links, now=timezone.now())
+
+
 @transaction.atomic
 def verify_plan_link(
     link_id: int,
@@ -2361,6 +2585,8 @@ def _drop_links(
         if link.pk == state.current_link_id:
             state.current_link = None
         link.delete()
+        if link.supplier_item.is_by_hand:
+            link.supplier_item.delete()
     if plan.supplier_terms and plan.supplier_terms not in [link.terms for link in links]:
         # They go with the supplier they came from, also where no other can take its place yet.
         plan.supplier_terms = {}

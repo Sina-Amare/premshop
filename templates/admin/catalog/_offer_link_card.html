@@ -49,7 +49,7 @@
     {% if level or card is not lead %}<a class="supplier-btn {% if card is lead and not card.waits and not card.needs_another %}supplier-btn--primary{% else %}supplier-btn--secondary{% endif %}" href="{{ card.product_url }}">{% translate "جزئیات محصول" %}</a>{% endif %}
     <a class="supplier-btn supplier-btn--secondary" href="{{ card.review_url }}">{% translate "تأمین و سود پلن" %}</a>
     <div class="link-card__quiet">
-      {% if not card.is_primary %}
+      {% if not card.is_primary and not card.plan.buys_cheapest %}
         <form method="post" action="{{ card.primary_url }}" data-supply-post>
           {% csrf_token %}
           <input type="hidden" name="offer_page" value="1">

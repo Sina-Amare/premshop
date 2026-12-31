@@ -867,3 +867,60 @@ html[dir="rtl"] :is(.supplier-identity-notes){text-align:right}
 
 .watch-link-card--just-linked{border-color:var(--panel-accent);box-shadow:0 0 0 1px var(--panel-accent)}
 
+
+/* --- What a supplier wrote, beside the fields it is copied into ---------------- */
+.link-terms__pair{display:grid;gap:16px 32px;align-items:start}
+.link-terms__source{display:grid;gap:8px;min-inline-size:0;padding:12px 16px;border:1px solid var(--panel-line);border-radius:8px;background:var(--panel-control)}
+.link-terms__source h4{margin:0;font-size:13px;font-weight:600;line-height:1.7;color:var(--panel-ink)}
+.link-terms__source .supplier-desc{max-block-size:26rem;overflow:auto}
+@container (min-width:56rem){
+  .link-terms__pair{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)}
+  .link-terms__source{position:sticky;inset-block-start:12px}
+}
+
+/* --- A plan's suppliers in a window over the product's form --------------------- */
+.supply-window{inline-size:min(72rem,calc(100vw - 32px));max-inline-size:none;block-size:min(56rem,calc(100dvh - 32px));max-block-size:none;margin:auto;padding:0;border:1px solid var(--panel-line);border-radius:12px;background:var(--panel-page,var(--panel-surface));color:var(--panel-ink);overflow:clip}
+.supply-window[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+.supply-window::backdrop{background:rgb(10 14 22/.6)}
+.supply-window__head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 20px;border-block-end:1px solid var(--panel-line)}
+.supply-window__title{margin:0;font-size:14px;font-weight:600;line-height:1.7}
+.supply-window__close{display:inline-grid;place-items:center;inline-size:44px;block-size:44px;margin-inline-end:-12px;border:0;border-radius:8px;background:none;color:var(--panel-text);cursor:pointer}
+.supply-window__close:hover{background:var(--panel-hover-bg);color:var(--panel-ink)}
+.supply-window__said{padding:12px 20px 0}
+.supply-window__said[hidden]{display:block;padding:0}
+.supply-window__said:focus{outline:0}
+.supply-window__said ul{margin:0}
+.supply-window__failed{margin:0;font-size:14px;line-height:1.8;color:var(--panel-problem-text)}
+.supply-window__body{position:relative;padding:20px;overflow:auto;overscroll-behavior:contain}
+.supply-window[aria-busy="true"] .supply-window__body{opacity:.6}
+.supply-window .plan-page>.plan-facts~*{margin-block-start:24px}
+.supply-window .plan-supplier{scroll-margin-block-start:8px}
+@media(max-width:600px){
+  .supply-window{inline-size:100vw;block-size:100dvh;border:0;border-radius:0}
+  .supply-window__head,.supply-window__body{padding-inline:16px}
+}
+
+/* --- A supplier the owner keeps by hand, and who is bought from first ---------- */
+.hand-box{padding:16px 20px}
+.plan-supplier .hand-box{padding:0;margin-block:4px 12px}
+.hand-form{grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));padding-block:0}
+.hand-form__url{grid-column:1/-1}
+.hand-form__has{align-self:center}
+.hand-form__has label{display:inline-flex;align-items:center;gap:8px;min-block-size:44px;font-size:14px;color:var(--panel-ink);cursor:pointer}
+.link-terms__field.hand-form__has input{inline-size:18px;block-size:18px;margin:0}
+.supply-order{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:0 0 12px}
+.supply-order p{flex:1 1 20rem;max-inline-size:44rem;margin:0;font-size:13px;line-height:1.8;color:var(--panel-text)}
+
+.plan-find__form{display:flex;gap:8px;margin:0 0 12px}
+.plan-find__form input[type="search"]{flex:1 1 auto;min-inline-size:0;min-block-size:44px;padding-inline:12px;border:1px solid var(--panel-control-line);border-radius:8px;background:var(--panel-control);color:var(--panel-ink);font-size:14px}
+.plan-find__list{margin:0;padding:0;list-style:none}
+.plan-find__list>li{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(7rem,auto) auto;align-items:center;gap:4px 16px}
+.plan-find__list form{margin:0}
+.plan-find__list p{margin:0}
+.plan-find__name{font-size:14px;font-weight:600;line-height:1.7;overflow-wrap:anywhere;color:var(--panel-ink)}
+html[dir="rtl"] .plan-find__name[dir="auto"]{text-align:right}
+.plan-find__facts,.plan-find__price small{font-size:12px;line-height:1.8;color:var(--panel-text)}
+.plan-find__price{font-size:14px;font-weight:500;color:var(--panel-ink)}
+.plan-find__price small{display:block;font-weight:400}
+.plan-find__text{grid-column:1/-1;border:0}
+@media(max-width:600px){.plan-find__list>li{grid-template-columns:minmax(0,1fr) auto}.plan-find__about{grid-column:1/-1}}

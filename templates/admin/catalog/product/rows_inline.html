@@ -55,13 +55,14 @@ save refused, arrives open.
                     {% if state.foldable %}
                       <details class="form-fold row-card__part {{ fieldset.classes }}"{% if state.is_open %} open{% endif %}>
                         <summary><h4>{{ fieldset.name }}</h4>{% if state.note %}<span class="form-fold__note" dir="auto">{{ state.note }}</span>{% endif %}</summary>
+                        {% if "section-own-terms" in fieldset.classes %}<p class="form-section__lead">{% translate "هرچه اینجا بنویسید، فقط برای همین پلن است و مشتری آن را به‌جای «تحویل و گارانتی» محصول می‌بیند. هر خانه‌ای که خالی بماند، مثل محصول است." %}</p>{% endif %}
                         {% include "admin/catalog/_field_rows.html" %}
                       </details>
                     {% else %}
                       <div class="row-card__part {{ fieldset.classes }}">
                         {% if fieldset.name %}<h4>{{ fieldset.name }}</h4>{% endif %}
                         {% if "section-supply" in fieldset.classes and request.user.is_superuser %}
-                          <div class="plan-supply">{% plan_supply inline_admin_form.original "plans-group" %}</div>
+                          <div class="plan-supply" data-supply-of="{{ inline_admin_form.original.pk|default_if_none:"" }}">{% plan_supply inline_admin_form.original "plans-group" %}</div>
                         {% endif %}
                         {% include "admin/catalog/_field_rows.html" %}
                       </div>

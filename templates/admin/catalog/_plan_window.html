@@ -1,0 +1,4 @@
+{% comment %}The plan's page as the window over the product's form shows it (static/js/supply-window.js), and the form's own box as it stands now.{% endcomment %}
+<div data-supply-said>{% include "unfold/helpers/messages.html" %}</div>
+{% include "admin/catalog/_plan_page.html" %}
+<template data-supply-box="{{ plan.pk }}" data-page="{{ plan_base_url }}">{{ supply_box }}</template>

@@ -10359,3 +10359,178 @@ msgstr "Everyone who delivers orders sees this note. If they should not know the
 
 msgid "تا وقتی از تأمین‌کننده‌ی فعلی می‌خرید، یادداشت او را به‌جای این می‌بینید."
 msgstr "While you buy from the current supplier, you see its note instead of this."
+
+#, python-format
+msgid "این پیشنهاد %(offer)s روزه است و پلن %(plan)s روزه. اگر تأییدش کنید، مشتری پول %(plan)s روز را می‌دهد و %(offer)s روز تحویل می‌گیرد."
+msgstr "This offer is for %(offer)s days and the plan for %(plan)s. If you confirm it, the customer pays for %(plan)s days and gets %(offer)s."
+
+#, python-format
+msgid "این پیشنهاد %(offer)s روزه است و پلن %(plan)s روزه."
+msgstr "This offer is for %(offer)s days and the plan for %(plan)s."
+
+msgid "تأمین‌کننده منتظر تأیید شماست"
+msgstr "Supplier waits for your confirmation"
+
+#, python-format
+msgid "فروش این پلن متوقف است. «%(supplier)s» موجودی دارد، ولی منتظر تأیید شماست."
+msgstr "This plan is not sold now. %(supplier)s has it in stock but waits for your confirmation."
+
+#, python-format
+msgid "فروش متوقف است. «%(supplier)s» موجودی دارد، ولی تا تأییدش نکنید از او نمی‌خرید."
+msgstr "The sale is stopped. %(supplier)s has it in stock, but you do not buy from them until you confirm the offer."
+
+#, python-format
+msgid "الان هیچ تأمین‌کننده‌ی تأییدشده‌ای %(product)s، %(plan)s را ندارد."
+msgstr "No confirmed supplier has %(product)s, %(plan)s now."
+
+msgid "جستجو با همه‌ی فیلترها"
+msgstr "Search with every filter"
+
+msgid "نام پیشنهاد یا تأمین‌کننده"
+msgstr "Name of an offer or supplier"
+
+msgid "نوشته‌ی تأمین‌کننده"
+msgstr "What the supplier wrote"
+
+msgid "فقط نزدیک‌ترین پیشنهادها اینجا هستند. برای بقیه، نام دقیق‌تری بنویسید."
+msgstr "Only the closest offers are here. For others, type a more exact name."
+
+msgid "پیشنهادی با این نام پیدا نکردیم."
+msgstr "We found no offer by this name."
+
+msgid "بالاتر"
+msgstr "Higher"
+
+msgid "پایین‌تر"
+msgstr "Lower"
+
+#, python-format
+msgid "بردن %(name)s به یک پله بالاتر"
+msgstr "Move %(name)s one step up"
+
+#, python-format
+msgid "بردن %(name)s به یک پله پایین‌تر"
+msgstr "Move %(name)s one step down"
+
+msgid "مشخصات و ویرایش"
+msgstr "Details and editing"
+
+msgid "تأمین‌کننده‌ها و شرایط پلن"
+msgstr "The plan's suppliers and terms"
+
+msgid "ارتباط برقرار نشد. اینترنت را بررسی کنید و دوباره امتحان کنید."
+msgstr "No connection. Check the internet and try again."
+
+msgid "چیزی که اینجا نوشته‌اید هنوز ذخیره نشده است. بدون ذخیره ادامه می‌دهید؟"
+msgstr "What you typed here is not saved yet. Go on without saving?"
+
+msgid "این لینک فقط برای خودتان است. برای اینکه پلن با آن موجود بماند، «افزودن با لینک» را بزنید."
+msgstr "This link is only for you. To keep the plan in stock with it, press «Add with a link»."
+
+msgid "این بخش برای همه‌ی پلن‌هاست. اگر پلنی در «شرایط این پلن» چیز دیگری داشته باشد، مشتری همان را می‌بیند."
+msgstr "This section is for every plan. If a plan has something else in «This plan's terms», the customer sees that."
+
+msgid "خرید از ارزان‌ترین"
+msgstr "Buy from the cheapest"
+
+msgid "لینک خرید"
+msgstr "Purchase link"
+
+msgid "این صفحه قبلاً به این پلن اضافه شده است."
+msgstr "This page was added to this plan before."
+
+msgid "قیمت و موجودی این پیشنهاد از فهرست تأمین‌کننده می‌آید."
+msgstr "The price and stock of this offer come from the supplier's list."
+
+msgid "ارزان‌ترین تأمین‌کننده بیش از شش ساعت است جواب نمی‌دهد."
+msgstr "The cheapest supplier has not answered for more than six hours."
+
+msgid "قیمت ارزان‌ترین تأمین‌کننده به تومان حساب نمی‌شود."
+msgstr "The cheapest supplier's price cannot be counted in toman."
+
+msgid "قیمت و موجودی این تأمین‌کننده را خودتان نوشته‌اید."
+msgstr "You typed this supplier's price and stock yourself."
+
+#, python-format
+msgid "فعلاً این پلن را از %(supplier)s می‌خرید. با رفع این مشکل، دوباره از ارزان‌ترین می‌خرید."
+msgstr "For now you buy this plan from %(supplier)s. Once this is solved, you buy from the cheapest again."
+
+#, python-format
+msgid "«%(supplier)s» به تأمین‌کننده‌های این پلن اضافه شد."
+msgstr "«%(supplier)s» was added to this plan's suppliers."
+
+#, python-format
+msgid "قیمت و موجودی «%(supplier)s» ذخیره شد."
+msgstr "The price and stock of «%(supplier)s» were saved."
+
+msgid "از این به بعد، این پلن را از ارزان‌ترین تأمین‌کننده‌ی موجود می‌خرید."
+msgstr "From now on you buy this plan from the cheapest supplier that has it."
+
+msgid "از این به بعد، این پلن را به ترتیب همین فهرست می‌خرید."
+msgstr "From now on you buy this plan in the order of this list."
+
+msgid "لینک صفحه‌ی خرید"
+msgstr "Link of the page you buy from"
+
+msgid "سایت یا ربات تلگرامی که خودتان از آن می‌خرید. مشتری آن را نمی‌بیند."
+msgstr "The site or Telegram bot you buy from yourself. Customers do not see it."
+
+msgid "قیمت خرید هر عدد"
+msgstr "Purchase price of one"
+
+msgid "مبلغی که واقعاً می‌پردازید، با کارمزد."
+msgstr "What you really pay, fees included."
+
+msgid "قیمت دلاری با نرخ تتر سایت به تومان حساب می‌شود."
+msgstr "A dollar price is counted in toman at the site's Tether rate."
+
+msgid "الان موجود است"
+msgstr "In stock now"
+
+msgid "قیمت را با عدد بنویسید، مثل ۶٫۵ دلار یا ۶۵۰٬۰۰۰ تومان."
+msgstr "Write the price in digits, like 6.5 dollars or 650,000 toman."
+
+msgid "دلار (تتر)"
+msgstr "Dollar (Tether)"
+
+msgid "قیمت تومانی را بدون اعشار بنویسید."
+msgstr "Write a toman price without decimals."
+
+msgid "این مبلغ برای دلار خیلی زیاد است. واحد پول را درست انتخاب کنید."
+msgstr "This is too much for dollars. Choose the right currency."
+
+msgid "این مبلغ برای تومان خیلی کم است. واحد پول را درست انتخاب کنید."
+msgstr "This is too little for toman. Choose the right currency."
+
+msgid "آخرین ویرایش شما"
+msgstr "Your last edit"
+
+msgid "افزودن با لینک"
+msgstr "Add with a link"
+
+msgid "هرچه اینجا بنویسید، فقط برای همین پلن است و مشتری آن را به‌جای «تحویل و گارانتی» محصول می‌بیند. هر خانه‌ای که خالی بماند، مثل محصول است."
+msgstr "What you write here is for this plan only, and the customer sees it in place of the product's «Delivery and warranty». A box left empty is as the product."
+
+msgid "قیمت و موجودی این تأمین‌کننده را خودتان نوشته‌اید. پیش از خرید، صفحه‌اش را ببینید."
+msgstr "You typed this supplier's price and stock yourself. Look at its page before you buy."
+
+msgid "ذخیره‌ی قیمت و موجودی"
+msgstr "Save the price and stock"
+
+msgid "این پلن را از ارزان‌ترین تأمین‌کننده‌ای می‌خرید که موجودی داشته باشد. از تأمین‌کننده‌ای که با لینک اضافه کرده‌اید، فقط وقتی می‌خرید که بقیه ناموجود باشند."
+msgstr "You buy this plan from the cheapest supplier that has it. From one you added with a link you buy only when the others have none."
+
+msgid "الان از ارزان‌ترین تأمین‌کننده می‌خرید و مشتری گارانتی و شرایط همان تأمین‌کننده را می‌بیند."
+msgstr "You buy from the cheapest supplier now, and the customer sees that supplier's warranty and terms."
+
+msgid "خرید به ترتیب فهرست"
+msgstr "Buy in the list's order"
+
+msgid "الان به ترتیب همین فهرست می‌خرید. اگر «خرید از ارزان‌ترین» را بزنید، با گران شدن یکی، خرید خودش به ارزان‌ترین می‌رود و مشتری گارانتی و شرایط همان تأمین‌کننده را می‌بیند."
+msgstr "You buy in the order of this list now. If you press «Buy from the cheapest», buying goes to the cheapest by itself when one gets dearer, and the customer sees that supplier's warranty and terms."
+
+msgid "افزودن تأمین‌کننده با لینک"
+msgstr "Add a supplier with a link"
+
+msgid "وقتی بقیه‌ی تأمین‌کننده‌ها ناموجود شوند، پلن از اینجا فروخته می‌شود و موجود می‌ماند. سایت قیمت و موجودی این صفحه را نمی‌بیند، پس هر وقت عوض شد، خودتان اینجا عوضش کنید."
+msgstr "When the other suppliers run out, the plan is sold from here and stays in stock. The site cannot see this page's price and stock, so change them here whenever they change."

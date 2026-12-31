@@ -8,11 +8,11 @@ a word about that, and at its end the comparison and the actions on its place.{%
     {% if card.is_in_use %}<span class="panel-pill" data-tone="progress">{% translate "تأمین‌کننده‌ی فعلی" %}</span>{% endif %}
     {% if card.is_just_linked %}<span class="panel-pill" data-tone="quiet">{% translate "به‌تازگی اضافه شد" %}</span>{% endif %}
   </header>
-  <p class="plan-supplier__offer"><a href="{{ card.offer_url }}"><bdi>{{ card.item.name }}</bdi></a></p>
+  <p class="plan-supplier__offer"><a href="{{ card.offer_url }}"{% if card.hand_form %} target="_blank" rel="noopener noreferrer"{% endif %}><bdi>{{ card.item.name }}</bdi></a></p>
   <dl class="plan-facts__list">
     <div>
       <dt>{% translate "قیمت تأمین هر عدد" %}</dt>
-      <dd>{% if card.cost_display %}{{ card.cost_display }}<small><bdi dir="ltr">{{ card.price_display }}</bdi></small>{% else %}<bdi dir="ltr">{{ card.price_display }}</bdi>{% endif %}</dd>
+      <dd>{% if card.cost_display %}{{ card.cost_display }}{% if card.price_display %}<small><bdi dir="ltr">{{ card.price_display }}</bdi></small>{% endif %}{% else %}<bdi dir="ltr">{{ card.price_display }}</bdi>{% endif %}</dd>
     </div>
     {% if card.stock_display %}
       <div>
@@ -21,8 +21,8 @@ a word about that, and at its end the comparison and the actions on its place.{%
       </div>
     {% endif %}
     <div>
-      <dt>{% translate "آخرین به‌روزرسانی" %}</dt>
-      <dd>{% if card.eval.reading.fetched_at %}<time datetime="{{ card.eval.reading.fetched_at|date:'c' }}">{{ card.eval.reading.fetched_at|panel_when }}</time>{% else %}{% translate "دریافت‌نشده" %}{% endif %}</dd>
+      <dt>{% if card.hand_form %}{% translate "آخرین ویرایش شما" %}{% else %}{% translate "آخرین به‌روزرسانی" %}{% endif %}</dt>
+      <dd>{% if card.hand_form %}<time datetime="{{ card.item.last_seen_at|date:'c' }}">{{ card.item.last_seen_at|panel_when }}</time>{% elif card.eval.reading.fetched_at %}<time datetime="{{ card.eval.reading.fetched_at|date:'c' }}">{{ card.eval.reading.fetched_at|panel_when }}</time>{% else %}{% translate "دریافت‌نشده" %}{% endif %}</dd>
     </div>
   </dl>
   {% if card.blockers or card.differences or card.error_message %}
@@ -34,10 +34,11 @@ a word about that, and at its end the comparison and the actions on its place.{%
   {% endif %}
   {% if card.link.verification_note %}<p class="link-card__hint">{% translate "یادداشت تأیید" %}: <span dir="auto">{{ card.link.verification_note }}</span></p>{% endif %}
 
+  {% if card.hand_form %}<div class="hand-box">{% include "admin/catalog/_hand_form.html" with hand_form=card.hand_form hand_action=card.hand_url hand_link=card.link %}</div>{% endif %}
   {% include "admin/catalog/_link_terms.html" %}
 
   <div class="plan-supplier__foot">
-    <details class="panel-fold link-card__compare"{% if card.state.key == "unverified" %} open{% endif %}>
+    {% if not card.hand_form %}<details class="panel-fold link-card__compare"{% if card.state.key == "unverified" %} open{% endif %}>
       <summary>{% translate "مقایسه‌ی پلن و پیشنهاد" %}</summary>
       <div class="plan-supplier__compare">
         <div class="link-card__scroll">
@@ -49,12 +50,6 @@ a word about that, and at its end the comparison and the actions on its place.{%
           </table>
         </div>
         {% if card.cautions %}<ul class="link-card__issues" data-tone="quiet">{% for message in card.cautions %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
-        {% if card.description %}
-          <details class="panel-fold link-card__compare">
-            <summary>{% translate "توضیح تأمین‌کننده" %}</summary>
-            <div class="supplier-desc" dir="auto">{{ card.description }}</div>
-          </details>
-        {% endif %}
         {% if card.state.can_be_confirmed %}
           <form method="post" action="{{ card.verify_url }}">
             {% csrf_token %}
@@ -70,10 +65,10 @@ a word about that, and at its end the comparison and the actions on its place.{%
           </form>
         {% endif %}
       </div>
-    </details>
+    </details>{% endif %}
 
     <div class="link-card__actions">
-      {% if not card.is_primary %}
+      {% if card.can_be_primary %}
         <form method="post" action="{{ card.primary_url }}">
           {% csrf_token %}
           {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}

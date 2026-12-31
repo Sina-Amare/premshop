@@ -1,0 +1,50 @@
+{% load i18n fa %}
+{% comment %}Finds an offer for this plan where the plan is: what the supplier wrote opens under it, and one press links it.{% endcomment %}
+<section class="panel-section plan-find" id="plan-find" aria-labelledby="plan-find-heading">
+  <header class="panel-section__head">
+    <h2 id="plan-find-heading">{% translate "انتخاب تأمین‌کننده" %}</h2>
+    <a href="{{ all_offers_url }}" class="supplier-link-btn">{% translate "جستجو با همه‌ی فیلترها" %}</a>
+  </header>
+  <form method="get" action="{{ plan_base_url }}" class="plan-find__form" role="search">
+    <input type="hidden" name="find" value="1">
+    {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
+    <label for="plan-find-q" class="sr-only">{% translate "نام پیشنهاد یا تأمین‌کننده" %}</label>
+    <input id="plan-find-q" type="search" name="q" value="{{ find_q }}" dir="auto" autocomplete="off" maxlength="100" placeholder="{% translate "نام پیشنهاد یا تأمین‌کننده" %}">
+    <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "جستجو" %}</button>
+  </form>
+  {% if finds %}
+    <ul class="panel-box panel-box--rows plan-find__list">
+      {% for offer in finds %}
+        <li>
+          <div class="plan-find__about">
+            <p class="plan-find__name" dir="auto">{{ offer.name }}</p>
+            <p class="plan-find__facts"><bdi>{{ offer.supplier_label }}</bdi>{% if offer.length %} · {{ offer.length }}{% endif %} · {{ offer.warranty_short }}</p>
+          </div>
+          {% include "admin/catalog/_offer_stock.html" %}
+          <p class="plan-find__price"><bdi dir="ltr">{{ offer.price_display }}</bdi>{% if offer.estimated_toman_display %}<small>{{ offer.estimated_toman_display }}</small>{% endif %}</p>
+          {% if offer.is_linked_here %}
+            <span class="panel-pill" data-tone="quiet">{% translate "متصل است" %}</span>
+          {% else %}
+            <form method="post" action="{% url 'admin:catalog_product_supplier_watch_link_create' %}">
+              {% csrf_token %}
+              <input type="hidden" name="supplier_item_id" value="{{ offer.id }}">
+              <input type="hidden" name="offer_name" value="{{ offer.name }}">
+              <input type="hidden" name="plan_id" value="{{ plan.pk }}">
+              {% if return_to %}<input type="hidden" name="{{ return_param }}" value="{{ return_to }}">{% endif %}
+              <button type="submit" class="supplier-btn supplier-btn--secondary">{% translate "اتصال" %}<span class="sr-only">: {{ offer.name }}{% translate "،" %} {{ offer.supplier_label }}</span></button>
+            </form>
+          {% endif %}
+          {% if offer.description %}
+            <details class="panel-fold link-card__compare plan-find__text">
+              <summary>{% translate "نوشته‌ی تأمین‌کننده" %}</summary>
+              <div class="supplier-desc" dir="auto">{{ offer.description }}</div>
+            </details>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    {% if finds_more %}<p class="panel-section__lead">{% translate "فقط نزدیک‌ترین پیشنهادها اینجا هستند. برای بقیه، نام دقیق‌تری بنویسید." %}</p>{% endif %}
+  {% else %}
+    <p class="panel-section__lead">{% translate "پیشنهادی با این نام پیدا نکردیم." %}</p>
+  {% endif %}
+</section>

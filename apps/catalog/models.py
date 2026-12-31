@@ -1431,6 +1431,10 @@ class Plan(ChecksNameTheirField, PageRow):
     sale_price = MoneyField(verbose_name=_("قیمت فروش"))
     # Operator-only. A cost that leaves less raises the sale price (ADR-0040).
     min_profit = MoneyField(verbose_name=_("حداقل سود"), null=True, blank=True)
+    # Bought from whoever asks the least and has it, instead of in the operator's order.
+    buys_cheapest = models.BooleanField(
+        _("خرید از ارزان‌ترین"), default=False, db_default=False, editable=False
+    )
     # The plan's own cost, while `cost_price` is that of a supplier that only stands in for another
     # or has run out. The plan goes back to it when neither is so.
     cost_before_stopgap = MoneyField(
@@ -2384,6 +2388,11 @@ class SupplierItem(models.Model):
     source_index = models.PositiveIntegerField(_("ترتیب در فهرست تأمین‌کننده"), default=0)
     is_active = models.BooleanField(_("فعال در فهرست"), default=True, db_index=True)
     removed_at = models.DateTimeField(_("زمان حذف از فهرست"), null=True, blank=True)
+    # The page of an offer the operator keeps by hand. No supplier's list holds it, so it is not
+    # `is_active`: it has the price and the stock that were typed until they are typed again.
+    purchase_url = models.URLField(
+        _("لینک خرید"), max_length=500, blank=True, default="", db_default=""
+    )
     name = models.CharField(_("نام محصول"), max_length=500)
     name_sort_key = models.CharField(
         _("کلید مرتب‌سازی نام"),
@@ -2534,6 +2543,14 @@ class SupplierItem(models.Model):
         ):
             kwargs["update_fields"] = [*update_fields, "name_sort_key"]
         super().save(*args, **kwargs)
+
+    @property
+    def is_by_hand(self) -> bool:
+        return bool(self.purchase_url)
+
+    @property
+    def left_its_list(self) -> bool:
+        return not self.is_active and not self.is_by_hand
 
 
 class SupplierRefreshJob(models.Model):
