@@ -8,9 +8,12 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from django.contrib.sessions.models import Session
+from django.test import Client
 from django.urls import reverse
 from playwright.sync_api import Page, expect
 
+from apps.accounts.models import User
 from apps.catalog.models import Plan, PlanSupplierLink
 from apps.catalog.tests.test_admin_browser import open_panel as open_panel
 from apps.catalog.tests.test_plan_follows_supplier import (  # noqa: F401
@@ -19,6 +22,8 @@ from apps.catalog.tests.test_plan_follows_supplier import (  # noqa: F401
     plan,
     suppliers,
 )
+from apps.core.admin_site import PASSWORD_BACKEND
+from apps.core.tests.test_panel_session import browser_cookies
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.browser]
 
@@ -223,3 +228,48 @@ def test_the_cheapest_is_chosen_in_the_window(
     expect(window.locator("[data-supply-messages]")).to_contain_text("به ترتیب همین فهرست")
     plan.refresh_from_db()
     assert not plan.buys_cheapest and int(plan.cost_price) == 2_610_000
+
+
+def test_a_new_sign_in_elsewhere_and_a_lost_answer_lose_nothing(
+    open_panel: Callable[..., Page],
+    suppliers: Suppliers,  # noqa: F811
+    plan: Plan,  # noqa: F811
+    live_server: Any,
+):
+    _two(suppliers, plan)
+    page = open_panel(reverse("admin:catalog_product_change", args=[plan.product_id]))
+    page.locator(".plan-supply").get_by_role("link", name="افزودن با لینک").click()
+    window = page.locator("#supply-window")
+    url = window.locator("#plan-hand").get_by_label("لینک صفحه‌ی خرید")
+    url.fill("https://market.example/x")
+    window.locator("#plan-hand").get_by_label("قیمت خرید هر عدد").fill("6")
+
+    page.on("dialog", lambda asked: asked.dismiss())
+    for _time in range(4):
+        page.keyboard.press("Escape")
+    expect(window).to_be_visible()
+    expect(url).to_have_value("https://market.example/x")
+
+    owner = User.objects.get(is_superuser=True)
+    Session.objects.all().delete()
+    add = window.get_by_role("button", name="افزودن تأمین‌کننده")
+    add.click()
+    expect(window.locator("[data-supply-messages]")).to_contain_text("شاید ورودتان به پنل تمام شده")
+    again = Client()
+    again.force_login(owner, backend=PASSWORD_BACKEND)
+    page.context.clear_cookies()
+    page.context.add_cookies(browser_cookies(again, live_server.url))
+    other = page.context.new_page()
+    other.goto(page.url)
+    other.close()
+    add.click()
+    expect(window.locator("[data-supply-messages]")).to_contain_text("اضافه شد")
+
+    # Closed before the answer: the form still shows what was done.
+    held: list[Any] = []
+    page.route("**/remove/", lambda route: held.append(route))
+    window.locator(".plan-supplier .link-card__remove").first.click()
+    page.keyboard.press("Escape")
+    expect(window).to_be_hidden()
+    held[0].continue_()
+    expect(page.locator(".plan-supply__links li")).to_have_count(2)

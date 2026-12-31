@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from decimal import Decimal
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from django import forms
 from django.core.exceptions import ValidationError
@@ -175,7 +176,8 @@ class LinkTermsForm(forms.Form):
         return {name: value for name, value in self.cleaned_data.items() if value not in ("", None)}
 
 
-_PRICE = re.compile(r"\d+(?:\.\d{1,4})?")
+# A comma stands only before three digits: «6,5» is six and a half to who types it, not 65.
+_PRICE = re.compile(r"\$?((?:\d{1,3}(?:[, ]\d{3})+|\d+)(?:\.\d{1,4})?)\$?")
 
 
 class HandOfferForm(forms.Form):
@@ -185,7 +187,6 @@ class HandOfferForm(forms.Form):
         label=_("لینک صفحه‌ی خرید"),
         max_length=500,
         assume_scheme="https",
-        validators=[URLValidator(schemes=["http", "https"])],
         widget=UnfoldAdminTextInputWidget(
             {"inputmode": "url", "dir": "ltr", "autocomplete": "off", "placeholder": "https://"}
         ),
@@ -221,10 +222,17 @@ class HandOfferForm(forms.Form):
             data, initial=initial, prefix="hand" if link is None else f"hand-{link.pk}"
         )
 
+    def clean_url(self) -> str:
+        url = str(self.cleaned_data["url"])
+        if urlsplit(url).scheme not in {"http", "https"}:
+            raise ValidationError(URLValidator.message)
+        return url
+
     def clean_price(self) -> Decimal:
-        typed = to_latin_digits(self.cleaned_data["price"]).translate({ord("٫"): "."})
-        typed = re.sub(r"[\s,٬$]", "", typed)
-        if not _PRICE.fullmatch(typed) or not (price := Decimal(typed)):
+        typed = to_latin_digits(self.cleaned_data["price"]).translate(str.maketrans("٫٬،", ".,,"))
+        found = _PRICE.fullmatch(typed)
+        price = Decimal(re.sub(r"[, ]", "", found[1])) if found else None
+        if not price:
             raise ValidationError(_("قیمت را با عدد بنویسید، مثل ۶٫۵ دلار یا ۶۵۰٬۰۰۰ تومان."))
         return price
 
@@ -238,7 +246,7 @@ class HandOfferForm(forms.Form):
                 self.add_error(
                     "price", _("این مبلغ برای تومان خیلی کم است. واحد پول را درست انتخاب کنید.")
                 )
-        elif price is not None and price > 10_000:
+        elif price is not None and price > 3_000:
             self.add_error(
                 "price", _("این مبلغ برای دلار خیلی زیاد است. واحد پول را درست انتخاب کنید.")
             )

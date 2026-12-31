@@ -54,6 +54,7 @@
 
   let turn = 0;
   let changed = false;
+  let sending = 0;
   let openPlan = null;
   let planPage = "";
 
@@ -61,10 +62,10 @@
     said.replaceChildren(...nodes);
     said.hidden = !nodes.length;
   };
-  const sayFailed = () => {
+  const sayFailed = (words) => {
     const text = document.createElement("p");
     text.className = "supply-window__failed";
-    text.textContent = win.dataset.failed;
+    text.textContent = words;
     say([text]);
     said.focus({ preventScroll: true });
   };
@@ -101,6 +102,31 @@
     }
   };
 
+  // The prices in the form may be other ones now. What is typed in it is worth more than that:
+  // then it stays, and saving it keeps the newer price (apps/core/form_snapshot.py). What is still
+  // being sent is waited for, or the form would come back as it was before it.
+  const renewForm = () => {
+    if (win.open || sending || !changed || edited || !openPlan) return false;
+    comeBackTo(openPlan);
+    window.location.reload();
+    return true;
+  };
+
+  const isPlan = (answer) => answer.headers.get(FRAGMENT) === "1";
+  const ask = (url, options = {}) => fetch(url, {
+    credentials: "same-origin", ...options, headers: { [FRAGMENT]: "1" },
+  });
+  const parse = async (answer) => new DOMParser().parseFromString(await answer.text(), "text/html");
+  // Whoever signed in again in another tab has another token, and nothing was done with the old one.
+  const askAgain = async (url, options) => {
+    const fresh = await ask(planPage);
+    if (!isPlan(fresh)) return fresh;
+    const token = (await parse(fresh)).querySelector("[name=csrfmiddlewaretoken]").value;
+    for (const field of document.querySelectorAll("[name=csrfmiddlewaretoken]")) field.value = token;
+    options.body.set("csrfmiddlewaretoken", token);
+    return ask(url, options);
+  };
+
   // An error page or the sign-in page is not the plan, and never lands in the window.
   const load = async (url, options = {}, cardId = "") => {
     const mine = ++turn;
@@ -110,18 +136,33 @@
       say([]);
       win.showModal();
     }
+    const isHere = () => mine === turn && win.open;
+    if (options.body) sending += 1;
     try {
-      const answer = await fetch(url, {
-        credentials: "same-origin", ...options, headers: { [FRAGMENT]: "1" },
-      });
-      if (answer.headers.get(FRAGMENT) !== "1") throw new Error("not a fragment");
-      const page = new DOMParser().parseFromString(await answer.text(), "text/html");
-      if (options.method === "POST" && answer.ok) changed = true;
-      if (mine === turn && win.open) show(page, cardId);
+      let answer = await ask(url, options);
+      if (answer.status === 403 && options.body && planPage) answer = await askAgain(url, options);
+      if (!isPlan(answer)) {
+        if (isHere()) sayFailed(win.dataset.refused);
+        return;
+      }
+      const page = await parse(answer);
+      const isDone = Boolean(options.body) && answer.ok;
+      changed ||= isDone;
+      if (isHere()) {
+        show(page, cardId);
+      } else if (isDone) {
+        // The window was closed before the answer came: what was done shows in the form.
+        const box = page.querySelector("template[data-supply-box]");
+        boxOf(box.dataset.supplyBox)?.replaceChildren(box.content);
+      }
     } catch {
-      if (mine === turn && win.open) sayFailed();
+      if (isHere()) sayFailed(win.dataset.failed);
     } finally {
       if (mine === turn) win.removeAttribute("aria-busy");
+      if (options.body) {
+        sending -= 1;
+        renewForm();
+      }
     }
   };
 
@@ -189,6 +230,12 @@
     win.close();
   };
   win.querySelector("[data-supply-close]").addEventListener("click", close);
+  // The browser itself closes a window at the third Escape, whatever was answered.
+  win.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    close();
+  });
   win.addEventListener("cancel", (event) => {
     event.preventDefault();
     close();
@@ -199,13 +246,6 @@
   win.addEventListener("close", () => {
     turn += 1;
     win.removeAttribute("aria-busy");
-    // The prices in the form may be other ones now. What is typed in it is worth more than that:
-    // then it stays, and saving it keeps the newer price (apps/core/form_snapshot.py).
-    if (changed && !edited && openPlan) {
-      comeBackTo(openPlan);
-      window.location.reload();
-      return;
-    }
-    if (openPlan) boxOf(openPlan)?.querySelector("a[data-supply-open]")?.focus();
+    if (!renewForm() && openPlan) boxOf(openPlan)?.querySelector("a[data-supply-open]")?.focus();
   });
 })();

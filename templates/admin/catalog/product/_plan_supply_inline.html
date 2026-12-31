@@ -13,7 +13,7 @@ the form after the product's own, so a press on one never saves the product.{% e
         <span class="panel-pill" data-tone="{{ lnk.status_tone }}">{{ lnk.status_label }}</span>
         {% if lnk.is_in_use %}<span class="panel-pill" data-tone="progress">{% translate "تأمین‌کننده‌ی فعلی" %}</span>{% endif %}
         <span class="plan-supply__offer" dir="auto">{{ lnk.offer_name }}</span>
-        <span class="plan-supply__price"><bdi dir="ltr">{{ lnk.price_display }}</bdi>{% if lnk.cost_display %}{% translate "،" %} {{ lnk.cost_display }}{% endif %}</span>
+        <span class="plan-supply__price">{% if lnk.price_display %}<bdi dir="ltr">{{ lnk.price_display }}</bdi>{% if lnk.cost_display %}{% translate "،" %} {% endif %}{% endif %}{{ lnk.cost_display }}</span>
         <span class="plan-supply__actions">
           {% if lnk.up_url %}<button type="submit" form="supply-actions" formaction="{{ lnk.up_url }}" name="direction" value="up" class="plan-supply__step" title="{% translate "بالاتر" %}"><span class="material-symbols-outlined" aria-hidden="true">arrow_upward</span><span class="sr-only">{% blocktranslate with name=lnk.supplier_label %}بردن {{ name }} به یک پله بالاتر{% endblocktranslate %}</span></button>{% endif %}
           {% if lnk.down_url %}<button type="submit" form="supply-actions" formaction="{{ lnk.down_url }}" name="direction" value="down" class="plan-supply__step" title="{% translate "پایین‌تر" %}"><span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span><span class="sr-only">{% blocktranslate with name=lnk.supplier_label %}بردن {{ name }} به یک پله پایین‌تر{% endblocktranslate %}</span></button>{% endif %}

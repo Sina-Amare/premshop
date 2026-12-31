@@ -28,6 +28,7 @@ import html
 import json
 import logging
 import math
+import re
 import secrets
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -246,7 +247,7 @@ class PlanSupplySummary:
     link_evals: tuple[LinkUsability, ...]
     # The supplier in use. Where nobody can deliver, the one whose price or stock is waited for.
     current_eval: LinkUsability | None
-    # The others that could deliver now, without a loss, in the operator's order.
+    # The others that could deliver now, without a loss, in the order they are taken.
     ready_backups: tuple[LinkUsability, ...]
     # What one unit costs in toman, by link: None where the price or a rate is missing.
     costs: Mapping[int, int | None]
@@ -973,18 +974,19 @@ def _cheapest_first(
     """These suppliers by what they ask, and in the operator's order where that is the same.
 
     One taken before whose price cannot be read now stands at the plan's own last cost: it may be
-    the one that asked it, and then whoever takes over only stands in for it. One the operator
-    keeps by hand comes after the lists: nobody checks its price, and an old one would win for
+    the one that asked it, and then whoever takes over only stands in for it. Where no rate is typed
+    every one stands there, and their dollar prices decide. One the operator keeps by hand comes after the lists: nobody checks its price, and an old one would win for
     good."""
     own = plan.cost_price if plan.cost_before_stopgap is None else plan.cost_before_stopgap
 
-    def place(ev: LinkUsability) -> tuple[bool, bool, bool, int, bool]:
+    def place(ev: LinkUsability) -> tuple[bool, bool, bool, int, bool, Decimal]:
         cost = costs[ev.link.pk]
         is_read = cost is not None
         if cost is None and ev.link.was_taken and not _RAN_OUT.intersection(ev.reasons):
             cost = int(own)
         never_fitted = not ev.fits and not ev.link.was_taken
-        return never_fitted, ev.item.is_by_hand, cost is None, cost or 0, not is_read
+        dollars = ev.item.usd_equivalent_price or Decimal("Infinity")
+        return never_fitted, ev.item.is_by_hand, cost is None, cost or 0, not is_read, dollars
 
     return sorted(evals, key=place)
 
@@ -1690,7 +1692,8 @@ def _tell_of_supply(
             title = "رفتن به ارزان‌ترین تأمین‌کننده"
             lines = [lines[0], was_line if was != ev.link else "", *lines[1:]]
         lines.append(hand_line)
-        severity, silent, handled = SupplierAlert.Severity.INFO, True, True
+        severity = SupplierAlert.Severity.INFO
+        silent = handled = not ev.item.is_by_hand
     elif supply.supply_state == FROM_A_BACKUP:
         kind, title = (
             SupplierAlert.Kind.PRIMARY_UNUSABLE_BACKUP_READY,
@@ -2357,18 +2360,32 @@ class HandOffer:
     has_it: bool = True
 
 
-def _hand_supplier(url: str) -> SupplierSnapshot:
-    """The supplier behind a page the operator buys from: the site, or the account on Telegram.
-    Its name can be changed on its own page, so it is known by its address."""
+# What stands first in a Telegram link and is an account: not an invitation or a private channel.
+_ACCOUNT = re.compile(r"(?!joinchat$)[A-Za-z]\w{3,31}", re.ASCII)
+
+
+def _seller_of(url: str) -> tuple[str, str]:
+    """Who sells on a page: the site, or the account on Telegram."""
     parts = urlsplit(url)
     handle = (parts.hostname or "").removeprefix("www.")
-    kind = SupplierSnapshot.Kind.WEBSITE
-    account = parts.path.strip("/").split("/")[0]
-    if handle in {"t.me", "telegram.me"} and account:
-        handle, kind = f"@{account}", SupplierSnapshot.Kind.TELEGRAM_BOT
-    handle = handle[:120]
+    if handle not in {"t.me", "telegram.me"}:
+        return handle[:120], SupplierSnapshot.Kind.WEBSITE
+    path = parts.path.strip("/").split("/")
+    if _ACCOUNT.fullmatch(path[0]):
+        return f"@{path[0]}", SupplierSnapshot.Kind.TELEGRAM_BOT
+    return "/".join([handle, *path[:2]])[:120], SupplierSnapshot.Kind.WEBSITE
+
+
+def _hand_supplier(url: str) -> SupplierSnapshot:
+    """The supplier behind a page the operator buys from. The name and the address on its own page
+    are the operator's to change, so it is known by the pages it already sells on."""
+    handle, kind = _seller_of(url)
     # Two of these at once would make the site twice.
     supplier_feed._get_or_create_locked_settings()
+    pages = SupplierItem.objects.exclude(purchase_url="").order_by("pk")
+    for supplier_id, page in pages.values_list("supplier_id", "purchase_url"):
+        if _seller_of(page) == (handle, kind):
+            return SupplierSnapshot.objects.defer("items", "avatar_data").get(pk=supplier_id)
     found = SupplierSnapshot.objects.defer("items", "avatar_data").filter(
         handle=handle, catalog_mode=SupplierSnapshot.CatalogMode.MANUAL
     )

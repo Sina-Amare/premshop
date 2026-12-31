@@ -102,10 +102,8 @@ def plan_sources(supply: PlanSupplySummary | None, back: str) -> tuple[list[Sour
     places = {ev.link.pk: place for place, ev in enumerate(supply.link_evals)}
     ready = {ev.link.pk for ev in supply.ready_backups}
     in_use = supply.current_eval.link.pk if supply.current_eval is not None else None
-    # What the operator buys first, then what stands in for it, each in the operator's own order.
-    evals = sorted(
-        supply.link_evals, key=lambda ev: (ev.link.pk != in_use, ev.link.pk not in ready)
-    )
+    # What the operator buys first, then what stands in for it, each in the order they are taken.
+    evals = sorted(supply.preferred, key=lambda ev: (ev.link.pk != in_use, ev.link.pk not in ready))
     sources = []
     for ev in evals[:SHOWN]:
         item, supplier = ev.item, ev.supplier
@@ -142,7 +140,11 @@ def plan_sources(supply: PlanSupplySummary | None, back: str) -> tuple[list[Sour
                 is_by_hand=item.is_by_hand,
                 offer_id="" if item.is_by_hand else item.product_id,
                 price=_quote_display(item),
-                estimate=panel_toman(estimate) if estimate is not None else "",
+                estimate=(
+                    panel_toman(estimate)
+                    if estimate is not None and item.price_currency != supplier_feed.TOMAN
+                    else ""
+                ),
                 stock=str(stock),
                 stock_tone="problem" if stock_status == "out_of_stock" else "",
                 state=str(state.label),

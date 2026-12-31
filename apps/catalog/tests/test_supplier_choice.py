@@ -21,6 +21,7 @@ from apps.catalog.models import (
     SupplierSnapshot,
 )
 from apps.catalog.supplier_watch import HandOffer
+from apps.catalog.terms_fields import HandOfferForm
 from apps.catalog.tests.test_plan_follows_supplier import (  # noqa: F401
     Suppliers,
     _check,
@@ -136,6 +137,63 @@ def test_it_is_in_no_list_of_the_suppliers_offers(suppliers: Suppliers, plan: Pl
     found, _counts = supplier_feed.query_supplier_items(q="")
     assert not list(found)
     assert not SupplierItem.objects.filter(is_active=True).exists()
+
+
+def test_an_order_leads_to_the_page_to_buy_from(suppliers: Suppliers, plan: Plan) -> None:
+    from apps.orders.supply import plan_sources
+
+    _link(plan, suppliers.says("dear", 20, 3), suppliers.says("cheap", 15, 3))
+    by_hand(plan, "2200000", currency=supplier_feed.TOMAN)
+    cheapest(plan)
+    suppliers.says("cheap", 15, 0)
+    suppliers.says("dear", 20, 0)
+    plan.refresh_from_db()
+    (first, *_), count = plan_sources(supplier_watch.supply_now(plan), "/")
+    assert (count, first.offer_url, first.is_by_hand, first.offer_id) == (3, PAGE, True, "")
+    assert first.is_current and "۲,۲۰۰,۰۰۰" in first.price and not first.estimate
+    suppliers.says("cheap", 15, 3)
+    suppliers.says("dear", 20, 3)
+    shown, _count = plan_sources(supplier_watch.supply_now(plan), "/")
+    assert [source.supplier for source in shown][:2] == ["cheap", "dear"]
+
+
+def test_a_price_in_toman_needs_no_rate(suppliers: Suppliers, plan: Plan) -> None:
+    from apps.catalog import supplier_watch_admin
+
+    _link(plan, suppliers.says("one", 20, 5))
+    by_hand(plan, "2500000", currency=supplier_feed.TOMAN)
+    supply = supplier_watch.supply_now(plan)
+    assert supply is not None
+    kept = supply.link_evals[1]
+    assert not supplier_watch_admin._waits_for_rate(kept)
+    assert "ثبت نشده" not in supplier_watch_admin._why_not_used(kept)
+
+
+def test_the_operators_name_for_the_seller_stays(suppliers: Suppliers, plan: Plan) -> None:
+    link = by_hand(plan)
+    seller = SupplierSnapshot.objects.get(pk=link.supplier_item.supplier_id)
+    supplier_feed.update_supplier_profile(
+        seller.key, display_name="Their name", kind=seller.kind, handle="https://market.example"
+    )
+    offer = HandOffer(PAGE, Decimal(23), "USD")
+    supplier_watch.set_hand_offer(link.pk, offer, user=None)
+    by_hand(plan, url="https://market.example/another/7")
+    names = {kept.supplier_item.supplier.label for kept in supplier_watch.plan_links([plan.pk])}
+    assert names == {"Their name"}
+
+
+@pytest.mark.parametrize(
+    ("page", "seller"),
+    [
+        ("https://t.me/some_seller/12", "@some_seller"),
+        ("https://t.me/c/111/5", "t.me/c/111"),
+        ("https://t.me/joinchat/AbCd", "t.me/joinchat/AbCd"),
+        ("https://t.me/+AbCdEf", "t.me/+AbCdEf"),
+        ("https://www.market.example/a", "market.example"),
+    ],
+)
+def test_the_seller_is_read_from_the_page(page: str, seller: str) -> None:
+    assert supplier_watch._seller_of(page)[0] == seller
 
 
 def test_two_plans_share_the_site_and_the_same_page_is_not_added_twice(
@@ -261,6 +319,30 @@ def test_one_that_was_never_confirmed_is_nobodys_cheapest(suppliers: Suppliers, 
     assert _state(plan) == supplier_watch.FROM_THE_FIRST
 
 
+def test_without_a_rate_the_dollar_prices_decide(suppliers: Suppliers, plan: Plan) -> None:
+    Plan.objects.filter(pk=plan.pk).update(min_profit=None, sale_price=2_500_000)
+    _link(plan, suppliers.says("dear", 28, 5), suppliers.says("cheap", 20, 5))
+    cheapest(plan)
+    supplier_feed.save_shared_usdt_rate(None)
+    assert _now(plan) == (2_000_000, 5, "cheap")
+
+
+def test_going_back_to_one_kept_by_hand_is_said_aloud(suppliers: Suppliers, plan: Plan) -> None:
+    Plan.objects.filter(pk=plan.pk).update(min_profit=None)
+    by_hand(plan, "25")
+    _link(plan, suppliers.says("one", 20, 5))
+    now = timezone.now()
+    hour = timedelta(hours=1)
+    Plan.objects.filter(pk=plan.pk).update(
+        promo_price=2_300_000, promo_starts_at=now - hour, promo_ends_at=now + hour
+    )
+    _check()
+    assert _now(plan)[2] == "one"
+    _check(2 * hour)
+    assert _now(plan)[2] != "one"
+    assert not SupplierAlert.objects.latest("pk").silent
+
+
 def test_one_kept_by_hand_waits_for_the_others_however_cheap_it_is(
     suppliers: Suppliers, plan: Plan
 ) -> None:
@@ -335,3 +417,41 @@ def test_whatever_the_lists_say_the_choice_stands_still_and_is_the_cheapest(
             assert plan.cost_price == lowest * 100_000
             assert plan.is_in_stock
     assert len(seen) >= 3
+
+
+# --- what is typed -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("typed", "currency", "price"),
+    [
+        ("۶٫۵", "USD", "6.5"),
+        ("6.50", "USD", "6.5"),
+        ("$1,250", "USD", "1250"),
+        ("۶۵۰٬۰۰۰", "IRT", "650000"),
+        ("۶۵۰،۰۰۰", "IRT", "650000"),
+        ("1 650 000", "IRT", "1650000"),
+        ("6,5", "USD", None),
+        ("6,50", "USD", None),
+        ("6,500", "USD", None),
+        ("650000", "USD", None),
+        ("6.5", "IRT", None),
+        ("0", "USD", None),
+        ("-6", "USD", None),
+        ("1e3", "USD", None),
+    ],
+)
+def test_a_price_is_read_as_it_was_meant(typed: str, currency: str, price: str | None) -> None:
+    form = HandOfferForm(
+        None,
+        {"hand-url": PAGE, "hand-price": typed, "hand-currency": currency, "hand-has_it": "on"},
+    )
+    assert form.is_valid() == (price is not None), form.errors
+    if price is not None:
+        assert form.offer() == HandOffer(PAGE, Decimal(price), currency)
+
+
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "ftp://market.example/a", "@seller", ""])
+def test_only_a_web_page_is_taken(url: str) -> None:
+    form = HandOfferForm(None, {"hand-url": url, "hand-price": "6", "hand-currency": "USD"})
+    assert len(form.errors["url"]) == 1

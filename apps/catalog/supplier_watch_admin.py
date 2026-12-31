@@ -159,9 +159,15 @@ def _isolated(name: str) -> str:
     return f"\u2068{name}\u2069"
 
 
+def _dollars_display(item: SupplierItem) -> str:
+    """What the offer asks, beside its cost in toman: nothing where it asks that very cost."""
+    return "" if item.price_currency == supplier_feed.TOMAN else _quote_display(item)
+
+
 def _lacks_rate(item: SupplierItem) -> bool:
     return (
         item.usd_equivalent_price is None
+        and item.price_currency != supplier_feed.TOMAN
         and item.price_currency not in supplier_feed.USD_EQUIVALENT_CURRENCIES
     )
 
@@ -194,7 +200,7 @@ def _why_not_used(ev: supplier_watch.LinkUsability) -> str:
         text = gettext(
             "قیمت %(supplier)s به تومان حساب نمی‌شود، چون نرخ %(currency)s ثبت نشده است."
         )
-    elif not ev.item.usd_equivalent_price:
+    elif not ev.item.price_amount:
         text = gettext("قیمت %(supplier)s در فهرست خودش صفر است.")
     else:
         text = gettext("قیمت %(supplier)s از قیمتی که مشتری می‌پردازد بیشتر است.")
@@ -415,7 +421,7 @@ def build_plan_sourcing_panel(
                 "is_in_use": ev is in_use,
                 "supplier_label": ev.supplier.label,
                 "offer_name": ev.item.name,
-                "price_display": _quote_display(ev.item),
+                "price_display": _dollars_display(ev.item),
                 "cost_display": _toman(supply.costs[ev.link.pk]),
                 "status_label": str(state.label),
                 "status_tone": state.tone,
@@ -1187,7 +1193,7 @@ def _link_card(
             else []
         ),
         "cautions": [message for _code, message in ev.comparison.warnings],
-        "price_display": "" if item.price_currency == supplier_feed.TOMAN else _quote_display(item),
+        "price_display": _dollars_display(item),
         "cost_display": _toman(supply.costs[ev.link.pk]),
         "stock_display": stock,
         "offer_url": (

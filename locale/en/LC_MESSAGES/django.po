@@ -10534,3 +10534,9 @@ msgstr "Add a supplier with a link"
 
 msgid "وقتی بقیه‌ی تأمین‌کننده‌ها ناموجود شوند، پلن از اینجا فروخته می‌شود و موجود می‌ماند. سایت قیمت و موجودی این صفحه را نمی‌بیند، پس هر وقت عوض شد، خودتان اینجا عوضش کنید."
 msgstr "When the other suppliers run out, the plan is sold from here and stays in stock. The site cannot see this page's price and stock, so change them here whenever they change."
+
+msgid "صفحه باز نشد. شاید ورودتان به پنل تمام شده باشد. در یک تب دیگر وارد پنل شوید و دوباره امتحان کنید."
+msgstr "The page did not open. Your sign-in may have ended. Sign in to the panel in another tab and try again."
+
+msgid "این لینک فقط برای خودتان است. برای اینکه پلن با آن موجود بماند، «افزودن با لینک» را بزنید."
+msgstr "This link is only for you. To keep the plan in stock with it, press «Add with a link»."
