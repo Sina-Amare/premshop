@@ -424,7 +424,7 @@ def test_the_code_cells_stay_inside_the_card_on_a_small_phone(browser, live_serv
     page = context.new_page()
     try:
         request_code(page, live_server, user.phone)
-        card = page.locator(".card", has=page.locator(".otp")).bounding_box()
+        card = page.locator(".auth-card", has=page.locator(".otp")).bounding_box()
         cells = page.locator(".otp__cell")
         assert cells.count() == 6
         for i in range(6):

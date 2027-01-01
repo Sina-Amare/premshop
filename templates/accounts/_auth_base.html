@@ -1,18 +1,26 @@
 {% extends "base.html" %}{% load static %}
 
 {% comment %}
-The shell every auth page sits in. Narrow on purpose: a login form spanning a
-desktop viewport reads as an internal admin tool, and the measure is far too
-long for Persian at 17px.
+The frame of both sign-in steps. One thing is asked here, so the search, the departments and
+the long footer stay away; the shop itself is the picture, and its lights follow the customer
+(static/js/shop-scene.js). The scene stands outside <main>, which in-place.js replaces when
+the number's step goes on to the code's, so nothing in it starts over.
 {% endcomment %}
 
 {% block meta_robots %}<meta name="robots" content="noindex">{% endblock %}
+{% block body_class %} is-auth{% endblock %}
+
+{% block header %}{% include 'storefront/icons.html' %}
+<a href="#main" class="skip">رفتن به محتوای اصلی</a>
+<header class="v-header auth-top">
+  <a class="v-brand" href="/" title="صفحه‌ی اصلی">{% include 'storefront/mark.html' %}<bdi>PremShop</bdi></a>
+  <a class="auth-top__back" href="/">بازگشت به فروشگاه{% include 'storefront/icon.html' with name='arrow' %}</a>
+</header>{% endblock %}
 
 {% block content %}
-<div class="wrap page">
 <div class="auth-shell" data-live="who">
-  <div class="card auth-card">
-    <div class="auth-hero"><span class="auth-hero__icon">{% include 'storefront/icon.html' with name='user' %}</span><h1 class="auth-title auth-title--tight">{% block auth_title %}{% endblock %}</h1>{% include 'accounts/_auth_art.html' %}</div>
+  <div class="auth-card">
+    <h1 class="auth-title">{% block auth_title %}{% endblock %}</h1>
     <div id="auth-step">
     {% block auth_intro %}{% endblock %}
 
@@ -33,11 +41,19 @@ long for Persian at 17px.
   </div>
   {% block auth_after %}{% endblock %}
 </div>
-</div>
 {% endblock %}
+
+{% block footer %}<div class="auth-stage" aria-hidden="true">{% include 'accounts/_shop_scene.html' %}</div>
+<footer class="auth-foot">
+  <a href="{{ support.telegram_url }}" target="_blank" rel="noopener">{% include 'storefront/icon.html' with name='telegram' %}پشتیبانی {{ support.hours }}</a>
+  {# An account begins here, so these two of the footer's pages stay. #}
+  <nav aria-label="شرایط حساب">{% for legal_page in legal_pages %}{% if legal_page.slug == "terms" or legal_page.slug == "privacy" %}<a href="{{ legal_page.get_absolute_url }}">{{ legal_page.title }}</a>{% endif %}{% endfor %}</nav>
+  {% include 'storefront/seal.html' %}
+</footer>{% endblock %}
 
 {# On both steps: the number's page goes on to the code's in place, and a script inserted that way never runs. #}
 {% block scripts %}
 <script src="{% static 'js/code-cells.js' %}" defer></script>
 <script src="{% static 'js/login-code.js' %}" defer></script>
+<script src="{% static 'js/shop-scene.js' %}" defer></script>
 {% endblock %}

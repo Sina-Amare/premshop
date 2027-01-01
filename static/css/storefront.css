@@ -164,16 +164,14 @@ html{scroll-behavior:smooth}body{background:#fff;color:var(--v-ink)}a,button,inp
    products just below, so the hero ends at its buttons. */
 @media(max-width:760px){.po{display:none}}
 
-/* Shape cues keep prose links identifiable without underlines. */
+/* A link in a sentence is part of it: the accent's colour and a thin line, on the text's own
+   baseline, so it breaks over two lines like any other words. */
 html body a:any-link,html body a:any-link:is(:hover,:focus-visible){text-decoration:none}
 main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link:not(.pdp__zoom){
-  /* One box: a name that doesn't fit at the end of a line moves down whole. */
-  display:inline-block;max-width:100%;line-height:1.5;
-  border:1px solid #b5c4df;border-radius:4px;padding:0 4px;
-  background:var(--v-mint);color:var(--v-accent);font-weight:500
+  border-block-end:1px solid color-mix(in oklab,var(--v-accent) 40%,transparent);
+  color:var(--v-accent);font-weight:500;transition:border-color 140ms
 }
-main :is(.prose,.rich) p>a:only-child:any-link{padding:2px 8px}
-main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link:not(.pdp__zoom):hover{border-color:var(--v-accent);background:#e1e9ff}
+main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link:not(.pdp__zoom):hover{border-color:var(--v-accent)}
 .v-desktop-cats a:not(.v-all):hover,.v-mobile-cats nav a:hover{background:var(--v-mint);color:var(--v-accent)}
 .v-footer nav a:hover{color:#fff;background:#ffffff0d;border-radius:4px}
 .v-footer nav a{padding-inline:5px;margin-inline:-5px}
@@ -525,7 +523,6 @@ html body .v-search input:focus{box-shadow:none}
 .flush{margin:0}
 .auth-shell{max-inline-size:27rem;margin-inline:auto;padding-block-start:var(--spacing-4)}
 .auth-title{font-family:var(--font-head);font-size:24px;font-weight:600;line-height:1.35;margin:0 0 var(--spacing-4)}
-.auth-title--tight{margin-block-end:var(--spacing-3)}
 .auth-lead{margin:0 0 var(--spacing-5)}
 .auth-fine{margin:0 0 var(--spacing-6)}
 .auth-aside{text-align:center;margin-block-start:var(--spacing-4)}
@@ -566,7 +563,8 @@ tr.snapshot-placeholder{display:table-row}
 .snapshot-placeholder>dt{margin:0}
 .faq>div+div{margin-block-start:16px}
 
-.auth-card + :is(p,div) a,.auth-card :is(.small,.micro) a{border:1px solid #b5c4df;border-radius:4px;padding:2px 5px;background:var(--v-mint);color:var(--v-accent)}
+/* The room around it is for a finger; the line stays by the words. */
+.auth-card + :is(p,div) a,.auth-card :is(.small,.micro) a{--line:color-mix(in oklab,var(--v-accent) 40%,transparent);padding-block:7px;background:linear-gradient(var(--line),var(--line)) 0 calc(100% - 5px)/100% 1px no-repeat;color:var(--v-accent)}
 
 html body .buybox .stepper input.stepper__input:focus{outline:2px solid var(--v-accent);outline-offset:-2px;box-shadow:none}
 
@@ -906,7 +904,6 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .stepper__btn{inline-size:44px;min-block-size:44px}
 .stepper__input{min-block-size:44px}
 .shelf__all,.buybox__note a,.v-hero__deal{display:inline-flex;align-items:center;min-block-size:44px}
-.auth-card + :is(p,div) a,.auth-card :is(.small,.micro) a{display:inline-flex;align-items:center;min-block-size:32px}
 @media(max-width:760px){
   .v-account{min-height:44px;margin-block:-12px}
   .v-brand{min-height:44px;margin-block:-8px}
@@ -1329,8 +1326,8 @@ svg.stars--big{inline-size:150px;block-size:30px}
   .qa__q{padding:16px 18px}
   .qa__a{padding:0 18px 18px}
 }
-main .v-page-hero .page-head__intro a:any-link{border-color:rgb(255 255 255/.45);background:rgb(255 255 255/.14);color:#fff;font-weight:600;text-decoration:none}
-main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;background:#fff;color:var(--v-accent)}
+main .v-page-hero .page-head__intro a:any-link{border-color:rgb(255 255 255/.55);color:#fff;font-weight:600;text-decoration:none}
+main .v-page-hero--light .page-head__intro a:any-link{color:var(--v-accent)}
 .v-page-hero__mark{inset-block-start:56%}
 @media(min-width:900px){.qa{max-inline-size:none;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
 .v-page-hero--light .v-page-hero__mark{inset-block-start:26px;transform:rotate(-10deg)}
@@ -1860,25 +1857,87 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .v-account:hover{background:var(--v-accent);color:#fff}
 @media(max-width:760px){.v-account{gap:6px;padding-inline:3px 10px;font-size:12px}.v-account>.v-icon{width:26px;height:26px;padding:5px}}
 
-/* Sign-in: the card opens on a cobalt banner where a code is on its way, and the two ways to receive it are cards. */
-.auth-card{overflow:hidden;padding-top:0;border-radius:24px}
-.auth-hero{display:flex;align-items:center;gap:12px;height:100px;margin:0 -32px 26px;padding:0 24px;background:radial-gradient(circle at 15% 50%,rgb(255 255 255/.16),transparent 45%),var(--v-accent);color:#fff}
-.auth-hero__icon{display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:13px;background:rgb(255 255 255/.14);box-shadow:inset 0 0 0 1px rgb(255 255 255/.25)}
-.auth-hero__icon .v-icon{width:24px;height:24px}
-.auth-hero .auth-title{margin:0;font-size:23px;color:#fff}
-.auth-art{display:block;flex-shrink:1;min-width:0;width:auto;max-width:42%;height:76px;margin-inline-start:auto}
-.auth-art__dot{transform-box:fill-box;transform-origin:50% 50%;animation:auth-dot 3s ease-in-out infinite}
-@keyframes auth-dot{0%,12%{opacity:.18;transform:scale(.7)}22%,78%{opacity:1;transform:none}90%,100%{opacity:.18;transform:scale(.7)}}
+/* Sign-in: the shop at dusk. Its bulbs light with the digits of the number, and the parcel on the
+   counter opens with the code. A phone asks first and shows the shop under the form. */
+/* Its own overflow on the root keeps the scene's clipped edges out of the page's width. */
+:root:has(>.is-auth){overflow:hidden auto}
+.is-auth{display:grid;grid-template:auto auto minmax(300px,1fr) auto/minmax(0,1fr);min-block-size:100vh;min-block-size:100svh;overflow:hidden;overflow:clip;background:#0b1230 linear-gradient(#0a1029,#122458 55%,#1b3c9a)}
+@supports not selector(:has(a)){.is-auth{overflow:hidden auto}}
+.auth-top,.auth-foot{position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;color:#fff}
+.auth-top{grid-row:1;border:0;background:none;padding:8px 18px}
+.auth-top a,.auth-foot a{display:inline-flex;align-items:center;gap:8px;min-block-size:44px;color:#dbe4ff}
+.auth-top .v-brand{margin:0;color:#fff}.auth-top .v-mark{color:#fff}
+.auth-top__back{font-size:14px}
+.is-auth :is(.auth-top,.auth-foot) a:hover{color:#ffc46b}
+.is-auth :is(.auth-top,.auth-foot) a:focus-visible{outline-color:#ffc46b}
+.auth-top .v-icon,.auth-foot .v-icon{inline-size:18px;block-size:18px}
+.is-auth main{grid-row:2;position:relative;z-index:2;padding:10px 16px 0}
+/* An answer without a card of its own, such as a refused form, lands here too. */
+.is-auth main>div:not(.auth-shell){max-inline-size:460px;padding:24px 20px;border-radius:22px;background:#fff}
+.is-auth .auth-shell{max-inline-size:460px;padding:0}
+.auth-card{padding:24px 20px;border-radius:22px;background:#fff;box-shadow:0 24px 60px rgb(4 8 23/.45)}
+.auth-card .auth-title{margin:0;font:800 26px/1.5 var(--font-head)}
+.auth-intro{margin:4px 0 18px;text-wrap:pretty}
+:is(.auth-card,.checkout-login) .field__input{min-block-size:56px;border-radius:14px;font-size:19px}
+:is(.auth-card form,.checkout-login) .btn--block{min-block-size:56px;border-radius:14px;font-size:16px;font-weight:700}
+.auth-card .auth-sent{margin-block:12px 8px}
+:is(.auth-card,.checkout-login) .otp{justify-content:stretch;gap:8px}
+:is(.auth-card,.checkout-login) .otp__cell{flex:1 1 0;inline-size:auto;min-inline-size:0;block-size:56px;border-radius:14px}
+.auth-card #resend-form.otp__resend{margin-top:16px;padding:0;border:0;background:none}
+.auth-card #resend-form .btn{min-height:50px;border-radius:14px}
+.auth-stage{grid-row:3;position:relative;min-block-size:0}
+.shop-scene{position:absolute;inset:16px 0 8px;inline-size:100%;block-size:calc(100% - 24px);overflow:visible}
+.auth-foot{grid-row:4;padding:4px 18px 10px;font-size:13px}
+.auth-foot nav{display:flex;flex-wrap:wrap;gap:0 14px}
+.auth-foot nav a{min-block-size:34px}
+/* The footer's own seal, small: this page asks for a number, so it belongs here as well. */
+.auth-foot .v-footer__seal{margin:0}
+@media(max-width:899px){.auth-foot{display:grid;grid-template-columns:1fr auto}.auth-foot .v-footer__seal{grid-area:1/2/span 2}}
+.auth-foot .v-footer__seal span{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+.auth-foot .v-footer__seal img{inline-size:44px;block-size:48px;padding:3px;border-radius:8px}
+@media(max-width:359px){.is-auth main{padding-inline:10px}.auth-card{padding:18px 16px}.auth-card .auth-title{font-size:22px}}
+@media(min-width:900px){
+  .is-auth{grid-template:"top top" auto "form stage" minmax(0,1fr) "foot foot" auto/minmax(430px,460px) minmax(0,1fr);min-block-size:max(100vh,620px);padding-inline:clamp(24px,5vw,96px);background:radial-gradient(70% 90% at 30% 62%,#2450bd 0,#17347f 42%,rgb(11 18 48/0) 100%),#0b1230}
+  .auth-top{grid-area:top;padding:18px 0}.auth-top__back{font-size:15px}
+  .is-auth main{grid-area:form;align-self:center;padding:0}
+  .is-auth .auth-shell{margin:0}
+  .auth-card{padding:36px;border-radius:26px}
+  .auth-card .auth-title{font-size:32px}
+  .auth-stage{grid-area:stage;min-block-size:460px}
+  .auth-foot{grid-area:foot;padding:6px 0 14px;font-size:13px}
+}
+.shop-sign{font:800 31px var(--font-head)}.shop-sign-off{fill:#eecf96}.shop-sign-on{fill:#ffe3ad}
+.shop-mat{font:800 22px var(--font-head);fill:#5c3511}
+:is(.shop-lamp,.shop-on,.shop-dot,.shop-inner){opacity:0;transition:opacity .45s ease-out}
+:is(.shop-pool,.shop-dusk,.shop-wash){transition:opacity .6s ease-out}
+.shop-pool{opacity:.6}.shop-dusk{opacity:.06}.shop-wash{opacity:.3}
+.is-evening :is(.shop-lamp,.shop-pool),.shop-bulb.is-lit .shop-on,.shop-dot.is-lit,.is-open .shop-inner{opacity:1}
+.is-evening :is(.shop-dusk,.shop-wash){opacity:0}
+.shop-dot{transform:scale(.3);transform-box:fill-box;transform-origin:center;transition:opacity .2s,transform .25s cubic-bezier(.2,.9,.3,1.3)}
+.shop-dot.is-lit{transform:none}
+.shop-lid{transform-box:fill-box;transform-origin:center;transition:transform .5s cubic-bezier(.2,.8,.3,1)}
+.is-open .shop-lid{transform:translate(-6px,-34px) rotate(-5deg)}
+.shop-parcel{display:none;animation:shop-arrive .7s cubic-bezier(.2,.8,.3,1) both}
+@keyframes shop-arrive{from{transform:translate(70px,40px);opacity:0}}
+/* The step itself turns the lights on and brings the parcel, whether it came by load, in place or ahead. */
+.is-auth:has(#code-form,.code-ahead) :is(.shop-lamp,.shop-pool,.shop-on){opacity:1}
+.is-auth:has(#code-form,.code-ahead) :is(.shop-dusk,.shop-wash){opacity:0}
+.is-auth:has(#code-form,.code-ahead) .shop-parcel{display:inline}
+.is-auth:has(#code-form,.code-ahead) .shop-bell{display:none}
+.shop-tail{transform-box:fill-box;transform-origin:0 0;animation:shop-tail 5s ease-in-out infinite alternate}
+@keyframes shop-tail{from{transform:rotate(-7deg)}to{transform:rotate(9deg)}}
+@media(prefers-reduced-motion:reduce){.auth-stage *{transition:none!important}}
+/* The two ways to receive a code are cards. */
 .auth-card .auth-channel__choices,.checkout-login .auth-channel__choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .auth-card .auth-channel__choices label,.checkout-login .auth-channel__choices label{display:flex;align-items:center;gap:10px;min-height:52px;padding-inline:14px;border:1.5px solid var(--v-line);border-radius:14px;background:#fff;font-weight:600;transition:border-color 140ms ease-out,background-color 140ms ease-out,color 140ms ease-out}
 .auth-card .auth-channel__choices label:hover,.checkout-login .auth-channel__choices label:hover{border-color:color-mix(in oklab,var(--v-accent) 45%,white)}
 .auth-card .auth-channel__choices label:has(input:checked),.checkout-login .auth-channel__choices label:has(input:checked){border-color:var(--v-accent);background:var(--v-mint);color:var(--v-accent)}
 .auth-card .auth-channel__choices input,.checkout-login .auth-channel__choices input{width:18px;height:18px;margin:0;accent-color:var(--v-accent)}
-@media(max-width:360px){.auth-hero{margin-inline:-16px;padding-inline:14px}.auth-art{flex:1 1 0;width:0;max-width:none;height:auto;max-height:60px}}
+
 
 /* Per-item timing and placement live here, not in style attributes: the storefront ships no inline style but `--brand`. */
 .dept-art__spark--2{animation-delay:-.7s}.dept-art__spark--3{animation-delay:-1.3s}
-.auth-art__dot--2{animation-delay:.3s}.auth-art__dot--3{animation-delay:.6s}.auth-art__dot--4{animation-delay:.9s}
+
 .v-shuffle__card{animation-delay:0s}.v-shuffle__card:nth-child(2){animation-delay:-2s}.v-shuffle__card:nth-child(3){animation-delay:-4s}.v-shuffle__card:nth-child(4){animation-delay:-6s}
 .v-offer-emoji--1{--x:4%;--y:14px;--t:2.8s}.v-offer-emoji--2{--x:16%;--y:60px;--t:3.4s}.v-offer-emoji--3{--x:25%;--y:14px;--t:3.1s}
 .v-offer-emoji--4{--x:66%;--y:14px;--t:2.6s}.v-offer-emoji--5{--x:76%;--y:60px;--t:3.7s}.v-offer-emoji--6{--x:88%;--y:14px;--t:3s}

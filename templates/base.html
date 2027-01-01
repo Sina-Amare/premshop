@@ -49,7 +49,7 @@
   {% block head_extra %}{% endblock %}
 <link rel="stylesheet" href="{% static 'css/storefront.css' %}">
 </head>
-{# tabs.js reads both marks: whose page this is, and what it holds. #}<body class="v-page" data-who="{{ request.user.pk|default:''|stamp }}">{% include 'storefront/header.html' %}{% capture page_main %}{% block messages %}{% endblock %}{% block content %}{% endblock %}{% endcapture %}<main id="main" tabindex="-1" data-stamp="{{ page_main|stamp }}">{{ page_main }}</main>{% include 'catalog/_quick_plans.html' %}{% include 'storefront/footer.html' %}{% block scripts %}{% endblock %}
+{# tabs.js reads both marks: whose page this is, and what it holds. #}<body class="v-page{% block body_class %}{% endblock %}" data-who="{{ request.user.pk|default:''|stamp }}">{% block header %}{% include 'storefront/header.html' %}{% endblock %}{% capture page_main %}{% block messages %}{% endblock %}{% block content %}{% endblock %}{% endcapture %}<main id="main" tabindex="-1" data-stamp="{{ page_main|stamp }}">{{ page_main }}</main>{% include 'catalog/_quick_plans.html' %}{% block footer %}{% include 'storefront/footer.html' %}{% endblock %}{% block scripts %}{% endblock %}
 <script src="{% static 'js/deadlines.js' %}" defer></script>
 <script src="{% static 'js/forms.js' %}" defer></script>
 <script src="{% static 'js/input-format.js' %}" defer></script>

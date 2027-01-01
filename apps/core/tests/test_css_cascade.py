@@ -58,10 +58,14 @@ acct__hint
 acct__nav
 acct__out
 auth-card
+auth-intro
+auth-sent
 badge
 btn
+btn--block
 btn--ghost
 btn--primary
+field__input
 otp__cell
 buybox
 buybox__cta

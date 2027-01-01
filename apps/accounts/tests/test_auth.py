@@ -827,12 +827,21 @@ def test_the_sign_in_address_leaves_a_hostile_next_to_the_one_gate(client, hosti
 
 
 @pytest.mark.parametrize("name", ["login-code", "login-code-verify"])
-def test_the_sign_in_pages_header_link_carries_no_next(client, name):
-    """Signing in from a sign-in page would only return to the form just used."""
+def test_the_sign_in_pages_offer_no_second_way_in(client, name):
+    """Their own frame has no account link, which would only return to the form just used."""
     if name == "login-code-verify":
         client.post(reverse("login-code"), {"phone": "09125550007"})
 
-    assert header_sign_in_link(client, reverse(name) + "?next=/cart/") == reverse("login-code")
+    assert 'class="v-account"' not in client.get(reverse(name)).content.decode()
+
+
+@pytest.mark.parametrize("name", ["login-code", "login-code-verify"])
+def test_a_refused_sign_in_forms_header_link_carries_no_next(name):
+    """The refusal has the shop's header, at the address of the form."""
+    page = Client(enforce_csrf_checks=True).post(reverse(name), {"phone": "09125550007"})
+
+    assert page.status_code == 403
+    assert f'class="v-account" href="{reverse("login-code")}"' in page.content.decode()
 
 
 def test_an_empty_search_goes_to_the_shelf_instead_of_a_blank_page(client):
