@@ -1,8 +1,11 @@
 // The code page: six cells over the one code field, the countdown to the
 // code's expiry and the resend cooldown. See login_code_verify.html for
-// what the page does without it.
+// what the page does without it. The number's page goes on to it in place, so it
+// starts again whenever in-place.js has filled the page.
 (function () {
+function start() {
   var form = document.getElementById('code-form');
+  if (!form || form.hasAttribute('data-cells')) return;
   var errorBox = document.getElementById('code-error');
   var clock = document.getElementById('code-clock');
   var clockText = clock.querySelector('[data-code-clock-text]');
@@ -89,14 +92,14 @@
     if (left > 0) {
       var m = Math.floor(left / 60), s = left % 60;
       clockText.textContent = toFa(m) + ':' + toFa(s < 10 ? '0' + s : s) + ' مانده';
-      clock.hidden = false;
+      clock.classList.remove('code-blank');
       if (left <= 60 && !warned) { warned = true; status.textContent = 'هشدار: یک دقیقه از اعتبار کد مانده است.'; }
       if (expired) { expired = false; row.disable(false); }
     } else if (!expired) {
       expired = true;
       justExpired = true;
       clockText.textContent = 'کد منقضی شد';
-      clock.hidden = false;
+      clock.classList.remove('code-blank');
       clock.classList.replace('badge--time', 'badge--neutral');   // the clock has stopped
       row.disable(true);
       showError('');
@@ -119,7 +122,9 @@
     if (justExpired) resendButton.focus();
   }
   tick();
-  setInterval(tick, 1000);
+  var timer = setInterval(function () {
+    if (form.isConnected) tick(); else clearInterval(timer);
+  }, 1000);
 
   function resendCode(e) {
     var sendForm = e.currentTarget;
@@ -168,4 +173,7 @@
   }
   resendForm.addEventListener('submit', resendCode);
   smsForm.addEventListener('submit', resendCode);
+}
+start();
+document.addEventListener('content:replaced', start);
 })();

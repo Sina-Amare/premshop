@@ -249,7 +249,8 @@ def test_a_lost_answer_to_the_code_is_never_posted_again(
     try:
         page.goto(detail)
         page.get_by_role("button", name="فرستادن کد به ایمیل").click()
-        expect(page.locator("#order-delivery [role=status]")).to_be_visible()
+        # The waiting line is a status too; the code is out once the button can be pressed again.
+        expect(page.locator("#order-delivery > [role=status]")).to_be_visible()
         page.route(f"**{confirm}*", answer_lost)
         page.locator("#order-delivery .otp__cell").first.focus()
         page.keyboard.type(code_from_mail())
@@ -373,7 +374,8 @@ def test_the_emailed_button_fills_the_code_in_and_leaves_it_out_of_the_address(
     try:
         page.goto(detail)
         page.get_by_role("button", name="فرستادن کد به ایمیل").click()
-        expect(page.locator("#order-delivery [role=status]")).to_be_visible()
+        # The waiting line is a status too; the code is out once the button can be pressed again.
+        expect(page.locator("#order-delivery > [role=status]")).to_be_visible()
         code = code_from_mail()
         # The email's button opens a fresh page, as a tap in the mail app does.
         opened = context.new_page()

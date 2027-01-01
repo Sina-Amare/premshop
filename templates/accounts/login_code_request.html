@@ -8,7 +8,16 @@
 {% endblock %}
 
 {% block auth_body %}
-  <form method="post" novalidate>
+  <template id="code-ahead" data-slot="auth-step">
+    {% include "accounts/_code_sending.html" with css="small auth-sent" to="شماره‌ی موبایل:" from="phone" digits=True only %}
+    {% include "accounts/_code_change.html" %}
+    <div class="field">
+      <div class="otp__head"><span class="field__label">کد ورود</span><span class="otp__clock badge badge--time code-blank" aria-hidden="true">{% include 'storefront/icon.html' with name='clock' only %}<span>۱۰:۰۰</span></span></div>
+      {% include "accounts/_code_boxes.html" only %}
+    </div>
+    <div class="otp__resend" id="resend-form"><button type="button" class="btn btn--ghost" disabled>ارسال دوباره</button></div>
+  </template>
+  <form method="post" novalidate data-in-place="{% url 'login-code-verify' %}" data-ahead="code-ahead">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ next }}">
     {% include "accounts/_field.html" with field=form.phone %}

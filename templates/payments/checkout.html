@@ -22,7 +22,7 @@
       {% endif %}
     </section>
   {% elif not request.user.is_authenticated %}
-    <div class="cart-layout checkout-signin">
+    <div class="cart-layout checkout-signin" data-live="who">
       <section class="checkout-box checkout-login" data-checkout-login>
         <div class="checkout-login__body">
         <h2>برای ثبت سفارش وارد شوید</h2>
@@ -38,7 +38,7 @@
         <div data-code-delivery hidden>{% include 'accounts/_code_delivery.html' %}</div>
         <p class="sr-only" role="status" data-code-said></p>
         <form method="post" action="{% url 'login-code-verify' %}" data-inline-code novalidate hidden>
-          {% csrf_token %}<div class="field"><div class="otp__head"><label class="field__label" for="{{ code_form.code.id_for_label }}">{{ code_form.code.label }}</label><span class="otp__clock badge badge--time" aria-hidden="true" data-code-clock hidden>{% include 'storefront/icon.html' with name='clock' only %}<span data-code-clock-text></span></span></div>{{ code_form.code }}{% include 'accounts/_code_cells.html' %}</div>
+          {% csrf_token %}<div class="field"><div class="otp__head"><label class="field__label" for="{{ code_form.code.id_for_label }}">{{ code_form.code.label }}</label><span class="otp__clock badge badge--time code-blank" aria-hidden="true" data-code-clock>{% include 'storefront/icon.html' with name='clock' only %}<span data-code-clock-text>۰۰:۰۰</span></span></div>{{ code_form.code }}{% include 'accounts/_code_cells.html' %}</div>
           <button class="btn btn--primary" type="submit" data-code-submit>تأیید کد و ادامه</button>
         </form>
         <form method="post" action="{% url 'login-code-resend' %}" data-inline-resend hidden>{% csrf_token %}<button class="btn btn--ghost" type="submit">ارسال دوباره‌ی کد</button></form>

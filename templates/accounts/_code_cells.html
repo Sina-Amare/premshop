@@ -1,6 +1,7 @@
-{% comment %}The six cells the shared code-cells.js lays over the form's code field. Hidden
-until that script runs; without it the plain field is the form. No maxlength: a phone writes the whole code it offers into one cell.{% endcomment %}
-<div class="otp" id="code-cells" dir="ltr" hidden aria-hidden="true">
+{% comment %}The six cells the shared code-cells.js lays over the form's code field. data-idle
+until that script runs: storefront.css shows them in their place at once where scripts run, and
+without one the plain field is the form. No maxlength: a phone writes the whole code it offers into one cell.{% endcomment %}
+<div class="otp" id="code-cells" dir="ltr" data-idle aria-hidden="true">
   <input type="text" class="otp__cell" inputmode="numeric" autocomplete="one-time-code" aria-label="رقم ۱">
   <input type="text" class="otp__cell" inputmode="numeric" aria-label="رقم ۲" tabindex="-1">
   <input type="text" class="otp__cell" inputmode="numeric" aria-label="رقم ۳" tabindex="-1">

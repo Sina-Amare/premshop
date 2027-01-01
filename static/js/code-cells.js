@@ -20,8 +20,9 @@ window.codeCells = function (form, options) {
 
   // Without this script the plain field is the form; with it, the cells are.
   hidden.hidden = true;
+  form.setAttribute('data-cells', '');
   hidden.setAttribute('tabindex', '-1');
-  box.hidden = false;
+  box.removeAttribute('data-idle');
   box.removeAttribute('aria-hidden');
 
   function value() { return cells.map(function (c) { return c.value; }).join(''); }
@@ -89,6 +90,7 @@ window.codeCells = function (form, options) {
     },
     // Accepted: one digit at a time, left to right, the way a person reads them back.
     confirm: function (done) {
+      document.dispatchEvent(new Event('code:accepted'));
       cells.forEach(function (c, i) {
         c.classList.remove('is-error');
         setTimeout(function () { c.classList.add('is-ok'); }, i * STEP);
@@ -103,6 +105,7 @@ window.codeCells = function (form, options) {
         box.classList.remove('is-shaking');
         clear();
         done();
+        document.dispatchEvent(new Event('code:refused'));
       }, still ? 0 : 380);
     }
   };

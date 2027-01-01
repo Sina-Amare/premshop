@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "base.html" %}{% load static %}
 
 {% comment %}
 The shell every auth page sits in. Narrow on purpose: a login form spanning a
@@ -10,9 +10,10 @@ long for Persian at 17px.
 
 {% block content %}
 <div class="wrap page">
-<div class="auth-shell">
+<div class="auth-shell" data-live="who">
   <div class="card auth-card">
     <div class="auth-hero"><span class="auth-hero__icon">{% include 'storefront/icon.html' with name='user' %}</span><h1 class="auth-title auth-title--tight">{% block auth_title %}{% endblock %}</h1>{% include 'accounts/_auth_art.html' %}</div>
+    <div id="auth-step">
     {% block auth_intro %}{% endblock %}
 
     {% comment %}Set by a redirect after a plain form post, such as a code resent without JavaScript.{% endcomment %}
@@ -28,8 +29,15 @@ long for Persian at 17px.
     {% endif %}
 
     {% block auth_body %}{% endblock %}
+    </div>
   </div>
   {% block auth_after %}{% endblock %}
 </div>
 </div>
+{% endblock %}
+
+{# On both steps: the number's page goes on to the code's in place, and a script inserted that way never runs. #}
+{% block scripts %}
+<script src="{% static 'js/code-cells.js' %}" defer></script>
+<script src="{% static 'js/login-code.js' %}" defer></script>
 {% endblock %}

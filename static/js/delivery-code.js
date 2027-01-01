@@ -9,8 +9,7 @@
   if (handed) history.replaceState(null, '', location.pathname + location.search);
   function start() {
     var form = document.querySelector('form[data-code-card]');
-    if (!form || !window.codeCells || form.hasAttribute('data-cells-ready')) return;
-    form.setAttribute('data-cells-ready', '');
+    if (!form || !window.codeCells || form.hasAttribute('data-cells')) return;
     var card = form.getAttribute('data-code-card');
     var errorBox = form.querySelector('.field__error');
     var busy = false;

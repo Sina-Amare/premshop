@@ -1,13 +1,15 @@
 {% if delivery_rows %}
 <section class="card order-card" id="order-delivery" aria-labelledby="order-delivery-title">
 <h2 id="order-delivery-title">اطلاعات تحویل</h2>
-{% for message in messages %}{% if "order-delivery" in message.tags %}{% include 'storefront/notice.html' with tone=message.level_tag body=message css='form-feedback' live=True only %}{% endif %}{% endfor %}
+<template id="delivery-ahead" data-slot="delivery-said">{% include "accounts/_code_sending.html" with css="form-feedback" only %}</template>
+<div id="delivery-said"></div>
+<!--said-->{% for message in messages %}{% if "order-delivery" in message.tags %}{% include 'storefront/notice.html' with tone=message.level_tag body=message css='form-feedback' live=True only %}{% endif %}{% endfor %}<!--/said-->
 {% if delivery_error %}{% include 'storefront/notice.html' with tone='error' body=delivery_error css='form-feedback' live=True only %}{% endif %}
 {% if delivery_ready and delivery_confirmed %}{% include 'storefront/notice.html' with tone='success' body='کد تأیید شد. تا ۱۰ دقیقه می‌توانید اطلاعات تحویل را ببینید.' css='form-feedback' live=True only %}
 {% elif delivery_ready %}<div class="delivery-unlock">
 {% if delivery_email or delivery_phone %}<p class="delivery-unlock__lead">{% include "storefront/icon.html" with name="lock" %}برای اینکه فقط خودتان اطلاعات تحویل را ببینید، کدی برایتان می‌فرستیم.</p>
 <ol class="delivery-steps">
-<li><span class="delivery-steps__n" aria-hidden="true">۱</span><form data-in-place method="post" action="{% url 'order-delivery-code' order.order_number %}#order-delivery">{% csrf_token %}
+<li><span class="delivery-steps__n" aria-hidden="true">۱</span><form data-in-place data-ahead="delivery-ahead" method="post" action="{% url 'order-delivery-code' order.order_number %}#order-delivery">{% csrf_token %}
 {% if delivery_email and delivery_phone %}<p>کد را کجا بفرستیم؟</p>{% endif %}
 <div class="delivery-send">{% if delivery_email %}<button type="submit" class="btn btn--secondary" name="channel" value="email">{% include "storefront/icon.html" with name="mail" %}<span>فرستادن کد به ایمیل</span> <bdi dir="ltr">{{ delivery_email }}</bdi></button>{% endif %}{% if delivery_phone %}<button type="submit" class="btn btn--secondary" name="channel" value="sms">{% include "storefront/icon.html" with name="chat" %}<span>فرستادن کد با پیامک</span> <bdi dir="ltr">{{ delivery_phone }}</bdi></button>{% endif %}</div>
 {% if not delivery_email %}<p class="delivery-send__note">برای این سفارش ایمیلی ثبت نشده است.</p>{% endif %}

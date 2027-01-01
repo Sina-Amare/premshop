@@ -1,0 +1,4 @@
+{% comment %}«در حال فرستادن کد…», shown from a <template> the moment a form asks for a code (data-ahead in
+in-place.js) until the server says that it was sent. The step around it has the sizes of the real one.
+Params: to and from, the words before the address and the field that holds it; digits, to write it in Persian.{% endcomment %}
+<p class="notice {{ css }} code-ahead" data-notice="info" role="status" tabindex="-1"><span class="spin" aria-hidden="true"></span><span data-notice-body>در حال فرستادن کد…{% if from %}<br>{{ to }} <bdi dir="ltr" translate="no" data-from="{{ from }}"{% if digits %} data-digits{% endif %}></bdi>{% endif %}</span></p>
