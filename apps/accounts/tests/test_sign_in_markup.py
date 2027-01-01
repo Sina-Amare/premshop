@@ -25,7 +25,7 @@ def test_the_sign_in_pages_have_no_inline_code(client, name):
 
     body = client.get(reverse(name)).content.decode()
 
-    assert 'class="card auth-card"' in body, "positive control: the sign-in card rendered"
+    assert 'class="auth-card"' in body, "positive control: the sign-in card rendered"
     found = {kind: re.findall(pattern, body, re.I) for kind, pattern in INLINE.items()}
     assert {kind: hits for kind, hits in found.items() if hits} == {}
 

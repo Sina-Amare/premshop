@@ -382,9 +382,9 @@ def test_a_session_signed_in_long_ago_signs_in_again_before_it_changes_the_email
 
 
 def test_the_header_account_link_goes_to_login_when_signed_out(client):
-    body = client.get(reverse("login-code")).content.decode()
+    body = client.get(reverse("faq")).content.decode()
 
-    assert f'class="v-account" href="{reverse("login-code")}"' in body
+    assert f'class="v-account" href="{reverse("login-code")}?next={reverse("faq")}"' in body
     # Labelled, not a bare pictogram: a first-time visitor has to be able to
     # see where signing up happens without decoding a glyph.
     assert "ورود | ثبت‌نام" in body

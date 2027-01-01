@@ -339,10 +339,16 @@ def test_every_field_has_an_edge_a_low_vision_reader_can_find(browser, live_serv
             cell.className = 'otp__cell';
             document.querySelector('main').append(cell);
             const field = document.querySelector('main .field__input');
-            const search = document.querySelector('.v-search input');
             return {
                 field: [css(field).borderTopColor, css(field).backgroundColor],
                 cell: [css(cell).borderTopColor, css(cell).backgroundColor],
+            };
+        }""")
+        page.goto(f"{live_server.url}/faq/")
+        colours |= page.evaluate("""() => {
+            const css = (e, pseudo) => getComputedStyle(e, pseudo || null);
+            const search = document.querySelector('.v-search input');
+            return {
                 search: [css(search.closest('form')).borderTopColor, css(search.closest('form')).backgroundColor],
                 placeholder: [css(search, '::placeholder').color, css(search.closest('form')).backgroundColor],
             };
@@ -391,6 +397,8 @@ def test_a_focused_field_is_ringed_at_three_to_one(browser, live_server, shop):
         }""")
         rings = {}
         for selector in ("main .field__input", "main .otp__cell", ".v-search input"):
+            if selector == ".v-search input":  # the sign-in page has no search
+                page.goto(f"{live_server.url}/faq/")
             field = page.locator(selector).first
             field.focus()
             page.wait_for_timeout(400)  # the border's colour is a transition

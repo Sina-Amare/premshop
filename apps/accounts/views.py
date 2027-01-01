@@ -21,6 +21,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from apps.accounts import otp, services, telegram
 from apps.accounts.forms import ChannelForm, CodeForm, PhoneForm, ProfileForm
 from apps.accounts.models import User
+from apps.catalog.models import Product
 from apps.core import ratelimit
 from apps.core.formatting import to_persian_digits
 from apps.orders.selectors import current_order, customer_summary
@@ -136,7 +137,7 @@ def login_code_request(request: HttpRequest) -> HttpResponse:
     return render(
         request,
         "accounts/login_code_request.html",
-        {"form": form, "next": _safe_next(request)},
+        {"form": form, "next": _safe_next(request), "shop_marks": _shop_marks()},
         status=503 if status == 503 else 200,
     )
 
@@ -211,8 +212,19 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
             "next": request.session.get(PENDING_NEXT_KEY) or reverse("account"),
             "channel": request.session.get(PENDING_CHANNEL_KEY, "sms"),
             "telegram_bot_url": telegram.bot_url(),
+            "shop_marks": _shop_marks(),
         },
     )
+
+
+def _shop_marks() -> list[Product]:
+    """The logos on the shelves of the sign-in page's little shop: services on sale, each brand
+    once (chatgpt-go and chatgpt-plus share a logo)."""
+    marked = Product.objects.public().exclude(image="").exclude(image=None)
+    marks: dict[str, Product] = {}
+    for product in marked.only("slug", "image", "brand_colour").order_by("created_at", "id"):
+        marks.setdefault(product.slug.partition("-")[0], product)
+    return list(marks.values())[:3]
 
 
 def _wants_json(request: HttpRequest) -> bool:
