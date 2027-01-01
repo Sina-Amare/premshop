@@ -1,6 +1,8 @@
 # ADR-0039 — The server, its relay, and what reaches either
 
-**Status:** Accepted · 2026-12-25
+**Status:** Accepted · 2026-12-25 · amended 2027-01-01
+
+**Amendment — 2027-01-01: the relay opens the road.** On the night of 2026-12-31 most connections from the shop's server to servers abroad began to hang after the greeting: of 238 packets it sent on the stalled ones, 4 arrived. Another port, TLS 1.2, smaller packets and SSH from the shop's server failed alike. So the relay now calls the shop's server and keeps one SSH connection open, inside TLS, on which the shop's server reaches the proxy; it passed 300 of 300 where the old road passed 12 of 60. SSH without the TLS around it passed none. This replaces the road in *The relay* below. What was said against SSH is met this way: the relay's key opens one address to listen on and no shell, port 8443 answers the relay alone, and from outside the login is a TLS connection. The relay has no open port but its SSH.
 
 **Context.** One person rents the server and sets it up once, perhaps again in a hurry after a loss. It stands inside Iran, close to the customers and to SMS.ir. From there Telegram, some suppliers and the monitor may be out of reach, and Docker's own package source may refuse its address.
 
@@ -15,7 +17,7 @@
 *The relay.* A small server abroad carries the calls that the shop's cannot make.
 
 - It leads to a list of hosts and nowhere else, and only the shop's server reaches it.
-- A plain proxy would name each host in clear text on the way out of the country, where a filter reads it. So the road between the two servers is TLS (stunnel), and the proxy (tinyproxy) listens on the relay's own loopback.
+- A plain proxy would name each host in clear text on the way out of the country, where a filter reads it. So the road between the two servers is TLS (stunnel), and the proxy (tinyproxy) listens on the relay's own loopback. Since 2027-01-01 it is the relay that opens it (the amendment above).
 - To the site it is an ordinary `HTTPS_PROXY`, at an address that the containers and the server share. What the site says to Telegram stays encrypted end to end; the relay sees names, not contents.
 - SMS and mail do not take it. A supplier can be named in `NO_PROXY`.
 

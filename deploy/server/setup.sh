@@ -7,10 +7,13 @@
 #   scp deploy/server/setup.sh root@<relay>:
 #   ssh root@<relay> bash setup.sh relay <shop server's address> [<supplier's host>...]
 #
-# Then the shop's server, from its checkout in /opt/premshop. The certificate is the relay's
-# /etc/stunnel/relay.pem, which is no secret; without the last two everything is called directly.
+# Then the shop's server, from its checkout in /opt/premshop. The key is the relay's
+# /home/road/.ssh/main.pub; without the last two everything is called directly.
 #
-#   bash deploy/server/setup.sh main [<relay's address> <relay's certificate>]
+#   bash deploy/server/setup.sh main [<relay's address> <relay's key>]
+#
+# It then waits for its own /etc/stunnel/back.pem to be copied to the same place on the relay.
+# Neither file is a secret.
 #
 # It may run again at any time: it puts its own settings back and leaves the environment file, the
 # certificates, the packages and the shop as they are. It turns passwords off for SSH, and stops
@@ -26,6 +29,8 @@ LEADS_TO=(
 # nginx holds 4096 in all.
 CONNECTIONS_PER_ADDRESS=200
 SETTINGS=/etc/premshop
+# The proxy as the shop's server and its containers see it: Docker's own address.
+PROXY=172.17.0.1:3128
 
 say() { echo "setup: $*"; }
 fail() {
@@ -193,47 +198,124 @@ END
     systemctl --quiet enable systemd-time-wait-sync
 }
 
-# A proxy for the host and the containers. What it carries leaves inside TLS that only the relay
-# can end, so that the names in it are read by nobody on the way.
-road_to_relay() {
-    put $SETTINGS/relay.pem <"$2"
-    put /etc/stunnel/premshop.conf <<END
-foreground = yes
-client = yes
-sslVersionMin = TLSv1.3
+# The relay opens the road, not the shop's server: what this one sends on a connection of its own
+# to a server abroad can get lost after the greeting, and then nothing in the tunnel helps (ADR-0039).
+# It is SSH inside TLS, so a filter on the way reads neither SSH nor the names in it.
+road_account() {
+    id road >/dev/null 2>&1 \
+        || useradd --system --create-home --shell /usr/sbin/nologin road
+    install -d --mode 700 --owner road --group road /home/road/.ssh
+}
 
-[relay]
-accept = 172.17.0.1:3128
-connect = $1:443
-CAfile = $SETTINGS/relay.pem
-verifyPeer = yes
-# A greeting without a name looks like no browser's.
-sni = relay.premshop.ir
-END
-    put /etc/systemd/system/stunnel@premshop.service.d/premshop.conf <<'END'
-[Unit]
-# Its address is Docker's.
-After=docker.service
-
+# The settings of the TLS around it come on stdin.
+road_tls() {
+    put /etc/stunnel/back.conf
+    put /etc/systemd/system/stunnel@back.service.d/premshop.conf <<'END'
 [Service]
 Restart=always
 RestartSec=5
 END
     systemctl daemon-reload
-    systemctl --quiet enable stunnel@premshop
-    systemctl restart stunnel@premshop
-    sed --in-place 's|^\(# \)\?HTTPS_PROXY=.*|HTTPS_PROXY=http://172.17.0.1:3128|' $SETTINGS/shop.env
-    # systemd calls it started a moment before it listens.
-    timeout 20 bash -c 'until : </dev/tcp/172.17.0.1/3128; do sleep 1; done' 2>/dev/null || true
+    # The road of before 2027, which the shop's server opened: both would want the same port there.
+    systemctl --quiet disable --now stunnel@premshop 2>/dev/null || true
+    systemctl --quiet enable stunnel@back
+    systemctl restart stunnel@back
+}
+
+road_from_relay() {
+    local key port
+    key=$(head --lines 1 "$1")
+    port=$(sshd -T | sed -n '0,/^port /s/^port //p')
+    road_account
+    # All that the key opens: one address to listen on here. No shell, and no way to this server.
+    put /home/road/.ssh/authorized_keys 600 <<END
+restrict,port-forwarding,permitlisten="$PROXY",from="127.0.0.1" $key
+END
+    chown road:road /home/road/.ssh/authorized_keys
+    put /etc/ssh/sshd_config.d/90-premshop-road.conf <<'END'
+Match User road
+    AllowTcpForwarding remote
+    AllowStreamLocalForwarding no
+    GatewayPorts clientspecified
+    ClientAliveInterval 15
+    ClientAliveCountMax 3
+Match all
+END
+    sshd -t
+    systemctl try-reload-or-restart ssh
+    if [ ! -e /etc/stunnel/back.pem ]; then
+        (umask 077 && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -days 7300 -subj /CN=road -keyout /etc/stunnel/back.key -out /etc/stunnel/back.pem) \
+            2>/dev/null
+    fi
+    road_tls <<END
+foreground = yes
+sslVersionMin = TLSv1.3
+setuid = stunnel4
+setgid = stunnel4
+
+[back]
+accept = 8443
+connect = 127.0.0.1:$port
+cert = /etc/stunnel/back.pem
+key = /etc/stunnel/back.key
+END
+    sed --in-place "s|^\(# \)\?HTTPS_PROXY=.*|HTTPS_PROXY=http://$PROXY|" $SETTINGS/shop.env
+    say "the relay needs /etc/stunnel/back.pem from here, in the same place; waiting for its call"
+    timeout 600 bash -c "until : </dev/tcp/${PROXY/://}; do sleep 1; done" 2>/dev/null \
+        || say "the relay has not called in ten minutes"
     local host
     for host in "${LEADS_TO[@]}"; do
-        if curl --silent --show-error --output /dev/null --max-time 20 --proxy http://172.17.0.1:3128 \
+        if curl --silent --show-error --output /dev/null --max-time 20 --proxy http://$PROXY \
             "https://$host/"; then
             say "through the relay: $host answers"
         else
             say "through the relay: NO ANSWER from $host"
         fi
     done
+}
+
+road_to_shop() {
+    road_account
+    [ -e /home/road/.ssh/main ] \
+        || runuser --user road -- ssh-keygen -q -t ed25519 -N '' -C relay -f /home/road/.ssh/main
+    road_tls <<END
+foreground = yes
+client = yes
+sslVersionMin = TLSv1.3
+
+[back]
+accept = 127.0.0.1:8443
+connect = $1:8443
+CAfile = /etc/stunnel/back.pem
+verifyPeer = yes
+# A greeting without a name looks like no browser's.
+sni = relay.premshop.ir
+END
+    # It asks for no host key: the certificate has already shown who answers. Until Docker has made
+    # its address on the other side, or while an old call still holds the port, it tries again.
+    put /etc/systemd/system/premshop-road.service <<END
+[Unit]
+Description=The road that the relay opens to the shop's server
+Wants=network-online.target
+After=network-online.target stunnel@back.service
+StartLimitIntervalSec=0
+
+[Service]
+User=road
+ExecStart=/usr/bin/ssh -N -F none -i /home/road/.ssh/main -p 8443 -R $PROXY:127.0.0.1:8888 \\
+    -o BatchMode=yes -o ConnectTimeout=10 -o ExitOnForwardFailure=yes -o IdentitiesOnly=yes \\
+    -o LogLevel=ERROR -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \\
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null road@127.0.0.1
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target
+END
+    systemctl daemon-reload
+    systemctl --quiet enable premshop-road
+    systemctl restart premshop-road
 }
 
 shop_folders() {
@@ -267,7 +349,15 @@ main_server() {
     local checkout
     checkout=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
     [ "$checkout" = /opt/premshop ] || fail "the checkout belongs in /opt/premshop, not $checkout"
-    [ $# -eq 0 ] || [ -r "${2:-}" ] || fail "with the relay's address goes its certificate"
+    local relay=''
+    if [ $# -gt 0 ]; then
+        [[ $(head --lines 1 "${2:-}" 2>/dev/null) == ssh-ed25519\ * ]] \
+            || fail "with the relay's address goes its key, /home/road/.ssh/main.pub over there"
+        relay="        ip saddr $1 tcp dport 8443 accept"
+    elif [ -e /etc/stunnel/back.conf ]; then
+        # Without its address the port it calls would be shut.
+        fail "a relay calls this server: say its address and its key again"
+    fi
     key_was_used
     docker_settings
     packages ca-certificates certbot curl docker.io docker-compose-v2 fail2ban git nftables \
@@ -275,11 +365,12 @@ main_server() {
     only_keys_open_ssh
     firewall "        # The set counts each address that has connections open, and forgets the others.
         ip version 4 tcp dport { 80, 443 } ct state new add @visitors { ip saddr ct count over $CONNECTIONS_PER_ADDRESS } drop
-        ip version 4 tcp dport { 80, 443 } accept"
+        ip version 4 tcp dport { 80, 443 } accept
+$relay"
     upkeep
     shop_folders "$checkout"
-    [ $# -eq 0 ] || road_to_relay "$1" "$2"
-    say "ready. SSH takes keys alone; it and the ports 80 and 443 are open, and nothing else"
+    [ $# -eq 0 ] || road_from_relay "$2"
+    say "ready. SSH takes keys alone; it and the ports 80 and 443 are open${relay:+, and 8443 to the relay}"
     say "next: fill in $SETTINGS/shop.env, then . $SETTINGS/settings and scripts/environment.py check"
 }
 
@@ -288,10 +379,10 @@ relay_server() {
     local shop=$1
     shift
     key_was_used
-    packages ca-certificates curl fail2ban nftables openssl python3-systemd stunnel4 \
-        systemd-timesyncd tinyproxy unattended-upgrades
+    packages ca-certificates curl fail2ban nftables python3-systemd stunnel4 systemd-timesyncd \
+        tinyproxy unattended-upgrades
     only_keys_open_ssh
-    firewall "        ip saddr $shop tcp dport 443 accept"
+    firewall ""
     upkeep
     printf '^%s$\n' "${LEADS_TO[@]}" "$@" | sed 's/\./\\./g' | put /etc/tinyproxy/leads-to
     put /etc/tinyproxy/tinyproxy.conf <<'END'
@@ -309,34 +400,12 @@ DisableViaHeader Yes
 Syslog On
 LogLevel Notice
 END
-    if [ ! -e /etc/stunnel/relay.pem ]; then
-        (umask 077 && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-            -days 7300 -subj /CN=relay -keyout /etc/stunnel/relay.key -out /etc/stunnel/relay.pem) \
-            2>/dev/null
-    fi
-    put /etc/stunnel/premshop.conf <<'END'
-foreground = yes
-sslVersionMin = TLSv1.3
-setuid = stunnel4
-setgid = stunnel4
-
-[relay]
-accept = 443
-connect = 127.0.0.1:8888
-cert = /etc/stunnel/relay.pem
-key = /etc/stunnel/relay.key
-END
-    put /etc/systemd/system/stunnel@premshop.service.d/premshop.conf <<'END'
-[Service]
-Restart=always
-RestartSec=5
-END
-    systemctl daemon-reload
-    systemctl --quiet enable tinyproxy stunnel@premshop
-    systemctl restart tinyproxy stunnel@premshop
-    say "ready. The shop's server alone reaches the relay, which leads to:"
+    systemctl --quiet enable tinyproxy
+    systemctl restart tinyproxy
+    road_to_shop "$shop"
+    say "ready. Nothing but SSH is open. It calls the shop's server, and leads it to:"
     printf '  %s\n' "${LEADS_TO[@]}" "$@"
-    say "next: copy /etc/stunnel/relay.pem from here to the shop's server"
+    say "next: copy /home/road/.ssh/main.pub from here to the shop's server"
 }
 
 setup() {
