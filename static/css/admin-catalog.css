@@ -60,7 +60,7 @@ html body .field-line__head label.required::after { color: var(--panel-danger); 
 .form-section[data-inline-type="tabular"] td input[type="text"] { min-block-size: 44px; }
 /* A value that only shows stands on the line of the text in the box beside it. */
 .form-section .field-line .readonly { padding-block: 10px; line-height: 1.7; }
-.form-section .field-line :is(input, select, textarea) { max-inline-size: 100%; }
+.form-section .field-line :is(input, select, textarea) { max-inline-size: 100%; scroll-margin-block-start: 88px; }
 .form-section .field-line > .grow > :is(input:not([type="checkbox"]), select, textarea) { inline-size: 100%; }
 /* Unfold stops a box, or the wrapper it puts around one, short of the column. */
 html body .form-section .field-line .max-w-2xl { max-inline-size: none; }

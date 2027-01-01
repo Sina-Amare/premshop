@@ -24,7 +24,7 @@ from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
 from apps.catalog import supplier_watch
-from apps.catalog.admin_guide import choose_supplier_url, manage_supply_url
+from apps.catalog.admin_guide import GROUPS, choose_supplier_url, manage_supply_url
 from apps.catalog.models import Plan, Product
 from apps.core.formatting import format_countdown, panel_join, panel_toman, to_panel_digits
 from apps.core.panel_links import page_address
@@ -210,14 +210,21 @@ def _counted(text: str, count: int) -> str:
 
 
 def missing_cell(product: Product, url: str) -> SafeString:
-    """What the product still lacks, linked to the steps on its form."""
-    count = len(product.publish_findings())
-    if not count:
+    """What the product still lacks, linked to the first of it on its form. The guide there says
+    why, and leads to the rest."""
+    found = product.publish_findings()
+    if not found:
         return format_html('<span class="is-nothing">{}</span>', gettext("ندارد"))
+    row, field, _message = found[0]
+    if row is product and field != "plans":
+        place = f"id_{field}"
+    else:
+        place = GROUPS.get(type(row), "plans-group")
     return format_html(
-        '<a class="cell-link" href="{}">{}</a>',
+        '<a class="cell-link" href="{}#{}">{}</a>',
         url,
-        _counted(gettext("%(count)s مورد ناقص"), count),
+        place,
+        _counted(gettext("%(count)s مورد ناقص"), len(found)),
     )
 
 

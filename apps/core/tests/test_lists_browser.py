@@ -367,12 +367,11 @@ def test_a_picture_that_is_missing_leaves_the_letter_of_the_name(open_panel: Ope
     assert mark.evaluate("e => getComputedStyle(e, '::before').content") == '"P"'
 
 
-def test_the_way_to_what_is_missing_opens_the_form_at_its_top(open_panel: Open, shop: None):
+def test_the_way_to_what_is_missing_opens_it_with_the_guide_in_view(open_panel: Open, shop: None):
+    """At the form's top the click seemed to do nothing; the guide beside the field says why."""
     page = open_panel(PRODUCTS)
-    with page.expect_navigation():
-        page.locator("#result_list .field-missing a").first.click(no_wait_after=True)
-    page.wait_for_load_state("load")
+    page.locator("#result_list .field-missing a").first.click()
 
-    assert page.evaluate("scrollY") == 0
-    guide = page.locator("#form-guide").bounding_box()
-    assert guide and 0 <= guide["y"] < 900, "the guide is on the first screen"
+    expect(page.locator(":target")).to_be_in_viewport()
+    expect(page.locator("#form-guide h2")).to_be_in_viewport()
+    expect(page.locator("#form-guide .form-guide__gaps a").first).to_be_in_viewport()

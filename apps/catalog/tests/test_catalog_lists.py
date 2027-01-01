@@ -30,6 +30,7 @@ from apps.catalog.models import (
     PlanSupplierLink,
     Product,
     ProductQuestion,
+    ProductSection,
     ProductSpec,
     SupplierSnapshot,
 )
@@ -86,7 +87,7 @@ def test_two_products_of_one_name_are_told_apart(client, operator, catalogue):  
         assert len(set(rows)) == 2, rows
 
 
-def test_a_product_row_says_what_is_missing_and_opens_the_steps(
+def test_a_product_row_says_what_is_missing_and_opens_the_first_of_it(
     client, operator, catalogue  # noqa: F811
 ):
     ProductSpec.objects.create(product=catalogue["live"], title="نوع", value="اشتراکی")
@@ -98,10 +99,32 @@ def test_a_product_row_says_what_is_missing_and_opens_the_steps(
     missing = cell(body, "missing", 'class="field-product')
     assert words(missing) == "۲ مورد ناقص"
     target = urlsplit(link(missing))
-    assert target.fragment == "", "the form opens at its top, with the guide in view"
+    assert target.fragment == "id_aliases"
     assert parse_qs(target.query)["_changelist_filters"] == ["q=dra"]
     whole = client.get(reverse(PRODUCTS), {"q": "live"}).content.decode()
     assert words(cell(whole, "missing", 'class="field-product')) == "ندارد"
+
+
+@pytest.mark.parametrize(
+    "plan, section, place",
+    [
+        ({"is_available": False}, "متن", "plans-group"),
+        ({"input_type": "unreviewed", "telegram_required": None}, "متن", "plans-group"),
+        ({}, "[تصمیم مالک]", "sections-group"),
+    ],
+)
+def test_what_is_missing_in_a_row_of_the_product_opens_those_rows(
+    client, operator, catalogue, plan, section, place  # noqa: F811
+):
+    product = catalogue["live"]
+    Plan.objects.filter(product=product).update(**{"is_available": True} | plan)
+    ProductSection.objects.create(product=product, kind="benefits", title="امکانات", body=section)
+
+    body = client.get(reverse(PRODUCTS), {"q": "live"}).content.decode()
+
+    target = link(cell(body, "missing", 'class="field-product'))
+    assert urlsplit(target).fragment == place
+    assert f'id="{place}"' in client.get(target).content.decode()
 
 
 @pytest.mark.parametrize(
