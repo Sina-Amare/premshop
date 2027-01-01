@@ -1,6 +1,6 @@
 # ADR-0039 — The server, its relay, and what reaches either
 
-**Status:** Accepted · 2026-12-25
+**Status:** Accepted · 2026-12-25 · amended 2027-01-01
 
 **Context.** One person rents the server and sets it up once, perhaps again in a hurry after a loss. It stands inside Iran, close to the customers and to SMS.ir. From there Telegram, some suppliers and the monitor may be out of reach, and Docker's own package source may refuse its address.
 
@@ -15,7 +15,8 @@
 *The relay.* A small server abroad carries the calls that the shop's cannot make.
 
 - It leads to a list of hosts and nowhere else, and only the shop's server reaches it.
-- A plain proxy would name each host in clear text on the way out of the country, where a filter reads it. So the road between the two servers is TLS (stunnel), and the proxy (tinyproxy) listens on the relay's own loopback.
+- A plain proxy would name each host in clear text to filters on the way. So the road is TLS (stunnel), and the proxy (tinyproxy) listens on the relay's own loopback.
+- Since 2027-01-01 the relay opens it, with SSH inside: most of what the shop's server sent on connections of its own got lost. The relay's key opens one address there, no shell.
 - To the site it is an ordinary `HTTPS_PROXY`, at an address that the containers and the server share. What the site says to Telegram stays encrypted end to end; the relay sees names, not contents.
 - SMS and mail do not take it. A supplier can be named in `NO_PROXY`.
 
@@ -23,7 +24,7 @@
 
 *The environment file.* `scripts/environment.py new` writes it once from `.env.example` with every secret that nobody has to know. `check` names what is left, and prints no value.
 
-**Alternatives.** *Ansible or another tool:* one more thing to install and learn, for two servers. *ufw with Docker's own chain:* two sets of rules that each change the other. *A VPN between the servers:* it reaches the whole server, and its protocols are the first to be blocked. *SSH as the tunnel:* the relay would hold an account for the shop's server, and a login that lasts for weeks stands out. *The whole shop abroad:* SMS.ir and the payment gateways expect calls from inside the country. *A certificate by a DNS record:* the registrar's key would have to lie on the server. *Email on each failed renewal:* the alarm already tells of a certificate two weeks before its end.
+**Alternatives.** *Ansible or another tool:* one more thing to install and learn, for two servers. *ufw with Docker's own chain:* two sets of rules that each change the other. *A VPN between the servers:* it reaches the whole server, and its protocols are the first to be blocked. *SSH without TLS:* none got through. *The whole shop abroad:* SMS.ir and the payment gateways expect calls from inside the country. *A certificate by a DNS record:* the registrar's key would have to lie on the server. *Email on each failed renewal:* the alarm already tells of a certificate two weeks before its end.
 
 **Consequences.** Two servers to pay for and to rent again after a loss; without the relay the shop sells, sends its SMS and mail, and only Telegram, the suppliers' lists and the alarm stop. A shop that nobody deployed for months still gets its system's fixes, and may be away for a minute at 04:45. The images' fixes come only with a deploy.
 

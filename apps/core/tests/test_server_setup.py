@@ -75,7 +75,7 @@ def test_nothing_changes_before_the_key_is_proven(mode):
 
 
 def test_the_firewall_stands_before_dockers_and_leaves_its_rules_alone():
-    rules = written("$SETTINGS/firewall.nft")
+    rules = written("$SETTINGS/firewall.new")
     # Docker leads its published ports on at the same hook, at priority dstnat, which is later.
     assert "type filter hook prerouting priority mangle; policy drop;" in rules
     assert "flush" not in rules
@@ -84,14 +84,44 @@ def test_the_firewall_stands_before_dockers_and_leaves_its_rules_alone():
     }
 
 
-def test_only_ssh_and_the_web_are_open_and_the_relay_only_to_the_shop():
+def test_only_ssh_and_the_web_are_open_and_one_port_to_the_relay_alone():
     opened = [line.strip() for line in TEXT.splitlines() if re.search(r"dport .* accept", line)]
     assert opened == [
         "udp dport { 68, 546 } accept",
         "tcp dport { $ssh } accept",
-        'ip version 4 tcp dport { 80, 443 } accept"',
-        'firewall "        ip saddr $shop tcp dport 443 accept"',
+        'relay="        ip saddr $1 tcp dport 8443 accept"',
+        "ip version 4 tcp dport { 80, 443 } accept",
     ]
+
+
+def test_the_relays_key_opens_one_address_on_the_shops_server_and_nothing_else():
+    [port] = re.findall(r"^PROXY=(.+)$", TEXT, re.M)
+    [key] = written("/home/road/.ssh/authorized_keys 600").splitlines()
+    assert key.startswith('restrict,port-forwarding,permitlisten="$PROXY",from="127.0.0.1" ')
+    account = written("/etc/ssh/sshd_config.d/90-premshop-road.conf").splitlines()
+    assert account[0] == "Match User road" and account[-1] == "Match all"
+    assert {"AllowTcpForwarding remote", "AllowStreamLocalForwarding no"} <= {
+        line.strip() for line in account
+    }
+    # The site asks at the address where the relay listens.
+    assert "HTTPS_PROXY=http://$PROXY|" in TEXT and port == "172.17.0.1:3128"
+    assert "-R $PROXY:127.0.0.1:8888 " in written("/etc/systemd/system/premshop-road.service")
+
+
+def test_rules_that_nft_refuses_never_replace_the_ones_in_use():
+    checked = TEXT.index("nft --check --file $SETTINGS/firewall.new")
+    assert checked < TEXT.index("mv $SETTINGS/firewall.new $SETTINGS/firewall.nft")
+
+
+@pytest.mark.parametrize("address", ["relay.example", "10.9.0", "2001:db8::1", "''"])
+def test_the_relay_is_named_by_its_address_alone(tmp_path, address):
+    assert function(f"is_address {address}", tmp_path).returncode == 1
+    assert function("is_address 192.0.2.1", tmp_path).returncode == 0
+
+
+def test_the_shops_server_is_not_set_up_again_without_its_relay():
+    [body] = re.findall(r"(?ms)^main_server\(\) \{\n(.*?)^\}$", TEXT)
+    assert body.index("say its address and its key again") < body.index("key_was_used")
 
 
 def test_the_relay_leads_to_what_the_site_calls_abroad_and_nowhere_near_sms():
