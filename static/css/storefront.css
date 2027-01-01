@@ -563,7 +563,8 @@ tr.snapshot-placeholder{display:table-row}
 .snapshot-placeholder>dt{margin:0}
 .faq>div+div{margin-block-start:16px}
 
-.auth-card + :is(p,div) a,.auth-card :is(.small,.micro) a{border:1px solid #b5c4df;border-radius:4px;padding:2px 5px;background:var(--v-mint);color:var(--v-accent)}
+/* The room around it is for a finger; the line stays by the words. */
+.auth-card + :is(p,div) a,.auth-card :is(.small,.micro) a{--line:color-mix(in oklab,var(--v-accent) 40%,transparent);padding-block:7px;background:linear-gradient(var(--line),var(--line)) 0 calc(100% - 5px)/100% 1px no-repeat;color:var(--v-accent)}
 
 html body .buybox .stepper input.stepper__input:focus{outline:2px solid var(--v-accent);outline-offset:-2px;box-shadow:none}
 
@@ -903,7 +904,6 @@ html[data-motion=off] .pcard__quick:hover .v-icon{transform:none}
 .stepper__btn{inline-size:44px;min-block-size:44px}
 .stepper__input{min-block-size:44px}
 .shelf__all,.buybox__note a,.v-hero__deal{display:inline-flex;align-items:center;min-block-size:44px}
-.auth-card + :is(p,div) a,.auth-card :is(.small,.micro) a{display:inline-flex;align-items:center;min-block-size:32px}
 @media(max-width:760px){
   .v-account{min-height:44px;margin-block:-12px}
   .v-brand{min-height:44px;margin-block:-8px}
@@ -1326,8 +1326,8 @@ svg.stars--big{inline-size:150px;block-size:30px}
   .qa__q{padding:16px 18px}
   .qa__a{padding:0 18px 18px}
 }
-main .v-page-hero .page-head__intro a:any-link{border-color:rgb(255 255 255/.45);background:rgb(255 255 255/.14);color:#fff;font-weight:600;text-decoration:none}
-main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;background:#fff;color:var(--v-accent)}
+main .v-page-hero .page-head__intro a:any-link{border-color:rgb(255 255 255/.55);color:#fff;font-weight:600;text-decoration:none}
+main .v-page-hero--light .page-head__intro a:any-link{color:var(--v-accent)}
 .v-page-hero__mark{inset-block-start:56%}
 @media(min-width:900px){.qa{max-inline-size:none;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
 .v-page-hero--light .v-page-hero__mark{inset-block-start:26px;transform:rotate(-10deg)}
@@ -1873,7 +1873,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .auth-top .v-icon,.auth-foot .v-icon{inline-size:18px;block-size:18px}
 .is-auth main{grid-row:2;position:relative;z-index:2;padding:10px 16px 0}
 /* An answer without a card of its own, such as a refused form, lands here too. */
-.is-auth main>.wrap{max-inline-size:460px;padding:24px 20px;border-radius:22px;background:#fff}
+.is-auth main>div:not(.auth-shell){max-inline-size:460px;padding:24px 20px;border-radius:22px;background:#fff}
 .is-auth .auth-shell{max-inline-size:460px;padding:0}
 .auth-card{padding:24px 20px;border-radius:22px;background:#fff;box-shadow:0 24px 60px rgb(4 8 23/.45)}
 .auth-card .auth-title{margin:0;font:800 26px/1.5 var(--font-head)}
