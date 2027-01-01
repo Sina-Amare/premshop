@@ -12,8 +12,8 @@
 #
 #   bash deploy/server/setup.sh main [<relay's address> <relay's key>]
 #
-# It then waits for its own /etc/stunnel/back.pem to be copied to the same place on the relay.
-# Neither file is a secret.
+# It then waits until its own /etc/stunnel/back.pem is in the same place on the relay, and the relay
+# has read it: systemctl restart stunnel@back. Neither file is a secret.
 #
 # It may run again at any time: it puts its own settings back and leaves the environment file, the
 # certificates, the packages and the shop as they are. It turns passwords off for SSH, and stops
@@ -37,6 +37,8 @@ fail() {
     echo "setup: stopped: $*" >&2
     exit 1
 }
+# A name would not do: the firewall is up before anything can look it up.
+is_address() { [[ $1 =~ ^[0-9]+(\.[0-9]+){3}$ ]]; }
 put() { install -D --mode "${2:-644}" /dev/stdin "$1"; }
 
 # Unless sshd itself says no. (Not through `grep --quiet`: it ends the pipe early, and that counts
@@ -88,7 +90,8 @@ firewall() {
     ssh=$(sshd -T | sed -n 's/^port //p' | paste --serial --delimiters ,)
     # Only when it is on, since switching it off also resets a rule of Docker's.
     [[ $(ufw status 2>/dev/null || true) != *"Status: active"* ]] || ufw --force disable >/dev/null
-    put $SETTINGS/firewall.nft <<END
+    # Checked before it replaces the one that the next start of the server would read.
+    put $SETTINGS/firewall.new <<END
 table inet premshop
 delete table inet premshop
 table inet premshop {
@@ -110,7 +113,8 @@ $1
     }
 }
 END
-    nft --check --file $SETTINGS/firewall.nft
+    nft --check --file $SETTINGS/firewall.new
+    mv $SETTINGS/firewall.new $SETTINGS/firewall.nft
     put /etc/systemd/system/premshop-firewall.service <<END
 [Unit]
 Description=What reaches this server
@@ -223,13 +227,12 @@ END
 }
 
 road_from_relay() {
-    local key port
-    key=$(head --lines 1 "$1")
+    local port
     port=$(sshd -T | sed -n '0,/^port /s/^port //p')
     road_account
     # All that the key opens: one address to listen on here. No shell, and no way to this server.
     put /home/road/.ssh/authorized_keys 600 <<END
-restrict,port-forwarding,permitlisten="$PROXY",from="127.0.0.1" $key
+restrict,port-forwarding,permitlisten="$PROXY",from="127.0.0.1" $1
 END
     chown road:road /home/road/.ssh/authorized_keys
     put /etc/ssh/sshd_config.d/90-premshop-road.conf <<'END'
@@ -261,8 +264,9 @@ cert = /etc/stunnel/back.pem
 key = /etc/stunnel/back.key
 END
     sed --in-place "s|^\(# \)\?HTTPS_PROXY=.*|HTTPS_PROXY=http://$PROXY|" $SETTINGS/shop.env
-    say "the relay needs /etc/stunnel/back.pem from here, in the same place; waiting for its call"
-    timeout 600 bash -c "until : </dev/tcp/${PROXY/://}; do sleep 1; done" 2>/dev/null \
+    say "copy /etc/stunnel/back.pem from here to the same place on the relay, and then, there:" \
+        "systemctl restart stunnel@back. Waiting for its call"
+    timeout --foreground 600 bash -c "until : </dev/tcp/${PROXY/://}; do sleep 1; done" 2>/dev/null \
         || say "the relay has not called in ten minutes"
     local host
     for host in "${LEADS_TO[@]}"; do
@@ -349,9 +353,11 @@ main_server() {
     local checkout
     checkout=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
     [ "$checkout" = /opt/premshop ] || fail "the checkout belongs in /opt/premshop, not $checkout"
-    local relay=''
+    local relay='' key
     if [ $# -gt 0 ]; then
-        [[ $(head --lines 1 "${2:-}" 2>/dev/null) == ssh-ed25519\ * ]] \
+        is_address "$1" || fail "say the relay's address, and then its key"
+        key=$(head --lines 1 "${2:-}" 2>/dev/null) || true
+        [[ $key == ssh-ed25519\ * ]] \
             || fail "with the relay's address goes its key, /home/road/.ssh/main.pub over there"
         relay="        ip saddr $1 tcp dport 8443 accept"
     elif [ -e /etc/stunnel/back.conf ]; then
@@ -369,13 +375,13 @@ main_server() {
 $relay"
     upkeep
     shop_folders "$checkout"
-    [ $# -eq 0 ] || road_from_relay "$2"
+    [ $# -eq 0 ] || road_from_relay "$key"
     say "ready. SSH takes keys alone; it and the ports 80 and 443 are open${relay:+, and 8443 to the relay}"
     say "next: fill in $SETTINGS/shop.env, then . $SETTINGS/settings and scripts/environment.py check"
 }
 
 relay_server() {
-    [[ ${1:-} =~ ^[0-9]+(\.[0-9]+){3}$ ]] || fail "say the address of the shop's server"
+    is_address "${1:-}" || fail "say the address of the shop's server"
     local shop=$1
     shift
     key_was_used

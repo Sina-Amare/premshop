@@ -75,7 +75,7 @@ def test_nothing_changes_before_the_key_is_proven(mode):
 
 
 def test_the_firewall_stands_before_dockers_and_leaves_its_rules_alone():
-    rules = written("$SETTINGS/firewall.nft")
+    rules = written("$SETTINGS/firewall.new")
     # Docker leads its published ports on at the same hook, at priority dstnat, which is later.
     assert "type filter hook prerouting priority mangle; policy drop;" in rules
     assert "flush" not in rules
@@ -106,6 +106,17 @@ def test_the_relays_key_opens_one_address_on_the_shops_server_and_nothing_else()
     # The site asks at the address where the relay listens.
     assert "HTTPS_PROXY=http://$PROXY|" in TEXT and port == "172.17.0.1:3128"
     assert "-R $PROXY:127.0.0.1:8888 " in written("/etc/systemd/system/premshop-road.service")
+
+
+def test_rules_that_nft_refuses_never_replace_the_ones_in_use():
+    checked = TEXT.index("nft --check --file $SETTINGS/firewall.new")
+    assert checked < TEXT.index("mv $SETTINGS/firewall.new $SETTINGS/firewall.nft")
+
+
+@pytest.mark.parametrize("address", ["relay.example", "10.9.0", "2001:db8::1", "''"])
+def test_the_relay_is_named_by_its_address_alone(tmp_path, address):
+    assert function(f"is_address {address}", tmp_path).returncode == 1
+    assert function("is_address 192.0.2.1", tmp_path).returncode == 0
 
 
 def test_the_shops_server_is_not_set_up_again_without_its_relay():
