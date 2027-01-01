@@ -8,7 +8,6 @@ from django import forms
 from django.conf import settings
 
 from apps.accounts import otp
-from apps.accounts.models import User
 from apps.accounts.validators import _MOBILE_FORMAT, normalize_mobile_phone
 
 
@@ -101,21 +100,20 @@ class EmailField(forms.EmailField):
         return str(super().to_python(otp.normalize_digits(value or "")))
 
 
-class ProfileForm(forms.ModelForm):
+class ProfileForm(forms.Form):
     """The part of the account a customer edits: the email order mail goes to.
 
-    Optional, and only a mail address: the phone is the way in, changed through
-    support, so nothing here can move the account to someone else.
+    An account may have none, and it is only a mail address: the phone is the way in,
+    changed through support, so nothing here can move the account to someone else.
     """
 
     email = EmailField(
         label="ایمیل (اختیاری)",
-        required=False,
         max_length=254,
         help_text=(
             "فقط ایمیل Gmail را می‌پذیریم. رسید و اطلاعات سفارش‌های بعدی به ایمیل شما ارسال می‌شود."
         ),
-        error_messages={"invalid": otp.GMAIL_ERROR},
+        error_messages={"invalid": otp.GMAIL_ERROR, "required": "ایمیل Gmail خود را وارد کنید."},
         widget=forms.EmailInput(
             attrs={
                 "class": "field__input",
@@ -126,10 +124,6 @@ class ProfileForm(forms.ModelForm):
             }
         ),
     )
-
-    class Meta:
-        model = User
-        fields = ["email"]
 
     def clean_email(self) -> str:
         return otp.normalize_gmail(self.cleaned_data["email"])

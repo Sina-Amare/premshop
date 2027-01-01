@@ -152,6 +152,10 @@ EMAIL_PREVIEWS: dict[str, dict[str, object]] = {
         "order_number": 14050217,
         "order_url": "https://premshop.ir/account/orders/14050217/",
     },
+    "account_email": {
+        "code": "539271",
+        "account_url": "https://premshop.ir/account/",
+    },
     "purchase_confirmation": {
         "order_number": 14050217,
         "created_at": datetime(2026, 11, 3, 11, 2, tzinfo=UTC),

@@ -1,13 +1,14 @@
-// The order page's delivery code: the shared six cells over the code field. The
-// sixth digit sends it; the row turns green and the delivery section is brought up
-// to date in place, opening the products' show buttons, or it turns red and clears.
+// A code that changes its own card, named in data-code-card: an order's delivery or the
+// account's email. The shared six cells lie over the code field. The sixth digit sends it;
+// the row turns green and the card is brought up to date in place, or it turns red and clears.
 // Without this script the plain field and its button post as before.
 (function () {
   function start() {
-    var form = document.getElementById('delivery-code-form');
+    var form = document.querySelector('form[data-code-card]');
     if (!form || !window.codeCells || form.hasAttribute('data-cells-ready')) return;
     form.setAttribute('data-cells-ready', '');
-    var errorBox = document.getElementById('delivery-code-error');
+    var card = form.getAttribute('data-code-card');
+    var errorBox = form.querySelector('.field__error');
     var busy = false;
     var row = window.codeCells(form, {
       onInput: function () { show(''); },
@@ -34,7 +35,7 @@
           row.confirm(function () {
             var samePage = new URL(data.next, location.href).pathname === location.pathname;
             if (samePage && window.inPlace) {
-              window.inPlace.refresh(data.next, 'order-delivery');
+              window.inPlace.refresh(data.next, card);
               return;
             }
             // The address differs only by its fragment, which would not reload.
@@ -48,7 +49,7 @@
       }).catch(function () {
         // A 503 page or a dropped connection, perhaps after the server used the code: the page
         // asks what the server now holds and never posts the code again.
-        if (window.inPlace) window.inPlace.refresh(location.href, 'order-delivery');
+        if (window.inPlace) window.inPlace.refresh(location.href, card);
         else location.replace(location.pathname + location.search);
       });
     }
@@ -57,7 +58,7 @@
     // address so it stays out of history, and filled in, which sends it.
     var handed = /^#code=(\d{6})$/.exec(location.hash);
     if (handed) {
-      history.replaceState(null, '', location.pathname + location.search + '#order-delivery');
+      history.replaceState(null, '', location.pathname + location.search + '#' + card);
       row.fill(handed[1]);
     }
   }

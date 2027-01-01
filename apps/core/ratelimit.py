@@ -70,6 +70,12 @@ SEARCH_SUGGEST_PER_IP = Limit("search-suggest:ip", times=120, seconds=60)
 # Every Telegram link change emails the account, and that mail draws on the reserve kept
 # for security mail: without a bound, one scripted account could spend it for everyone.
 TELEGRAM_CHANGES_PER_ACCOUNT = Limit("telegram:account", times=5, seconds=24 * 60 * 60)
+# A code goes to any address a customer types, so the address has its own bound beside the
+# account's, and a stranger's inbox is not flooded from several accounts.
+EMAIL_CODE_COOLDOWN = Limit("emailcode:cooldown", times=1, seconds=60)
+EMAIL_CODES_PER_ACCOUNT = Limit("emailcode:account", times=5, seconds=24 * 60 * 60)
+EMAIL_CODES_PER_ADDRESS = Limit("emailcode:address", times=10, seconds=24 * 60 * 60)
+EMAIL_CODES_PER_IP = Limit("emailcode:ip", times=10, seconds=60 * 60)
 TELEGRAM_CONFIRMS_PER_TELEGRAM = Limit("telegram:confirm", times=5, seconds=24 * 60 * 60)
 # Each press of the bot's panel reads the database and makes two Telegram calls.
 TELEGRAM_PANEL_PRESSES = Limit("telegram:panel", times=60, seconds=60)

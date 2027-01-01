@@ -118,19 +118,21 @@ def test_a_form_whose_request_is_lost_keeps_what_was_typed_and_says_so(
 
 
 def test_a_button_that_says_it_is_working_can_be_pressed_again_when_no_answer_came(
-    browser, live_server, buyer
+    browser, live_server, buyer, settings
 ):
+    settings.EMAIL_QUOTA_RESET_DATE = "2026-12-15"
     page = context_for(browser, live_server, buyer, 390).new_page()
     page.goto(live_server.url + reverse("account"))
     try:
-        email = page.locator("main input[name=email]")
+        page.get_by_text("ویرایش ایمیل").click()
+        email = page.locator("main input[name=email]:visible")
         email.fill("after@gmail.com")
         page.route("**/account/", lambda route: route.abort())
-        page.get_by_role("button", name="ذخیره", exact=True).click()
+        page.get_by_role("button", name="فرستادن کد به ایمیل").click()
         expect(page.get_by_role("alert")).to_contain_text("پاسخی از سایت نرسید")
         expect(email).to_have_value("after@gmail.com")
         page.unroute("**/account/")
-        page.get_by_role("button", name="ذخیره", exact=True).click()
-        expect(page.locator("main").get_by_role("status")).to_contain_text("ایمیل ذخیره شد.")
+        page.get_by_role("button", name="فرستادن کد به ایمیل").click()
+        expect(page.locator("main").get_by_role("status")).to_contain_text("کد را به ایمیل")
     finally:
         page.context.close()

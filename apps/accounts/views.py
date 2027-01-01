@@ -9,11 +9,13 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import logout as django_logout
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from apps.accounts import otp, services, telegram
@@ -42,6 +44,7 @@ TELEGRAM_LINK_KEY = "accounts.telegram_link"
 # How long the resend button stays disabled after each send: the server takes one
 # code per number every two minutes, so the button waits as long.
 RESEND_COOLDOWN_SECONDS = 120
+EMAIL_CARD = "#account-email"
 
 WRONG_CODE = "کد ورود اشتباه است یا اعتبارش تمام شده است."
 # The server deletes a code at its fifth wrong guess (otp.MAX_ATTEMPTS).
@@ -336,34 +339,78 @@ def account(request: HttpRequest) -> HttpResponse:
     adding sections that are genuinely different, not by splitting one.
     """
     user = cast(User, request.user)  # @login_required guarantees this
-    # Read before the form, which writes the posted address onto this same object.
-    previous = user.email
-    had_email = bool(previous)
-    form = ProfileForm(request.POST or None, instance=user)
-    if request.method == "POST" and form.is_valid():
-        # The account's address receives the next orders' delivery codes, so only a fresh sign-in
-        # changes it. Removing it counts: the next order's address would take its place.
-        if user.email != previous and not services.signed_in_lately(request):
-            refused = SIGN_IN_TO_CHANGE_EMAIL if user.email else SIGN_IN_TO_REMOVE_EMAIL
-            django_logout(request)
-            messages.info(request, refused)
-            return redirect(f"{reverse('login-code')}?{urlencode({'next': reverse('account')})}")
-        form.save(commit=False).save(update_fields=["email"])
-        if user.email or had_email:
-            saved = "ذخیره شد" if user.email else "حذف شد"
-            messages.success(request, f"ایمیل {saved}.")
-        return redirect(reverse("account"))
+    removing, cancelling = "remove" in request.POST, "cancel" in request.POST
+    typed = request.method == "POST" and not (removing or cancelling)
+    form = ProfileForm(request.POST if typed else None, initial={"email": user.email})
+    if user.email:
+        form.fields["email"].label = "ایمیل جدید"
+    if request.method == "POST":
+        if cancelling:
+            request.session.pop(services.PENDING_EMAIL_KEY, None)
+            return redirect(reverse("account") + EMAIL_CARD)
+        if removing or form.is_valid():
+            email = "" if removing else form.cleaned_data["email"]
+            # The account's address receives the next orders' delivery codes, so only a fresh
+            # sign-in changes it. Removing it counts: the next order's address would take its place.
+            if email != user.email and not services.signed_in_lately(request):
+                refused = SIGN_IN_TO_CHANGE_EMAIL if email else SIGN_IN_TO_REMOVE_EMAIL
+                django_logout(request)
+                messages.info(request, refused)
+                return redirect(
+                    f"{reverse('login-code')}?{urlencode({'next': reverse('account')})}"
+                )
+            if removing:
+                request.session.pop(services.PENDING_EMAIL_KEY, None)
+                if user.email:
+                    user.email, user.email_confirmed = "", False
+                    user.save(update_fields=["email", "email_confirmed"])
+                    messages.success(request, "ایمیل حذف شد.")
+                return redirect(reverse("account") + EMAIL_CARD)
+            if email == user.email and user.email_confirmed:
+                form.add_error("email", "همین ایمیل در حسابتان ثبت شده است.")
+            else:
+                try:
+                    services.send_email_code(request, user, email)
+                except ValidationError as refusal:
+                    form.add_error("email", refusal)
+                else:
+                    return redirect(reverse("account") + EMAIL_CARD)
+    pending = services.pending_email(request)
     current = current_order(user)
     return render(
         request,
         "accounts/account.html",
         {
             "profile_form": form,
+            "pending_email": pending,
+            # Isolated left to right, or the address flips its neighbours inside Persian text.
+            "email_sent": f"کد را به ایمیل \N{LEFT-TO-RIGHT ISOLATE}{pending}"
+            "\N{POP DIRECTIONAL ISOLATE} فرستادیم. اگر پیدایش نکردید، پوشه‌ی Spam را هم ببینید.",
             "section": "profile",
             "current_order": customer_summary(current) if current else None,
             "telegram": _telegram_section(request, user),
         },
     )
+
+
+@sensitive_post_parameters("code")
+@never_cache
+@login_required
+@require_POST
+def account_email_confirm(request: HttpRequest) -> HttpResponse:
+    try:
+        services.confirm_email(request, cast(User, request.user), request.POST.get("code", ""))
+    except ValidationError as refusal:
+        error = " ".join(refusal.messages)
+        # The six cells send the code by fetch and turn green or red on this answer.
+        if _wants_json(request):
+            return JsonResponse({"ok": False, "error": error}, status=400)
+        messages.error(request, error)
+    else:
+        messages.success(request, "ایمیل تأیید و ذخیره شد.")
+        if _wants_json(request):
+            return JsonResponse({"ok": True, "next": reverse("account") + EMAIL_CARD})
+    return redirect(reverse("account") + EMAIL_CARD)
 
 
 def _telegram_section(request: HttpRequest, user: User) -> dict[str, object] | None:

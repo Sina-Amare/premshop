@@ -93,9 +93,10 @@ def test_a_refused_email_is_focused_where_it_is_said(browser, live_server, clien
     try:
         page.goto(live_server.url + reverse("account"))
         page.evaluate("window.stayed = true")
+        page.get_by_text("ویرایش ایمیل").click()
         form = page.locator("form.acct__form").first
         form.locator('input[name="email"]').fill("not-an-email")
-        form.get_by_role("button", name="ذخیره", exact=True).click()
+        form.get_by_role("button", name="فرستادن کد به ایمیل").click()
         error = page.locator("form.acct__form .field__error").first
         expect(error).to_be_focused()
         assert page.evaluate("window.stayed") is True
@@ -197,8 +198,9 @@ def test_an_old_sign_in_is_told_why_it_signs_in_again(
         page = context.new_page()
         page.goto(live_server.url + reverse("account"))
         if action == "email":
-            page.locator("main input[name=email]").fill("after@gmail.com")
-            page.get_by_role("button", name="ذخیره", exact=True).click()
+            page.get_by_text("ویرایش ایمیل").click()
+            page.locator("main input[name=email]:visible").fill("after@gmail.com")
+            page.get_by_role("button", name="فرستادن کد به ایمیل").click()
         else:
             page.get_by_role("button", name="اتصال تلگرام", exact=True).click()
         page.wait_for_url("**/login/code/**")

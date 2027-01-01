@@ -18,19 +18,50 @@
   <a class="btn btn--secondary" href="{% url 'order-detail' current_order.order.order_number %}">مشاهده‌ی سفارش</a>
 </section>
 {% endif %}
-<section class="acct-panel acct-panel--me">
+<section class="acct-panel acct-panel--me" id="account-email">
 <div class="card acct__card">
   {% if request.user.phone %}<div class="fact"><span class="fact__k">شماره‌ی موبایل</span><span class="fact__lead"></span><span class="fact__v"><bdi dir="ltr">{{ request.user.phone|fa_digits }}</bdi></span></div>{% endif %}
+  {% if request.user.email %}<div class="fact"><span class="fact__k">ایمیل</span><span class="fact__lead"></span><span class="fact__v"><bdi dir="ltr" translate="no">{{ request.user.email }}</bdi></span><span class="badge badge--{% if request.user.email_confirmed %}ok{% else %}time{% endif %}">{% if request.user.email_confirmed %}{% include 'storefront/icon.html' with name='check' only %}تأیید شده{% else %}{% include 'storefront/icon.html' with name='clock' only %}تأیید نشده{% endif %}</span></div>{% endif %}
   <div class="fact"><span class="fact__k">تاریخ عضویت</span><span class="fact__lead"></span><span class="fact__v">{{ request.user.date_joined|jalali }}</span></div>
   {% if request.user.phone %}<p class="small acct__hint" data-phone-change>برای تغییر شماره‌ی موبایل به پشتیبانی پیام بدهید.</p>{% endif %}
 </div>
 
-{# The field carries its own label; a heading above it says the same word twice. #}
-<form data-in-place method="post" class="acct__form acct__form--spaced" novalidate>
+{% if pending_email %}
+<div class="acct-email">
+  {# After a refusal the line under the code is the news, so only that one is announced. #}
+  {% if profile_form.errors %}{% include 'storefront/notice.html' with tone='success' body=email_sent only %}{% else %}{% include 'storefront/notice.html' with tone='success' body=email_sent live=True only %}{% endif %}
+  <form method="post" action="{% url 'account-email-confirm' %}" class="acct__form" data-code-card="account-email" novalidate>
+    {% csrf_token %}
+    <label class="field__label" for="email-code">کد تأیید ایمیل</label>
+    <input class="field__input" id="email-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" data-format="digits" required>
+    {% include "accounts/_code_cells.html" %}
+    <p class="field__error" role="alert"{% if not profile_form.errors %} hidden{% endif %}>{{ profile_form.email.errors.0|default:"" }}</p>
+    <button type="submit" class="btn btn--primary">تأیید کد</button>
+  </form>
+  <div class="acct-email__row">
+    <form data-in-place method="post">{% csrf_token %}<input type="hidden" name="email" value="{{ pending_email }}"><button type="submit" class="btn btn--secondary" data-busy="در حال فرستادن…">ارسال دوباره</button></form>
+    <form data-in-place method="post">{% csrf_token %}<input type="hidden" name="cancel" value="1"><button type="submit" class="btn btn--ghost">انصراف</button></form>
+  </div>
+</div>
+{% else %}
+<div class="acct-email">
+{% if request.user.email and not request.user.email_confirmed %}<form data-in-place method="post">
+  {% csrf_token %}<input type="hidden" name="email" value="{{ request.user.email }}">
+  <button type="submit" class="btn btn--primary" data-busy="در حال فرستادن…">تأیید ایمیل</button>
+</form>{% endif %}
+{# A saved address is shown above and folds out to be changed; with none the field is open. #}
+{% if request.user.email %}<details id="email-edit"{% if profile_form.errors %} open{% endif %}><summary class="btn btn--secondary">ویرایش ایمیل</summary>{% endif %}
+<form data-in-place method="post" class="acct__form" novalidate>
   {% csrf_token %}
   {% include "accounts/_field.html" with field=profile_form.email %}
-  <button type="submit" class="btn btn--primary" data-busy="در حال ذخیره…">ذخیره</button>
+  <div class="acct-email__row">
+    <button type="submit" class="btn btn--primary" data-busy="در حال فرستادن…">فرستادن کد به ایمیل</button>
+    {% if request.user.email %}<button type="submit" class="btn btn--ghost" form="email-remove">حذف ایمیل</button>{% endif %}
+  </div>
 </form>
+{% if request.user.email %}<form data-in-place method="post" id="email-remove">{% csrf_token %}<input type="hidden" name="remove" value="1"></form></details>{% endif %}
+</div>
+{% endif %}
 <form method="post" action="{% url 'logout' %}" class="acct__form acct__form--spaced">
   {% csrf_token %}
   <button type="submit" name="everywhere" value="1" class="btn btn--secondary">خروج از همه‌ی دستگاه‌ها</button>
@@ -84,5 +115,5 @@
 </section>
 </div>
 {# Loaded on every visit: the waiting box can arrive in place, and a script inserted that way never runs. #}
-<script src="{% static 'js/telegram-link.js' %}" defer></script>
+<script src="{% static 'js/telegram-link.js' %}" defer></script><script src="{% static 'js/code-cells.js' %}" defer></script><script src="{% static 'js/delivery-code.js' %}" defer></script>
 {% endblock %}

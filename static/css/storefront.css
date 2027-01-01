@@ -1515,12 +1515,22 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 
 .acct-panel{margin-bottom:20px;padding:22px 24px;overflow:hidden;border:1px solid var(--v-line);border-radius:20px;background:#fff}
 .acct-panel .acct__card{margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none}
-.acct-panel--me .acct__card{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
-.acct-panel--me .fact{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px 16px;border:1px solid color-mix(in oklab,var(--v-accent) 18%,white);border-radius:14px;background:var(--v-mint)}
+.acct-panel--me .acct__card{display:flex;flex-wrap:wrap;gap:12px}
+.acct-panel--me .fact{flex:1 1 auto;min-width:min(170px,100%);max-width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px 16px;border:1px solid color-mix(in oklab,var(--v-accent) 18%,white);border-radius:14px;background:var(--v-mint)}
 .acct-panel--me .fact__lead{display:none}
 .acct-panel--me .fact__k{font-size:13px}
 .acct-panel--me .fact__v{font-size:16px;font-weight:700}
 .acct-panel .acct__form--spaced{margin-block:20px 0}
+.acct-panel--me .fact__v bdi{overflow-wrap:anywhere}
+.acct-panel--me .acct__hint{flex:0 0 100%;max-inline-size:none}
+.acct-email{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;margin-block-start:20px}
+.acct-email>:is(details[open],.acct__form,.acct-email__row,.notice){flex-basis:100%;margin:0}
+.acct-email summary{list-style:none;inline-size:fit-content}
+.acct-email summary::-webkit-details-marker{display:none}
+.acct-email details[open]>summary{margin-block-end:16px}
+.acct-email :is(.field,.field__error,.otp){margin-block:0}
+.acct-email .otp{justify-content:flex-end}
+.acct-email__row{display:flex;flex-wrap:wrap;gap:12px}
 .acct-panel .acct__h2{display:flex;align-items:center;gap:10px;margin:-22px -24px 18px;padding:15px 24px;border-bottom:1px solid color-mix(in oklab,var(--v-accent) 16%,white);background:color-mix(in oklab,var(--v-accent) 7%,white);font-size:18px}
 .acct-panel .acct__h2 .v-icon{width:20px;height:20px;color:var(--v-accent)}
 .acct-panel .acct__next{flex-direction:column;align-items:stretch;gap:14px;margin:0;padding:0;border:0;background:none}

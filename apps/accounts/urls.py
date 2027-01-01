@@ -25,6 +25,7 @@ urlpatterns = [
         RedirectView.as_view(pattern_name="account", permanent=False),
         name="account-profile",
     ),
+    path("account/email/confirm/", views.account_email_confirm, name="account-email-confirm"),
     path("account/telegram/", views.account_telegram, name="account-telegram"),
     path("account/telegram/state/", views.account_telegram_state, name="account-telegram-state"),
 ]

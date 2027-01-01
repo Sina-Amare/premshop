@@ -86,13 +86,9 @@ def test_the_checkout_requires_email_instead_of_a_phone_for_an_unreachable_accou
     assert '<label class="field__label" for="id_email">ایمیل</label>' in body
 
 
-def test_the_account_page_shows_the_number_and_edits_the_email(client, phone_only):
+def test_the_account_page_shows_the_number(client, phone_only):
     client.force_login(phone_only)
 
-    client.post(reverse("account"), {"email": "New@Gmail.com"})
-
-    phone_only.refresh_from_db()
-    assert phone_only.email == "new@gmail.com" and phone_only.phone == "09123456789"
     assert "۰۹۱۲۳۴۵۶۷۸۹" in client.get(reverse("account")).content.decode()
 
 
@@ -305,12 +301,12 @@ def test_gm_account_rejects_the_address_in_its_own_field(client, phone_only, ema
     assert phone_only.email == "saved@gmail.com"
 
 
-def test_gm_account_accepts_blank(client, phone_only):
+def test_gm_account_may_have_no_email(client, phone_only):
     phone_only.email = "saved@gmail.com"
     phone_only.save(update_fields=["email"])
     client.force_login(phone_only)
 
-    assert client.post(reverse("account"), {"email": ""}).status_code == 302
+    assert client.post(reverse("account"), {"remove": "1"}).status_code == 302
     phone_only.refresh_from_db()
     assert phone_only.email == ""
 
