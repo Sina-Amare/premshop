@@ -3,6 +3,10 @@
 // the row turns green and the card is brought up to date in place, or it turns red and clears.
 // Without this script the plain field and its button post as before.
 (function () {
+  // The code email's button opens this page with '#code=<digits>': read once as the page loads and
+  // wiped from the address, so it stays out of history and never fills a form asked for later.
+  var handed = /^#code=(\d{6})$/.exec(location.hash);
+  if (handed) history.replaceState(null, '', location.pathname + location.search);
   function start() {
     var form = document.querySelector('form[data-code-card]');
     if (!form || !window.codeCells || form.hasAttribute('data-cells-ready')) return;
@@ -54,14 +58,13 @@
       });
     }
     form.addEventListener('submit', function (e) { e.preventDefault(); submit(); });
-    // The code email's button opens this page with '#code=<digits>': read once, wiped from the
-    // address so it stays out of history, and filled in, which sends it.
-    var handed = /^#code=(\d{6})$/.exec(location.hash);
+    // Filled in, which sends it.
     if (handed) {
       history.replaceState(null, '', location.pathname + location.search + '#' + card);
       row.fill(handed[1]);
     }
   }
   start();
+  handed = null;
   document.addEventListener('content:replaced', start);
 })();

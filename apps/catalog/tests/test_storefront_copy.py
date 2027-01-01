@@ -113,6 +113,8 @@ def said(body: str) -> tuple[str, str]:
 
 
 def offences(text: str, *, written: bool = False) -> list[str]:
+    # Not the sign-in code: the one that confirms an email goes by its own name.
+    text = text.replace("کد تأیید ایمیل", "")
     found = [f"{form}: {why}" for form, pattern, why in PATTERNS if pattern.search(text)]
     if written:
         found += [

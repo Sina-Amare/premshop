@@ -142,6 +142,14 @@ def test_a_change_made_in_another_browser_meanwhile_is_kept(client, user):
     assert saved(user) == ("third@gmail.com", True)
 
 
+def test_checkout_saving_the_same_address_meanwhile_does_not_spoil_the_code(client, user):
+    ask(client)
+    User.objects.filter(pk=user.pk).update(email=NEW, email_confirmed=False)
+
+    assert enter(client, code_sent()).json()["ok"] is True
+    assert saved(user) == (NEW, True)
+
+
 def test_an_address_from_checkout_is_confirmed_without_a_new_sign_in(client, user):
     User.objects.filter(pk=user.pk).update(email_confirmed=False)
     with time_machine.travel(timezone.now(), tick=False) as clock:
@@ -153,6 +161,17 @@ def test_an_address_from_checkout_is_confirmed_without_a_new_sign_in(client, use
 
         assert saved(user) == (OLD, True)
         assert "تأیید نشده" not in page(client)
+
+
+def test_a_code_that_cannot_go_to_the_saved_address_does_not_call_the_address_wrong(client, user):
+    User.objects.filter(pk=user.pk).update(email_confirmed=False)
+    ask(client, OLD)
+    client.post(reverse("account"), {"cancel": "1"})
+
+    body = ask(client, OLD)
+
+    assert "در هر دقیقه فقط یک کد" in body
+    assert 'aria-invalid="true"' not in body and '<details id="email-edit">' in body
 
 
 def test_the_address_the_account_already_has_gets_no_second_code(client):
@@ -217,6 +236,50 @@ def test_one_network_gets_ten_codes_an_hour():
 
     assert len(mail.outbox) == 10
     assert "از این شبکه تا یک ساعت دیگر" in body
+
+
+def test_every_spelling_of_one_gmail_inbox_shares_its_ten():
+    spellings = ["victim", "v.ictim", "vic.tim", "victim+a", '"victim"', r'"vi\ctim"']
+    for number in range(12):
+        customer = Client()
+        customer.force_login(User.objects.create_user(phone=f"0912000{number:04}"))
+        address = f"{spellings[number % 6]}@gmail.com"
+        ask(customer, address, REMOTE_ADDR=f"203.0.113.{number}")
+
+    assert len(mail.outbox) == 10
+
+
+@pytest.mark.parametrize("budget", ["EMAIL_CODES_DAILY_BUDGET", "EMAIL_CODES_MONTHLY_BUDGET"])
+def test_many_accounts_together_leave_the_mail_paid_orders_need(client, monkeypatch, budget):
+    limits = services.ratelimit
+    monkeypatch.setattr(limits, budget, limits.Limit(f"test:{budget}", times=1, seconds=3600))
+    other = Client()
+    other.force_login(User.objects.create_user(phone="09120000099"))
+    ask(other, "first@gmail.com")
+
+    assert "فعلاً نمی‌توانیم کد بفرستیم." in ask(client)
+    assert len(mail.outbox) == 1
+
+
+def test_the_shops_share_leaves_paid_orders_their_part():
+    ordinary_day = email_log.DAILY_LIMIT - email_log.DAILY_RESERVE
+    ordinary_month = email_log.MONTHLY_LIMIT - email_log.MONTHLY_RESERVE
+    codes_day = services.ratelimit.EMAIL_CODES_DAILY_BUDGET.times
+    codes_month = services.ratelimit.EMAIL_CODES_MONTHLY_BUDGET.times
+
+    assert codes_day + email_log.DAILY_UNPAID < ordinary_day
+    # Two of these 30-day windows can fall in one month of the mail allowance.
+    assert 2 * codes_month + email_log.MONTHLY_UNPAID < ordinary_month
+
+
+def test_requests_that_arrive_together_cannot_pass_a_limit(client, monkeypatch):
+    """Each sees room left, and the count decides."""
+    monkeypatch.setattr(services.ratelimit, "remaining", lambda *args: 1)
+    for _ in range(10):
+        services.ratelimit.hit(services.ratelimit.EMAIL_CODES_PER_ADDRESS, "newbuyer")
+
+    assert "برای این ایمیل تا ۲۴ ساعت دیگر" in ask(client)
+    assert not mail.outbox
 
 
 def test_these_codes_stay_out_of_the_reserve_for_delivery_codes_and_alerts():

@@ -80,3 +80,27 @@ def test_the_button_in_the_email_enters_the_code(browser, live_server, settings)
         context.close()
     user.refresh_from_db()
     assert user.email_confirmed
+
+
+def test_an_old_code_in_the_address_is_not_sent_against_a_new_one(browser, live_server, settings):
+    """The email's button opened in a browser that never asked, and the customer asks there."""
+    settings.EMAIL_QUOTA_RESET_DATE = "2026-12-15"
+    user = User.objects.create_user(phone="09120000084")
+    context = context_for(browser, live_server, 390, user)
+    page = context.new_page()
+    try:
+        page.goto(live_server.url + reverse("account") + "#code=123456")
+        page.get_by_label("ایمیل (اختیاری)").fill("new.buyer@gmail.com")
+        page.get_by_role("button", name="فرستادن کد به ایمیل").click()
+        cells = page.locator(".otp__cell")
+        expect(cells.first).to_be_visible()
+        page.wait_for_timeout(500)
+        expect(cells.first).to_have_value("")
+        expect(page.locator("#account-email").get_by_role("alert")).to_have_count(0)
+        assert "code=" not in page.url
+        # The narrowest phone shows all six boxes whole.
+        page.set_viewport_size({"width": 320, "height": 700})
+        card = page.locator("#account-email").bounding_box()
+        assert min(cells.nth(n).bounding_box()["x"] for n in range(6)) > card["x"] + 8
+    finally:
+        context.close()

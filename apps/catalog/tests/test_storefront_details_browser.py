@@ -20,6 +20,7 @@ from apps.catalog.models import Category, Plan, Product, ProductSection
 from apps.cms.models import Page
 from apps.core.tests.test_accessibility_browser import STYLED, context_for
 from apps.core.tests.test_phone_layout_browser import shop as shop
+from apps.core.tests.test_trust_seal import HOST, seal  # noqa: F401
 from apps.orders import services
 from apps.orders.tests.test_paid_cancellation import paid_order
 
@@ -94,6 +95,48 @@ def test_a_picture_beside_a_feature_opens_large_also_without_a_plan(
         page.keyboard.press("Escape")
         expect(sheet).to_be_hidden()
         expect(link).to_be_focused()
+
+
+def test_a_tall_picture_opens_no_smaller_and_from_its_top(
+    browser, live_server, shop, settings, tmp_path
+):
+    settings.MEDIA_ROOT = tmp_path
+    product = Product.objects.public().first()
+    for number, name in enumerate(("first.png", "second.png")):
+        Image.new("RGB", (1080, 2400)).save(tmp_path / name)
+        ProductSection.objects.create(
+            product=product, kind="includes", image=name, image_alt=name, sort_order=number
+        )
+
+    with browser.new_page(viewport={"width": 1366, "height": 768}) as page:
+        page.goto(live_server.url + product.get_absolute_url())
+        for name in ("first.png", "second.png"):
+            link = page.get_by_role("link", name=name)
+            link.scroll_into_view_if_needed()
+            small = link.locator("img").bounding_box()["width"]
+            link.click()
+            body = page.locator(".picture-sheet__body")
+            assert body.locator("img").bounding_box()["width"] >= small
+            assert body.evaluate("el => el.scrollTop") == 0
+            assert body.evaluate("el => { el.scrollTop = 9999; return el.scrollTop; }") > 0
+            page.keyboard.press("Escape")
+
+
+@pytest.mark.usefixtures("seal")
+def test_the_enamad_seal_opens_enamad_from_a_product_page(browser, live_server, shop):
+    """The seal keeps its spare picture under the same name as the pictures that open large."""
+    product = Product.objects.public().first()
+    context = browser.new_context(viewport={"width": 390, "height": 850})
+    try:
+        context.route(f"{HOST}/**", lambda route: route.fulfill(body="enamad"))
+        page = context.new_page()
+        page.goto(live_server.url + product.get_absolute_url())
+        with context.expect_page() as opened:
+            page.locator(".v-footer__seal a").click()
+        assert opened.value.url.startswith(HOST)
+        expect(page.locator("#picture-sheet")).to_be_hidden()
+    finally:
+        context.close()
 
 
 def test_playing_one_product_demo_pauses_the_other_and_range_seeking_works(

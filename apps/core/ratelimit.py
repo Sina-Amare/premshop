@@ -76,6 +76,10 @@ EMAIL_CODE_COOLDOWN = Limit("emailcode:cooldown", times=1, seconds=60)
 EMAIL_CODES_PER_ACCOUNT = Limit("emailcode:account", times=5, seconds=24 * 60 * 60)
 EMAIL_CODES_PER_ADDRESS = Limit("emailcode:address", times=10, seconds=24 * 60 * 60)
 EMAIL_CODES_PER_IP = Limit("emailcode:ip", times=10, seconds=60 * 60)
+# The shop's own share for these codes. The ordinary mail allowance is 180 a day and 900 a month,
+# and paid orders need the rest of it, however many accounts ask.
+EMAIL_CODES_DAILY_BUDGET = Limit("emailcode:daily", times=40, seconds=24 * 60 * 60)
+EMAIL_CODES_MONTHLY_BUDGET = Limit("emailcode:monthly", times=200, seconds=30 * 24 * 60 * 60)
 TELEGRAM_CONFIRMS_PER_TELEGRAM = Limit("telegram:confirm", times=5, seconds=24 * 60 * 60)
 # Each press of the bot's panel reads the database and makes two Telegram calls.
 TELEGRAM_PANEL_PRESSES = Limit("telegram:panel", times=60, seconds=60)

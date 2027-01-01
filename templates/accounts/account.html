@@ -29,13 +29,13 @@
 {% if pending_email %}
 <div class="acct-email">
   {# After a refusal the line under the code is the news, so only that one is announced. #}
-  {% if profile_form.errors %}{% include 'storefront/notice.html' with tone='success' body=email_sent only %}{% else %}{% include 'storefront/notice.html' with tone='success' body=email_sent live=True only %}{% endif %}
+  {% if profile_form.errors or email_refused %}{% include 'storefront/notice.html' with tone='success' body=email_sent only %}{% else %}{% include 'storefront/notice.html' with tone='success' body=email_sent live=True only %}{% endif %}
   <form method="post" action="{% url 'account-email-confirm' %}" class="acct__form" data-code-card="account-email" novalidate>
     {% csrf_token %}
     <label class="field__label" for="email-code">کد تأیید ایمیل</label>
     <input class="field__input" id="email-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" data-format="digits" required>
     {% include "accounts/_code_cells.html" %}
-    <p class="field__error" role="alert"{% if not profile_form.errors %} hidden{% endif %}>{{ profile_form.email.errors.0|default:"" }}</p>
+    <p class="field__error" role="alert"{% if not profile_form.errors and not email_refused %} hidden{% endif %}>{% firstof email_refused profile_form.email.errors.0 %}</p>
     <button type="submit" class="btn btn--primary">تأیید کد</button>
   </form>
   <div class="acct-email__row">
@@ -45,6 +45,7 @@
 </div>
 {% else %}
 <div class="acct-email">
+{% if email_refused %}{% include 'storefront/notice.html' with tone='error' body=email_refused live=True only %}{% endif %}
 {% if request.user.email and not request.user.email_confirmed %}<form data-in-place method="post">
   {% csrf_token %}<input type="hidden" name="email" value="{{ request.user.email }}">
   <button type="submit" class="btn btn--primary" data-busy="در حال فرستادن…">تأیید ایمیل</button>

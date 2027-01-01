@@ -14,6 +14,7 @@ with the panel's password, because a staff session opens the panel.
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import time
 from dataclasses import dataclass, replace
@@ -164,9 +165,16 @@ def pending_email(request: HttpRequest) -> str:
     return str(pending["email"]) if pending.get("expires_at", 0) > time.time() else ""
 
 
+def _gmail_inbox(email: str) -> str:
+    """One name for every spelling of one inbox. A Gmail name is letters and digits alone: dots,
+    quotes and what follows a + change nothing."""
+    return re.sub(r"[^a-z0-9]", "", re.split(r"[+@]", email)[0])
+
+
 def send_email_code(request: HttpRequest, user: User, email: str) -> None:
     """Send `email` the code that makes it the account's address (ADR-0031). The caller has
     checked that the session may change it."""
+    shop_spent = "فعلاً نمی‌توانیم کد بفرستیم. فردا دوباره امتحان کنید."
     budgets = (
         (
             ratelimit.EMAIL_CODES_PER_ACCOUNT,
@@ -175,7 +183,7 @@ def send_email_code(request: HttpRequest, user: User, email: str) -> None:
         ),
         (
             ratelimit.EMAIL_CODES_PER_ADDRESS,
-            email,
+            _gmail_inbox(email),
             "برای این ایمیل تا ۲۴ ساعت دیگر نمی‌توانید کد بگیرید.",
         ),
         (
@@ -183,14 +191,17 @@ def send_email_code(request: HttpRequest, user: User, email: str) -> None:
             ratelimit.client_ip(request),
             "از این شبکه تا یک ساعت دیگر نمی‌توانید کد بگیرید.",
         ),
+        (ratelimit.EMAIL_CODES_DAILY_BUDGET, "shop", shop_spent),
+        (ratelimit.EMAIL_CODES_MONTHLY_BUDGET, "shop", shop_spent),
     )
     for limit, subject, refusal in budgets:
         if not ratelimit.remaining(limit, subject):
             raise ValidationError(refusal)
     if not ratelimit.hit(ratelimit.EMAIL_CODE_COOLDOWN, str(user.pk)):
         raise ValidationError("در هر دقیقه فقط یک کد می‌توانید بگیرید. کمی بعد دوباره امتحان کنید.")
-    for limit, subject, _ in budgets:
-        ratelimit.hit(limit, subject)
+    for limit, subject, refusal in budgets:
+        if not ratelimit.hit(limit, subject):  # others asked in the same moment
+            raise ValidationError(refusal)
     code = otp._new_code()
     try:
         sent = send_templated_email(
@@ -232,8 +243,9 @@ def confirm_email(request: HttpRequest, user: User, code: str) -> None:
         )
     pending = request.session.pop(PENDING_EMAIL_KEY)
     # Only in place of the address it was asked against: another browser may have changed it since,
-    # and this session need not be a fresh one any more.
-    if not User.objects.filter(pk=user.pk, email=pending["instead_of"]).update(
+    # and this session need not be a fresh one any more. Checkout may have saved this very address.
+    replaces = [pending["instead_of"], email]
+    if not User.objects.filter(pk=user.pk, email__in=replaces).update(
         email=email, email_confirmed=True
     ):
         raise ValidationError("ایمیل حسابتان همین حالا عوض شد. برای تغییر دوباره، کد جدید بگیرید.")

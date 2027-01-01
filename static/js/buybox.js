@@ -138,18 +138,20 @@
   if (!sheet || !sheet.showModal) return;
   var body = sheet.querySelector('.picture-sheet__body');
   document.addEventListener('click', function (event) {
-    var link = event.target.closest('[data-picture]');
+    // Links only: the Enamad seal in the footer keeps its spare picture under the same name.
+    var link = event.target.closest('a[data-picture]');
     if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     var small = link.querySelector('img');
     var image = small ? small.cloneNode() : new Image();
-    image.className = '';
+    image.className = small && small.naturalHeight > small.naturalWidth ? 'is-tall' : '';
     image.loading = 'eager';
     image.src = link.href;
     image.alt = sheet.querySelector('p').textContent = link.dataset.picture;
     body.replaceChildren(image);
     sheet.showModal();
     document.body.classList.add('quick-plans-open');
+    body.scrollTop = 0;
     // Wider than a phone: its middle first.
     body.scrollLeft = (body.clientWidth - body.scrollWidth) / 2;
   });

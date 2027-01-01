@@ -339,6 +339,7 @@ def account(request: HttpRequest) -> HttpResponse:
     adding sections that are genuinely different, not by splitting one.
     """
     user = cast(User, request.user)  # @login_required guarantees this
+    email_refused = ""
     removing, cancelling = "remove" in request.POST, "cancel" in request.POST
     typed = request.method == "POST" and not (removing or cancelling)
     form = ProfileForm(request.POST if typed else None, initial={"email": user.email})
@@ -372,7 +373,11 @@ def account(request: HttpRequest) -> HttpResponse:
                 try:
                     services.send_email_code(request, user, email)
                 except ValidationError as refusal:
-                    form.add_error("email", refusal)
+                    # The saved address is right; only its code could not be sent.
+                    if email == user.email:
+                        email_refused = " ".join(refusal.messages)
+                    else:
+                        form.add_error("email", refusal)
                 else:
                     return redirect(reverse("account") + EMAIL_CARD)
     pending = services.pending_email(request)
@@ -383,6 +388,7 @@ def account(request: HttpRequest) -> HttpResponse:
         {
             "profile_form": form,
             "pending_email": pending,
+            "email_refused": email_refused,
             # Isolated left to right, or the address flips its neighbours inside Persian text.
             "email_sent": f"کد را به ایمیل \N{LEFT-TO-RIGHT ISOLATE}{pending}"
             "\N{POP DIRECTIONAL ISOLATE} فرستادیم. اگر پیدایش نکردید، پوشه‌ی Spam را هم ببینید.",
