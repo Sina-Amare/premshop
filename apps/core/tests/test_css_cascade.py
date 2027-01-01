@@ -61,6 +61,8 @@ auth-card
 badge
 btn
 btn--ghost
+btn--primary
+otp__cell
 buybox
 buybox__cta
 buybox__help

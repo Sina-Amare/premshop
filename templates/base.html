@@ -49,10 +49,12 @@
   {% block head_extra %}{% endblock %}
 <link rel="stylesheet" href="{% static 'css/storefront.css' %}">
 </head>
-<body class="v-page">{% include 'storefront/header.html' %}<main id="main" tabindex="-1">{% block messages %}{% endblock %}{% block content %}{% endblock %}</main>{% include 'catalog/_quick_plans.html' %}{% include 'storefront/footer.html' %}{% block scripts %}{% endblock %}
+{# tabs.js reads both marks: whose page this is, and what it holds. #}<body class="v-page" data-who="{{ request.user.pk|default:''|stamp }}">{% include 'storefront/header.html' %}{% capture page_main %}{% block messages %}{% endblock %}{% block content %}{% endblock %}{% endcapture %}<main id="main" tabindex="-1" data-stamp="{{ page_main|stamp }}">{{ page_main }}</main>{% include 'catalog/_quick_plans.html' %}{% include 'storefront/footer.html' %}{% block scripts %}{% endblock %}
 <script src="{% static 'js/deadlines.js' %}" defer></script>
 <script src="{% static 'js/forms.js' %}" defer></script>
 <script src="{% static 'js/input-format.js' %}" defer></script>
 <script src="{% static 'js/in-place.js' %}" defer></script>
+{% if not snapshot %}<script src="{% static 'js/tabs.js' %}" defer></script>{% endif %}
+{# Added by in-place.js under a form whose request got no answer. #}<template id="form-lost"><div data-lost>{% include 'storefront/notice.html' with tone='error' body='پاسخی از سایت نرسید و شاید درخواستتان ثبت نشده باشد. دوباره امتحان کنید.' live=True only %}</div></template>
 {% include 'cart/toast.html' %}<script src="{% static 'js/cart.js' %}" defer></script><script src="{% static 'js/storefront.js' %}" defer></script>{# The preview cancels links and submits only, and a suggestion row is neither. #}{% if not snapshot %}<script src="{% static 'js/search.js' %}" defer></script>{% endif %}<script src="{% static 'js/rails.js' %}" defer></script>{% if snapshot %}<script src="{% static 'js/snapshot-frame.js' %}"></script>{% endif %}</body>
 </html>

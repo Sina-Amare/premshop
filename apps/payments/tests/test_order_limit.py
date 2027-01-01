@@ -94,7 +94,7 @@ def test_checkout_says_when_to_come_back_before_the_form_and_keeps_the_cart(
         client.force_login(buyer)
         page = client.get(reverse("checkout"))
     body = page.content.decode()
-    main = body.split('<div class="wrap cart-page checkout-page">', 1)[1].split("</main>", 1)[0]
+    main = body.split('<div class="wrap cart-page checkout-page"', 1)[1].split("</main>", 1)[0]
     assert page.status_code == 200
     assert "تا ۱۰ سفارش" in main and f"از {AGAIN} دوباره" in main
     assert "سبد خریدتان تا آن زمان حفظ می‌شود" in main

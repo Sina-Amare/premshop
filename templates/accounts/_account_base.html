@@ -5,7 +5,7 @@
 {% block content %}
 <div class="wrap page">
 <nav class="crumbs" aria-label="مسیر">{% include 'storefront/crumb-home.html' %}<span class="crumbs__sep">/</span>{% block crumbs %}<span aria-current="page">حساب کاربری</span>{% endblock %}</nav>
-<div class="acct">
+{# tabs.js keeps it fresh, unless it answers a form: its address would show something else. #}<div class="acct" data-live="{% if request.method != "GET" %}who{% endif %}">
   <nav class="acct__nav" aria-label="بخش‌های حساب کاربری">
     <div class="acct__who">
       <span class="acct__avatar" aria-hidden="true">{% include 'storefront/icon.html' with name='user' %}</span>
@@ -31,13 +31,11 @@
   </nav>
 
   <div class="acct__main">
-    {% for message in messages %}{% if "order-delivery" in message.tags %}{# The delivery card shows its own. #}
+    <!--said-->{% for message in messages %}{% if "order-delivery" in message.tags %}{# The delivery card shows its own. #}
       {% else %}{% include 'storefront/notice.html' with tone=message.level_tag body=message css='form-feedback' live=True only %}{% endif %}
-    {% endfor %}
+    {% endfor %}<!--/said-->
     <div class="acct-hero"><span class="acct-hero__icon">{% if section == "orders" %}{% include 'storefront/icon.html' with name='cart' %}{% else %}{% include 'storefront/icon.html' with name='user' %}{% endif %}</span><h1 class="acct__title">{% block heading %}{% endblock %}</h1>{% include 'accounts/_hero_art.html' %}</div>
     {% block section %}{% endblock %}
-    {# Added by in-place.js under a form whose request got no answer. #}
-    <template id="form-lost"><div data-lost>{% include 'storefront/notice.html' with tone='error' body='پاسخی از سایت نرسید و شاید درخواستتان ثبت نشده باشد. دوباره امتحان کنید.' live=True only %}</div></template>
   </div>
 </div>
 </div>

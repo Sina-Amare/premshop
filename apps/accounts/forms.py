@@ -121,6 +121,8 @@ class ProfileForm(forms.Form):
                 "inputmode": "email",
                 "dir": "ltr",
                 "data-format": "email",
+                # Read by input-format.js: no code is announced for an address that will be refused.
+                "pattern": r".+@[gG][mM][aA][iI][lL]\.[cC][oO][mM]",
             }
         ),
     )

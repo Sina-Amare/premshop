@@ -26,8 +26,13 @@
   {% if request.user.phone %}<p class="small acct__hint" data-phone-change>برای تغییر شماره‌ی موبایل به پشتیبانی پیام بدهید.</p>{% endif %}
 </div>
 
+<template id="code-ahead" data-slot="email-step">
+  {% include "accounts/_code_sending.html" with to="ایمیل:" from="email" only %}
+  <div class="acct__form"><span class="field__label">کد تأیید ایمیل</span>{% include "accounts/_code_boxes.html" only %}</div>
+  <div class="acct-email__row"><button type="button" class="btn btn--secondary" disabled>ارسال دوباره</button></div>
+</template>
 {% if pending_email %}
-<div class="acct-email">
+<div class="acct-email" id="email-step">
   {# After a refusal the line under the code is the news, so only that one is announced. #}
   {% if profile_form.errors or email_refused %}{% include 'storefront/notice.html' with tone='success' body=email_sent only %}{% else %}{% include 'storefront/notice.html' with tone='success' body=email_sent live=True only %}{% endif %}
   <form method="post" action="{% url 'account-email-confirm' %}" class="acct__form" data-code-card="account-email" novalidate>
@@ -44,15 +49,15 @@
   </div>
 </div>
 {% else %}
-<div class="acct-email">
+<div class="acct-email" id="email-step">
 {% if email_refused %}{% include 'storefront/notice.html' with tone='error' body=email_refused live=True only %}{% endif %}
-{% if request.user.email and not request.user.email_confirmed %}<form data-in-place method="post">
+{% if request.user.email and not request.user.email_confirmed %}<form data-in-place data-ahead="code-ahead" method="post">
   {% csrf_token %}<input type="hidden" name="email" value="{{ request.user.email }}">
   <button type="submit" class="btn btn--primary" data-busy="در حال فرستادن…">تأیید ایمیل</button>
 </form>{% endif %}
 {# A saved address is shown above and folds out to be changed; with none the field is open. #}
 {% if request.user.email %}<details id="email-edit"{% if profile_form.errors %} open{% endif %}><summary class="btn btn--secondary">ویرایش ایمیل</summary>{% endif %}
-<form data-in-place method="post" class="acct__form" novalidate>
+<form data-in-place data-ahead="code-ahead" method="post" class="acct__form" novalidate>
   {% csrf_token %}
   {% include "accounts/_field.html" with field=profile_form.email %}
   <div class="acct-email__row">

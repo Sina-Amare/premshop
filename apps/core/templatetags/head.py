@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from html import unescape
 
 from django import template
 from django.template.base import NodeList, Parser, Token
 from django.template.context import Context
+from django.utils.crypto import salted_hmac
 from django.utils.html import json_script
 from django.utils.safestring import SafeString, mark_safe
 
@@ -52,6 +54,21 @@ def shop_title(part: str) -> str:
         return SHOP
     mark = "\N{RIGHT-TO-LEFT MARK}" if _ends_left_to_right(unescape(part)) else ""
     return f"{part}{mark} | {SHOP}"
+
+
+# New at every request, or said once: neither is a change of the page.
+_PASSING = re.compile(
+    r'name="csrfmiddlewaretoken" value="[^"]*"|<!--said-->.*?<!--/said-->', re.DOTALL
+)
+
+
+@register.filter
+def stamp(part: object) -> str:
+    """A short mark that changes when what it stands for does (static/js/tabs.js).
+
+    Keyed, so the mark of an account does not give its number away.
+    """
+    return salted_hmac("stamp", _PASSING.sub("", str(part))).hexdigest()[:16]
 
 
 class CaptureNode(template.Node):

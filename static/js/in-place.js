@@ -4,11 +4,19 @@
 // An answer that cannot be read is never posted again: the page loads its own address
 // and shows what the server now holds, so a code is not sent twice. Without any answer the
 // form stays as the customer filled it in, and says so.
+//
+// data-in-place may name the address that shows a success, when that is another page: signing in
+// goes on to its code this way. data-ahead names a <template>: what the answer will open is shown
+// the moment the form is sent, with the line that says it is on its way, and the answer takes its
+// place. A part that grows or shrinks does so softly, so nothing below it jumps.
 (function () {
   'use strict';
   if (!window.fetch || !window.DOMParser || !Element.prototype.replaceChildren) return;
 
   var SAID = '[role=alert], [role=status], .form-error, .form-ok, .field__error';
+
+  var still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var here = location.pathname;
 
   function reload() {
     location.replace(location.pathname + location.search);
@@ -20,23 +28,72 @@
     });
   }
 
-  function swap(html, anchorId, offset) {
+  function grow(part, from) {
+    var to = part.offsetHeight;
+    if (Math.abs(to - from) < 2 || still.matches || !part.animate) return;
+    part.animate(
+      [{ height: from + 'px', overflow: 'clip' }, { height: to + 'px', overflow: 'clip' }],
+      { duration: 220, easing: 'cubic-bezier(.2, .7, .3, 1)' }
+    );
+  }
+
+  // Shows what the answer will open. Returns what puts the form back, for a lost connection.
+  function ahead(form) {
+    var template = document.getElementById(form.getAttribute('data-ahead'));
+    var slot = template && document.getElementById(template.getAttribute('data-slot'));
+    // A number or address that is plainly unfinished is refused at once: nothing to wait for.
+    if (!slot || !window.readyToSend(form)) return null;
+    var old = Array.prototype.slice.call(slot.childNodes);
+    var height = slot.offsetHeight;
+    slot.replaceChildren(coming(template, form));
+    slot.querySelector('[role=status]').focus({ preventScroll: true });
+    grow(slot, height);
+    return function () { slot.replaceChildren.apply(slot, old); };
+  }
+
+  // A template's content, with what the form holds written in.
+  function coming(template, form) {
+    var content = template.content.cloneNode(true);
+    content.querySelectorAll('[data-from]').forEach(function (line) {
+      var value = form.elements[line.getAttribute('data-from')].value;
+      line.textContent = line.hasAttribute('data-digits')
+        ? value.replace(/\d/g, function (digit) { return '۰۱۲۳۴۵۶۷۸۹'[digit]; }) : value;
+    });
+    return content;
+  }
+
+  // `quiet`: another tab or the shop changed it, not this customer here. Nothing is said, and the
+  // keyboard stays where it is.
+  function swap(html, anchorId, offset, quiet) {
     var next = new DOMParser().parseFromString(html, 'text/html');
     var fresh = next.getElementById('main');
     var current = document.getElementById('main');
     if (!fresh || !current) return false;
     // A folded box the customer had open stays open, so what they acted on is still in view.
-    var open = Array.prototype.map.call(current.querySelectorAll('details[id][open]'), function (box) {
-      return box.id;
-    });
+    // Where the page has the same boxes as before, one without an id is known by its place.
+    var boxes = current.querySelectorAll('details');
+    var same = boxes.length === fresh.querySelectorAll('details').length;
+    var open = [];
+    boxes.forEach(function (box, place) { if (box.open && (box.id || same)) open.push(box.id || place); });
+    var was = anchorId && document.getElementById(anchorId);
+    var height = was ? was.offsetHeight : 0;
+    var focused = quiet && current.contains(document.activeElement) && document.activeElement.id;
     current.replaceChildren.apply(current, Array.prototype.map.call(fresh.childNodes, function (node) {
       return document.importNode(node, true);
     }));
-    open.forEach(function (id) {
-      var box = document.getElementById(id);
+    boxes = current.querySelectorAll('details');
+    open.forEach(function (key) {
+      var box = typeof key === 'number' ? boxes[key] : document.getElementById(key);
       if (box && box.tagName === 'DETAILS') box.open = true;
     });
     if (next.title) document.title = next.title;
+    current.setAttribute('data-stamp', fresh.getAttribute('data-stamp') || '');
+    if (quiet) {
+      var back = focused && document.getElementById(focused);
+      if (back) back.focus({ preventScroll: true });
+      document.dispatchEvent(new CustomEvent('content:replaced', { detail: { root: current, quiet: true } }));
+      return true;
+    }
     var anchor = (anchorId && document.getElementById(anchorId)) || current;
     // The part the customer acted on stays where it was on the screen.
     if (offset !== null) window.scrollBy(0, anchor.getBoundingClientRect().top - offset);
@@ -50,6 +107,7 @@
       if (box.top < 0 || box.bottom > window.innerHeight) said.scrollIntoView({ block: 'nearest' });
     }
     document.dispatchEvent(new CustomEvent('content:replaced', { detail: { root: current } }));
+    if (was) grow(anchor, height);
     return true;
   }
 
@@ -60,14 +118,23 @@
     return fetch(url, Object.assign({ credentials: 'same-origin', cache: 'no-store', redirect: 'manual' }, init));
   }
 
-  function settle(response, anchorId, offset) {
+  function settle(response, anchorId, offset, url) {
     if ((response.headers.get('content-type') || '').indexOf('text/html') !== 0) return false;
-    return response.text().then(function (html) { return swap(html, anchorId, offset); });
+    return response.text().then(function (html) {
+      // Another page's content takes its address with it, so a reload and Back do what they say.
+      if (url && new URL(url, location.href).pathname !== here) {
+        history.pushState({ inPlace: true }, '', url);
+        here = location.pathname;
+      }
+      return swap(html, anchorId, offset);
+    });
   }
 
   function refresh(url, anchorId, offset) {
-    return load(url).then(function (response) { return settle(response, anchorId, offset); });
+    return load(url).then(function (response) { return settle(response, anchorId, offset, url); });
   }
+
+  window.addEventListener('popstate', function () { if (location.pathname !== here) location.reload(); });
 
   function finish(done) {
     return done.then(function (shown) { if (!shown) reload(); }).catch(reload);
@@ -98,18 +165,20 @@
     form.setAttribute('data-sending', '');
     var lost = form.querySelector('[data-lost]');
     if (lost) lost.remove();
-    var busy = form.querySelector('button[data-busy]');
-    var label = busy && busy.textContent;
     var body = new FormData(form);
     if (by && by.name) body.append(by.name, by.value);
     var at = place(form);
+    // After forms.js has marked the button, which is put back with the form if the line drops.
+    var putBack = null;
+    setTimeout(function () { if (form.hasAttribute('data-sending')) putBack = ahead(form); });
     load(new URL(form.getAttribute('action') || '', location.href).href, { method: 'POST', body: body }).then(function (response) {
       finish(Promise.resolve(response.type === 'opaqueredirect'
-        ? refresh(location.href, at[0], at[1])
+        ? refresh(form.getAttribute('data-in-place') || location.href, at[0], at[1])
         : settle(response, at[0], at[1])));
     }, function () {
       form.removeAttribute('data-sending');
-      if (busy) { busy.disabled = false; busy.textContent = label; }
+      if (putBack) putBack();
+      window.freeForm(form);
       form.append(document.getElementById('form-lost').content.cloneNode(true));
       form.lastElementChild.scrollIntoView({ block: 'nearest' });
     });
@@ -117,6 +186,11 @@
 
   // For a script that already sent its own request and only needs the page brought up to date.
   window.inPlace = {
+    load: load,
+    swap: swap,
+    reload: reload,
+    grow: grow,
+    coming: coming,
     refresh: function (url, anchorId) {
       var anchor = anchorId && document.getElementById(anchorId);
       return finish(refresh(url || location.href, anchor ? anchorId : null,

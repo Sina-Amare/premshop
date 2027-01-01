@@ -222,6 +222,15 @@
     setRange(field, at);
   });
 
+  // Whether a form's number and address could be accepted as they stand: a page announces a code
+  // on its way only then. The server still decides.
+  window.readyToSend = function (form) {
+    return Array.prototype.every.call(form.querySelectorAll('[data-format="phone"], [data-format="email"]'), function (field) {
+      if (field.getAttribute('data-format') === 'phone') return MOBILE.test(normalizePhone(field.value));
+      return field.value.trim() !== '' && field.validity.valid;
+    });
+  };
+
   document.addEventListener('change', function (event) {
     var field = event.target;
     if (field.getAttribute && field.getAttribute('data-format') === 'phone') {

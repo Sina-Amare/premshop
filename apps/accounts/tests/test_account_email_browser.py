@@ -70,7 +70,7 @@ def test_the_button_in_the_email_enters_the_code(browser, live_server, settings)
         page.goto(live_server.url + reverse("account"))
         page.get_by_label("ایمیل (اختیاری)").fill("new.buyer@gmail.com")
         page.get_by_role("button", name="فرستادن کد به ایمیل").click()
-        expect(page.locator(".otp__cell").first).to_be_visible()
+        expect(page.locator("#account-email [role=status]")).to_contain_text("فرستادیم")
         link = re.search(r"\S+/account/#code=\d{6}", mail.outbox[-1].body)[0]
         opened = context.new_page()
         opened.goto(live_server.url + link[link.index("/account/") :])

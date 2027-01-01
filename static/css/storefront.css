@@ -2229,3 +2229,31 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
   .acct__main .order-support-contacts .support-tile{padding-inline:10px;column-gap:8px}
   .support-tile bdi{font-size:13px}
 }
+
+/* A code on its way, and a form that has been sent: in-place.js, forms.js and checkout.js. */
+@keyframes spin{to{transform:rotate(1turn)}}
+@keyframes ease-in{from{opacity:0}}
+.spin,.btn.is-busy:not([data-label])::after{content:"";flex:none;inline-size:18px;block-size:18px;border:2px solid currentColor;border-inline-start-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+.spin{margin-block-start:4px;color:var(--v-accent)}
+.code-ahead{animation:ease-in .18s}
+.code-ahead:focus{outline:none}
+.otp.code-ahead .otp__cell{background:var(--v-soft)}
+/* Keeps its place until it has something to say. */
+.code-blank{visibility:hidden}
+#auth-step,#delivery-said{display:flow-root}
+#delivery-said:empty{display:none}
+/* The ring takes the words' place, so the button keeps its size and nothing beside it moves. */
+.btn.is-busy:not([data-label]){position:relative;color:transparent!important}
+.btn.is-busy:not([data-label])>*{opacity:0}
+.btn.is-busy:not([data-label])::after{position:absolute;inset:0;margin:auto;color:var(--v-accent)}
+.btn--primary.is-busy:not([data-label])::after{color:#fff}
+/* The six boxes stand from the first moment; code-cells.js brings them to life. Should it not
+   come, the plain field and its button take their place after four seconds. !important, as this
+   is no motion: reduced motion would drop the wait with the animations. */
+.otp[data-idle]{display:none}
+@media(scripting:enabled){
+  @keyframes code-wait{from{position:absolute;inline-size:1px;visibility:hidden}}
+  @keyframes code-late{to{position:absolute;visibility:hidden}}
+  form:has(.otp[data-idle]) :is(input[name=code],[type=submit]){animation:code-wait 1ms 4s backwards!important}
+  .otp[data-idle]{display:flex;pointer-events:none;animation:code-late 1ms 4s forwards!important}
+}

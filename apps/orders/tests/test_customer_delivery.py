@@ -460,7 +460,13 @@ def test_customer_actions_are_post_only_and_owner_only(buyer, plan, operator, me
     client = Client()
     client.force_login(buyer)
     for url in urls(order, item):
-        assert getattr(client, method)(url).status_code == 405
+        answer = getattr(client, method)(url)
+        # The address of a shown delivery may be opened again after signing in: it leads to the order.
+        if method == "get" and url.endswith("/delivery/"):
+            assert answer.status_code == 302
+            assert answer.url.startswith(reverse("order-detail", args=[order.order_number]))
+        else:
+            assert answer.status_code == 405
     client.force_login(User.objects.create_user("stranger@example.test"))
     for url in urls(order, item):
         response = client.post(url)

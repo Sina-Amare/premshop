@@ -1,8 +1,11 @@
 // The code page: six cells over the one code field, the countdown to the
 // code's expiry and the resend cooldown. See login_code_verify.html for
-// what the page does without it.
+// what the page does without it. The number's page goes on to it in place, so it
+// starts again whenever in-place.js has filled the page.
 (function () {
+function start(event) {
   var form = document.getElementById('code-form');
+  if (!form || form.hasAttribute('data-cells')) return;
   var errorBox = document.getElementById('code-error');
   var clock = document.getElementById('code-clock');
   var clockText = clock.querySelector('[data-code-clock-text]');
@@ -89,14 +92,14 @@
     if (left > 0) {
       var m = Math.floor(left / 60), s = left % 60;
       clockText.textContent = toFa(m) + ':' + toFa(s < 10 ? '0' + s : s) + ' مانده';
-      clock.hidden = false;
+      clock.classList.remove('code-blank');
       if (left <= 60 && !warned) { warned = true; status.textContent = 'هشدار: یک دقیقه از اعتبار کد مانده است.'; }
       if (expired) { expired = false; row.disable(false); }
     } else if (!expired) {
       expired = true;
       justExpired = true;
       clockText.textContent = 'کد منقضی شد';
-      clock.hidden = false;
+      clock.classList.remove('code-blank');
       clock.classList.replace('badge--time', 'badge--neutral');   // the clock has stopped
       row.disable(true);
       showError('');
@@ -119,7 +122,15 @@
     if (justExpired) resendButton.focus();
   }
   tick();
-  setInterval(tick, 1000);
+  var timer = setInterval(function () {
+    if (form.isConnected) tick(); else clearInterval(timer);
+  }, 1000);
+
+  function say(channel) {
+    var delivery = document.getElementById(channel === 'telegram' ? 'delivery-telegram' : 'delivery-sms');
+    var said = channel === 'telegram' ? delivery.querySelector('[data-notice-body]') : smsDeliveryText;
+    status.textContent = delivery.querySelector('.notice__label').textContent + ' ' + said.textContent;
+  }
 
   function resendCode(e) {
     var sendForm = e.currentTarget;
@@ -147,9 +158,7 @@
         document.getElementById('delivery-telegram').hidden = data.channel !== 'telegram';
         smsForm.hidden = data.channel !== 'telegram';
         if (data.sms_notice) smsDeliveryText.textContent = data.sms_notice;
-        var delivery = document.getElementById(data.channel === 'telegram' ? 'delivery-telegram' : 'delivery-sms');
-        var said = data.channel === 'telegram' ? delivery.querySelector('[data-notice-body]') : smsDeliveryText;
-        status.textContent = delivery.querySelector('.notice__label').textContent + ' ' + said.textContent;
+        say(data.channel);
       } else {
         showError(data.error);
         // A refusal never shortens a wait the server already set: the longer one stays.
@@ -168,4 +177,9 @@
   }
   resendForm.addEventListener('submit', resendCode);
   smsForm.addEventListener('submit', resendCode);
+  // Gone on to in place: no new page is read out, so what it says of the code is.
+  if (event) setTimeout(function () { say(smsForm.hidden ? 'sms' : 'telegram'); }, 300);
+}
+start();
+document.addEventListener('content:replaced', start);
 })();

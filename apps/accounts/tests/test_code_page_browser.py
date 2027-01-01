@@ -179,17 +179,18 @@ def test_the_clock_runs_out_and_resend_brings_a_new_code(page, live_server, user
     add_style(page, "* { transition: none !important; animation: none !important; }")
     assert re.search(r"[۰-۹]+:[۰-۹]{2} مانده", page.locator("#code-clock").inner_text())
     # The clock changes every second, so it is not what a screen reader hears;
-    # the status line speaks at one minute left and at expiry, and not before.
+    # the status line says once that the code was sent, then speaks at one minute left and at expiry.
     assert page.get_attribute("#code-clock", "aria-hidden") == "true"
     assert page.get_attribute("#code-clock", "aria-live") is None
     status = page.locator("#code-status")
-    assert status.text_content() == ""
+    assert "مانده" not in status.text_content()
 
     # Two minutes in: the resend cooldown is over, the code is still live.
     page.clock.fast_forward("02:01")
     page.wait_for_function("() => !document.querySelector('#resend').disabled")
     assert "مانده" in page.locator("#code-clock").inner_text()
-    assert status.text_content() == "", "nine minutes left is nothing to announce"
+    assert "پیامک کردیم" in status.text_content()
+    assert "دقیقه" not in status.text_content(), "nine minutes left is nothing to announce"
     page.screenshot(path=str(tmp_path / "05-resend-ready.png"))
 
     page.clock.fast_forward("07:00")

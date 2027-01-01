@@ -6,9 +6,7 @@
 
 {% block auth_intro %}
   {% include "accounts/_code_delivery.html" %}
-  <p class="small auth-change">
-    کد نرسید؟ شماره موبایلتان را بررسی کنید. <a href="{% url 'login-code' %}?next={{ next|urlencode }}">تغییر شماره</a>
-  </p>
+  {% include "accounts/_code_change.html" %}
 {% endblock %}
 
 {% block auth_body %}
@@ -34,7 +32,7 @@ or returning from the number form keeps the original deadlines.
       {% comment %}Amber while the clock runs, the only amber on the page. Hidden from
       screen readers: read out every second it would talk over the typing, so
       #code-status speaks instead, at one minute left and at expiry.{% endcomment %}
-      <span class="otp__clock badge badge--time" id="code-clock" aria-hidden="true" hidden>{% include 'storefront/icon.html' with name='clock' only %}<span data-code-clock-text></span></span>
+      <span class="otp__clock badge badge--time code-blank" id="code-clock" aria-hidden="true">{% include 'storefront/icon.html' with name='clock' only %}<span data-code-clock-text>۰۰:۰۰</span></span>
     </div>
     <p class="sr-only" id="code-status" role="status"></p>
 
@@ -60,8 +58,3 @@ or returning from the number form keeps the original deadlines.
 {% endblock %}
 
 {% block auth_after %}{% endblock %}
-
-{% block scripts %}
-<script src="{% static 'js/code-cells.js' %}" defer></script>
-<script src="{% static 'js/login-code.js' %}" defer></script>
-{% endblock %}

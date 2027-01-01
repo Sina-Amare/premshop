@@ -50,17 +50,27 @@
     }
     return row;
   };
+  // The step the page is on. Its height follows softly, so the cart below it does not jump.
+  const panel = root.querySelector('.checkout-login__body');
+  const softly = () => {
+    const height = panel.offsetHeight;
+    // Once everything below this call has changed the step, and before it is painted.
+    queueMicrotask(() => window.inPlace?.grow(panel, height));
+  };
+  const show = (step) => {
+    phone.hidden = step !== 'phone';
+    code.hidden = resend.hidden = edit.hidden = step === 'phone';
+    edit.disabled = step === 'sending';
+    delivery.hidden = step !== 'code';
+    if (step !== 'code') sms.hidden = true;
+  };
   edit.addEventListener('click', () => {
-    phone.hidden = false;
-    code.hidden = true;
-    resend.hidden = true;
-    sms.hidden = true;
-    delivery.hidden = true;
-    edit.hidden = true;
+    softly();
+    show('phone');
     code.reset();
     if (row) row.clear();
     clearInterval(clockTimer);
-    clock.hidden = true;
+    clock.classList.add('code-blank');
     status.replaceChildren();
     phone.querySelector('input[name=phone]').focus();
   });
@@ -70,13 +80,13 @@
     clearInterval(clockTimer);
     // No deadline in the answer: show none, rather than a code already expired.
     expiresAt = seconds > 0 ? Date.now() + seconds * 1000 : 0;
-    clock.hidden = !expiresAt;
+    clock.classList.toggle('code-blank', !expiresAt);
     if (!expiresAt) return;
     let warned = false;
     clock.classList.replace('badge--neutral', 'badge--time');
     const tick = () => {
       const left = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
-      clock.hidden = false;
+      clock.classList.remove('code-blank');
       if (left > 0) {
         const s = left % 60;
         clockText.textContent = `${toFa(Math.floor(left / 60))}:${toFa(s < 10 ? '0' + s : s)} مانده`;
@@ -106,28 +116,47 @@
     if (seconds > 0) timer = setInterval(tick, 1000);
     tick();
   }
+  const BUSY = 'در حال ارسال…';
   for (const form of [phone, code, resend, sms]) {
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const button = form.querySelector('button[type="submit"]');
       if (button.disabled) return;
+      softly();
       button.disabled = true;
       form.setAttribute('aria-busy', 'true');
-      window.showNotice(status, 'info', 'در حال بررسی…');
       markNumber(false);
       said.textContent = '';
-      if (form === code) cells().lock();
+      status.replaceChildren();
+      const body = new FormData(form);
+      const label = button.textContent;
+      // The code's step shows at once, with the line that says the code is on its way.
+      const ahead = form === phone && window.inPlace && window.readyToSend(phone);
+      if (ahead) {
+        status.append(window.inPlace.coming(root.querySelector('[data-code-sending]'), phone));
+        show('sending');
+        clock.classList.add('code-blank');
+        cells().clear();
+        cells().disable(true);
+        resend.querySelector('button').disabled = true;
+      } else if (form === code) {
+        said.textContent = 'در حال بررسی…';
+        cells().lock();
+      } else button.textContent = BUSY;
       try {
         const response = await fetch(form.action, {
-          method: 'POST', body: new FormData(form),
+          method: 'POST', body,
           headers: {'Accept': 'application/json'}, credentials: 'same-origin',
         });
         if (!response.headers.get('Content-Type')?.includes('application/json')) throw new Error();
         const data = await response.json();
+        softly();
         if (!data.ok) {
           window.showNotice(status, 'error', data.error || 'صفحه‌ی ثبت سفارش آماده نشد. دوباره امتحان کنید.');
           if (form === code) cells().fail(() => { row.disable(expired()); row.focus(); });
+          if (ahead) show('phone');
           markNumber(form === phone);
+          if (ahead) number.focus();
           return;
         }
         // Reload after session rotation to obtain the merged cart, CSRF token and quote.
@@ -140,12 +169,8 @@
           return;
         }
         phone.elements.channel.value = data.channel;
-        phone.hidden = true;
-        code.hidden = false;
-        resend.hidden = false;
-        edit.hidden = false;
         status.replaceChildren();
-        delivery.hidden = false;
+        show('code');
         smsDeliveryText.textContent = data.sms_notice || firstSmsText;
         // The number the code went to, so a typo shows before the customer waits for it.
         for (const line of delivery.querySelectorAll('[data-code-phone]')) {
@@ -166,10 +191,13 @@
         expiry(data.expires_in);
         cells().focus();
       } catch {
+        softly();
         window.showNotice(status, 'error', 'پاسخی از سایت نرسید. دوباره تلاش کنید یا صفحه‌ی ورود را باز کنید.');
         if (form === code) cells().fail(() => { row.disable(expired()); row.focus(); });
+        if (ahead) { show('phone'); number.focus(); }
       } finally {
         form.removeAttribute('aria-busy');
+        if (button.textContent === BUSY) button.textContent = label;
         if (form !== resend || Date.now() >= resendAt) button.disabled = false;
       }
     });
