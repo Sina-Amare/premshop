@@ -1,4 +1,4 @@
 {% load fa %}{% comment %}
-A picture and what it shows. The words under it are the alt text itself, so a
-screen reader is told them once.
-{% endcomment %}{% if picture.file %}<figure class="pdp__figure"><img class="pdp__img" src="{{ picture.file.url }}" alt="{{ picture.alt }}"{% if picture.width %} width="{{ picture.width }}" height="{{ picture.height }}"{% endif %} loading="{{ snapshot|yesno:'eager,lazy' }}" decoding="async"{% if snapshot %} data-preview-field="{{ picture.fields }}"{% endif %}><figcaption aria-hidden="true">{{ picture.alt|bdi }}</figcaption></figure>{% elif picture %}{% include 'admin/catalog/preview_slot.html' with field=picture.fields %}{% endif %}
+A picture and what it shows, large at a click (buybox.js). The words under it are the
+alt text itself, so a screen reader is told them once.
+{% endcomment %}{% if picture.file %}<figure class="pdp__figure"><a class="pdp__zoom" href="{{ picture.file.url }}" target="_blank" rel="noopener" data-picture="{{ picture.alt }}"><img class="pdp__img" src="{{ picture.file.url }}" alt="{{ picture.alt }}"{% if picture.width %} width="{{ picture.width }}" height="{{ picture.height }}"{% endif %} loading="{{ snapshot|yesno:'eager,lazy' }}" decoding="async"{% if snapshot %} data-preview-field="{{ picture.fields }}"{% endif %}><span class="pdp__zoom-cue">{% include 'storefront/icon.html' with name='expand' only %}</span></a><figcaption aria-hidden="true">{{ picture.alt|bdi }}</figcaption></figure>{% elif picture %}{% include 'admin/catalog/preview_slot.html' with field=picture.fields %}{% endif %}

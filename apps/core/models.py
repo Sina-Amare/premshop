@@ -32,6 +32,7 @@ class MailAttempt(models.Model):
             ("input_final_warning", _("آخرین یادآوری اطلاعات")),
             ("delivery_completed", _("تحویل محصول")),
             ("delivery_code", _("کد دیدن اطلاعات تحویل")),
+            ("account_email", _("کد تأیید ایمیل")),
             ("customer_claim", _("درخواست تعویض مشتری")),
             ("replacement_rejected", _("رد درخواست تعویض")),
             ("supply_delayed", _("تغییر مهلت تحویل")),

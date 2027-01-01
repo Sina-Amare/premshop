@@ -10,6 +10,6 @@ Params: plan, rate, hidden.
     <div><dt>قیمت رسمی</dt><dd><span>{{ plan.official_price_usd|dollars }}</span> <b>حدود {{ step.toman|toman }}</b></dd></div>
     <div class="official__saving"><dt>سود شما از {% if plan.max_quantity > 1 %}هر عدد{% else %}این خرید{% endif %}</dt><dd><b>حدود {{ step.saving|toman }}</b></dd></div>
   </dl>
-  {% if plan.product.official_price_image %}<a class="official__picture" href="{{ plan.product.official_price_image.url }}" target="_blank" rel="noopener" data-official-picture{% if snapshot %} data-preview-field="official_price_image"{% endif %}>{% include 'storefront/icon.html' with name='frame' only %}<span>دیدن عکس قیمت رسمی</span></a>{% endif %}
+  {% if plan.product.official_price_image %}<a class="official__picture" href="{{ plan.product.official_price_image.url }}" target="_blank" rel="noopener" data-picture="قیمت رسمی {{ plan.product.name }}"{% if snapshot %} data-preview-field="official_price_image"{% endif %}>{% include 'storefront/icon.html' with name='frame' only %}<span>دیدن عکس قیمت رسمی</span></a>{% endif %}
 </div>{% endfor %}
 </div>{% endif %}

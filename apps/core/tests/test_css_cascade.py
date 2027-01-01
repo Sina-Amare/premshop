@@ -18,6 +18,10 @@ CLASS = re.compile(r"\.(-?[_a-zA-Z][\w-]*)")
 OPAQUE = ("@keyframes", "@font-face", "@theme", "@property", "@-webkit-keyframes")
 
 OVERRIDDEN_ON_PURPOSE = """
+acct__form
+field__error
+notice
+otp
 acct__avatar
 acct__card
 acct__email

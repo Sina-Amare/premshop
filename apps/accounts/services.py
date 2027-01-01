@@ -14,6 +14,7 @@ with the panel's password, because a staff session opens the panel.
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import time
 from dataclasses import dataclass, replace
@@ -27,10 +28,12 @@ from django.contrib.auth import BACKEND_SESSION_KEY
 from django.contrib.auth import login as django_login
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.cache import cache
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.db import transaction
 from django.http import HttpRequest
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from django.utils.html import format_html
 
 from apps.accounts import otp, telegram_codes, totp
@@ -141,6 +144,111 @@ CODE_BROWSER_KEY = "accounts.code_browser"
 def code_subject(request: HttpRequest, phone: str) -> str:
     """What a sign-in code is kept under: the number, and this browser's own mark."""
     return f"{phone}:{request.session.setdefault(CODE_BROWSER_KEY, secrets.token_hex(16))}"
+
+
+# The address a code was sent to, the one the account had then, and when the code ends.
+PENDING_EMAIL_KEY = "accounts.pending_email"
+EMAIL_CODE_WRONG = "کد اشتباه است یا اعتبارش تمام شده است."
+
+
+def _email_code_subject(request: HttpRequest, user: User, email: str) -> str:
+    """What the code is kept under: a code sent to one address never confirms another."""
+    browser = request.session.setdefault(CODE_BROWSER_KEY, secrets.token_hex(16))
+    return (
+        f"account-email:{salted_hmac('account-email', f'{user.pk}:{browser}:{email}').hexdigest()}"
+    )
+
+
+def pending_email(request: HttpRequest) -> str:
+    """The address that waits for its code in this browser."""
+    pending = request.session.get(PENDING_EMAIL_KEY) or {}
+    return str(pending["email"]) if pending.get("expires_at", 0) > time.time() else ""
+
+
+def _gmail_inbox(email: str) -> str:
+    """One name for every spelling of one inbox. A Gmail name is letters and digits alone: dots,
+    quotes and what follows a + change nothing."""
+    return re.sub(r"[^a-z0-9]", "", re.split(r"[+@]", email)[0])
+
+
+def send_email_code(request: HttpRequest, user: User, email: str) -> None:
+    """Send `email` the code that makes it the account's address (ADR-0031). The caller has
+    checked that the session may change it."""
+    shop_spent = "فعلاً نمی‌توانیم کد بفرستیم. فردا دوباره امتحان کنید."
+    budgets = (
+        (
+            ratelimit.EMAIL_CODES_PER_ACCOUNT,
+            str(user.pk),
+            "در ۲۴ ساعت فقط ۵ بار می‌توانید برای ایمیل حسابتان کد بگیرید.",
+        ),
+        (
+            ratelimit.EMAIL_CODES_PER_ADDRESS,
+            _gmail_inbox(email),
+            "برای این ایمیل تا ۲۴ ساعت دیگر نمی‌توانید کد بگیرید.",
+        ),
+        (
+            ratelimit.EMAIL_CODES_PER_IP,
+            ratelimit.client_ip(request),
+            "از این شبکه تا یک ساعت دیگر نمی‌توانید کد بگیرید.",
+        ),
+        (ratelimit.EMAIL_CODES_DAILY_BUDGET, "shop", shop_spent),
+        (ratelimit.EMAIL_CODES_MONTHLY_BUDGET, "shop", shop_spent),
+    )
+    for limit, subject, refusal in budgets:
+        if not ratelimit.remaining(limit, subject):
+            raise ValidationError(refusal)
+    if not ratelimit.hit(ratelimit.EMAIL_CODE_COOLDOWN, str(user.pk)):
+        raise ValidationError("در هر دقیقه فقط یک کد می‌توانید بگیرید. کمی بعد دوباره امتحان کنید.")
+    for limit, subject, refusal in budgets:
+        if not ratelimit.hit(limit, subject):  # others asked in the same moment
+            raise ValidationError(refusal)
+    code = otp._new_code()
+    try:
+        sent = send_templated_email(
+            "account_email",
+            to=[email],
+            context={
+                "code": code,
+                "account_url": settings.SITE_URL.rstrip("/") + reverse("account"),
+            },
+        )
+        uncertain = False
+    except Exception as error:  # noqa: BLE001 — transport errors can include a recipient or message
+        sent, uncertain = 0, getattr(error, "uncertain", False)
+    if not sent:
+        # Nothing left the shop, so only the minute stays spent.
+        if not uncertain:
+            for limit, subject, _ in budgets:
+                ratelimit.give_back(limit, subject)
+        raise ValidationError("ارسال کد ناموفق بود. چند دقیقه دیگر دوباره امتحان کنید.")
+    issued = otp._store(_email_code_subject(request, user, email), code)
+    request.session[PENDING_EMAIL_KEY] = {
+        "email": email,
+        "instead_of": user.email,
+        "expires_at": issued.expires_at,
+    }
+
+
+def confirm_email(request: HttpRequest, user: User, code: str) -> None:
+    """Make the waiting address the account's, by the code that reached it."""
+    email = pending_email(request)
+    if not email:
+        raise ValidationError(EMAIL_CODE_WRONG)
+    subject = _email_code_subject(request, user, email)
+    if otp.consume(subject, code) is None:
+        raise ValidationError(
+            "کد بعد از ۵ بار اشتباه باطل شد. کد جدید بگیرید."
+            if otp.used_up(subject)
+            else EMAIL_CODE_WRONG
+        )
+    pending = request.session.pop(PENDING_EMAIL_KEY)
+    # Only in place of the address it was asked against: another browser may have changed it since,
+    # and this session need not be a fresh one any more. Checkout may have saved this very address.
+    replaces = [pending["instead_of"], email]
+    if not User.objects.filter(pk=user.pk, email__in=replaces).update(
+        email=email, email_confirmed=True
+    ):
+        raise ValidationError("ایمیل حسابتان همین حالا عوض شد. برای تغییر دوباره، کد جدید بگیرید.")
 
 
 def _valid_ip(raw: str) -> str | None:

@@ -1,0 +1,17 @@
+{% extends "email/base.html" %}
+{% block title %}کد تأیید ایمیل{% endblock %}
+{% block preheader %}این کد تا ۱۰ دقیقه معتبر است.{% endblock %}
+{% block content %}
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">کد تأیید ایمیل</h1>
+<p>این کد را در صفحه‌ی حساب کاربری وارد کنید تا ایمیلتان تأیید شود.</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" dir="rtl">
+  <tr><td align="center" style="padding:6px 0 14px 0;">
+    <span dir="ltr" class="code" style="display:block;direction:ltr;unicode-bidi:isolate;-webkit-user-select:all;user-select:all;background-color:#EEF2FF;color:#172554;border:1px solid #C7D2FE;border-radius:12px;padding:14px 20px;font-size:36px;font-weight:bold;line-height:1.35;white-space:nowrap;text-align:center;">{{ code }}</span>
+  </td></tr>
+</table>
+{# After '#', which a browser never sends: the account page reads the code from there once. #}
+{% with "#code="|add:code as fragment %}{% include "email/_button.html" with url=account_url|add:fragment label="وارد کردن کد" %}{% endwith %}
+<p style="margin-top:18px;">اگر صفحه در مرورگر دیگری باز شد، این کد آنجا کار نمی‌کند. همان‌جا کد جدید بگیرید.</p>
+<p><strong style="color:#78350F;">اعتبار کد: ۱۰ دقیقه.</strong> این کد را به کسی ندهید.</p>
+<p style="margin:0;font-size:13px;line-height:1.8;color:#71717A;">اگر خودتان این کد را نخواسته‌اید، احتمالاً کسی ایمیلش را اشتباه نوشته است. اگر خبر سفارشی هم به دستتان رسید، به پشتیبانی پیام بدهید.</p>
+{% endblock %}

@@ -188,12 +188,10 @@
   {% include "catalog/_buy_bar.html" %}
 </div>
 
-{% if product.official_price_image and usdt_rate %}
-<dialog class="quick-plans official-picture" id="official-picture" aria-labelledby="official-picture-title">
-  <header class="quick-plans__head"><h2 id="official-picture-title">قیمت رسمی <bdi>{{ product.name }}</bdi></h2><button type="button" aria-label="بستن عکس قیمت رسمی" autofocus>{% include 'storefront/icon.html' with name='close' %}</button></header>
-  <div class="official-picture__body"><img src="{{ product.official_price_image.url }}" alt="عکس قیمت {{ product.name }} در سایت رسمی" loading="lazy" decoding="async"></div>
+<dialog class="quick-plans picture-sheet" id="picture-sheet" aria-labelledby="picture-sheet-title">
+  <header class="quick-plans__head picture-sheet__head"><p id="picture-sheet-title"></p><button type="button" aria-label="بستن عکس" autofocus>{% include 'storefront/icon.html' with name='close' %}</button></header>
+  <div class="picture-sheet__body"></div>
 </dialog>
-{% endif %}
 
 {% if related %}
 <section class="section">

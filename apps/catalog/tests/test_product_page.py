@@ -180,7 +180,9 @@ def with_pictures(row: ProductSection, *places: int) -> None:
 def outline(body: str) -> list[str]:
     """The film, the headings and the pictures of the first section, as they follow each other."""
     part = body.split('id="section-', 1)[1].split("</section>", 1)[0]
-    return re.findall(r"data-product-demo|(?<=<h3>)[^<]+|sections/\d\.png|پایان", part)
+    return re.findall(
+        r"data-product-demo|(?<=<h3>)[^<]+|(?<=src=./media/)sections/\d\.png|پایان", part
+    )
 
 
 @pytest.mark.parametrize("kind", [Kind.BENEFITS, Kind.INCLUDES])

@@ -86,9 +86,11 @@ class User(AbstractBaseUser, PermissionsMixin):
         ),
     )
 
-    # A contact address for order mail, never a way in, so neither unique nor
-    # confirmed: two accounts may share one.
+    # A contact address for order mail, never a way in, so not unique: two accounts may share one.
     email = models.EmailField(_("ایمیل"), max_length=254, blank=True, default="")
+    # The account page saves an address only after a code sent to it. One that checkout saved waits
+    # for its code here. Nothing is refused to an address that was never confirmed.
+    email_confirmed = models.BooleanField(default=False, db_default=False, editable=False)
 
     # Set by any flow that proves the number receives messages: today the sign-in
     # code, which is why it doubles as verification.

@@ -116,20 +116,6 @@
       applyPlan();
     });
   });
-  // The maker's own price page, large. Without this, or in a new tab, its link opens the file.
-  var picture = document.getElementById('official-picture');
-  if (picture && picture.showModal) {
-    form.addEventListener('click', function (event) {
-      if (!event.target.closest('[data-official-picture]') || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      event.preventDefault();
-      picture.showModal();
-      document.body.classList.add('quick-plans-open');
-    });
-    picture.querySelector('button').addEventListener('click', function () { picture.close(); });
-    // A click beside the sheet lands on the dialog itself: its children fill it.
-    picture.addEventListener('click', function (event) { if (event.target === picture) picture.close(); });
-    picture.addEventListener('close', function () { document.body.classList.remove('quick-plans-open'); });
-  }
   // When its button is past the window's end, the box sticks higher, to show it (input.css).
   var box = document.querySelector('.pdp__buy');
   if (box && window.ResizeObserver) {
@@ -143,4 +129,34 @@
   applyPlan();
   // Coming back to the page, the browser restores the choice only after this script.
   window.addEventListener('pageshow', applyPlan);
+})();
+
+// A picture, large: one beside a feature, or the maker's own price page. Without this, or in a new tab,
+// its link opens the file.
+(function () {
+  var sheet = document.getElementById('picture-sheet');
+  if (!sheet || !sheet.showModal) return;
+  var body = sheet.querySelector('.picture-sheet__body');
+  document.addEventListener('click', function (event) {
+    // Links only: the Enamad seal in the footer keeps its spare picture under the same name.
+    var link = event.target.closest('a[data-picture]');
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    var small = link.querySelector('img');
+    var image = small ? small.cloneNode() : new Image();
+    image.className = small && small.naturalHeight > small.naturalWidth ? 'is-tall' : '';
+    image.loading = 'eager';
+    image.src = link.href;
+    image.alt = sheet.querySelector('p').textContent = link.dataset.picture;
+    body.replaceChildren(image);
+    sheet.showModal();
+    document.body.classList.add('quick-plans-open');
+    body.scrollTop = 0;
+    // Wider than a phone: its middle first.
+    body.scrollLeft = (body.clientWidth - body.scrollWidth) / 2;
+  });
+  sheet.querySelector('button').addEventListener('click', function () { sheet.close(); });
+  // A click beside the sheet lands on the dialog itself: its children fill it.
+  sheet.addEventListener('click', function (event) { if (event.target === sheet) sheet.close(); });
+  sheet.addEventListener('close', function () { document.body.classList.remove('quick-plans-open'); });
 })();

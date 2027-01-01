@@ -166,14 +166,14 @@ html{scroll-behavior:smooth}body{background:#fff;color:var(--v-ink)}a,button,inp
 
 /* Shape cues keep prose links identifiable without underlines. */
 html body a:any-link,html body a:any-link:is(:hover,:focus-visible){text-decoration:none}
-main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link{
+main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link:not(.pdp__zoom){
   /* One box: a name that doesn't fit at the end of a line moves down whole. */
   display:inline-block;max-width:100%;line-height:1.5;
   border:1px solid #b5c4df;border-radius:4px;padding:0 4px;
   background:var(--v-mint);color:var(--v-accent);font-weight:500
 }
 main :is(.prose,.rich) p>a:only-child:any-link{padding:2px 8px}
-main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link:hover{border-color:var(--v-accent);background:#e1e9ff}
+main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link:not(.pdp__zoom):hover{border-color:var(--v-accent);background:#e1e9ff}
 .v-desktop-cats a:not(.v-all):hover,.v-mobile-cats nav a:hover{background:var(--v-mint);color:var(--v-accent)}
 .v-footer nav a:hover{color:#fff;background:#ffffff0d;border-radius:4px}
 .v-footer nav a{padding-inline:5px;margin-inline:-5px}
@@ -1183,6 +1183,10 @@ h1,h2,h3,h4,.page-head__title,.pcard__name,.pdp__title,.pdp__h2{word-spacing:.1e
 .scene__figure--label{font-size:18px;font-weight:600}
 .pdp__figure{margin:20px 0 0}
 .pdp__figure img{margin:0;border-radius:16px}
+.pdp__zoom{position:relative;display:block;cursor:zoom-in}
+.pdp__zoom-cue{position:absolute;inset-block-end:10px;inset-inline-end:10px;display:grid;place-items:center;inline-size:36px;block-size:36px;border-radius:50%;color:var(--v-ink);background:#ffffffe6;box-shadow:0 2px 8px #10182833}
+.pdp__zoom-cue .v-icon{width:18px;height:18px}
+.pdp__zoom:hover .pdp__zoom-cue{color:white;background:var(--v-accent)}
 .pdp__figure figcaption{margin-block-start:10px;color:var(--v-text);font-size:13.5px;line-height:1.7}
 .rich__block .pdp__figure{margin:0}
 .rich__block .pdp__figure img{inline-size:100%;border:0;box-shadow:0 14px 26px -20px color-mix(in oklab,var(--brand,var(--v-accent)) 70%,#141a26)}
@@ -1511,12 +1515,23 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 
 .acct-panel{margin-bottom:20px;padding:22px 24px;overflow:hidden;border:1px solid var(--v-line);border-radius:20px;background:#fff}
 .acct-panel .acct__card{margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none}
-.acct-panel--me .acct__card{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
-.acct-panel--me .fact{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px 16px;border:1px solid color-mix(in oklab,var(--v-accent) 18%,white);border-radius:14px;background:var(--v-mint)}
+.acct-panel--me .acct__card{display:flex;flex-wrap:wrap;gap:12px}
+.acct-panel--me .fact{flex:1 1 auto;min-width:min(170px,100%);max-width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px 16px;border:1px solid color-mix(in oklab,var(--v-accent) 18%,white);border-radius:14px;background:var(--v-mint)}
 .acct-panel--me .fact__lead{display:none}
 .acct-panel--me .fact__k{font-size:13px}
 .acct-panel--me .fact__v{font-size:16px;font-weight:700}
 .acct-panel .acct__form--spaced{margin-block:20px 0}
+.acct-panel--me .fact__v bdi{overflow-wrap:anywhere}
+.acct-panel--me .acct__hint{flex:0 0 100%;max-inline-size:none}
+.acct-email{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px;margin-block-start:20px}
+.acct-email>:is(details[open],.acct__form,.acct-email__row,.notice){flex-basis:100%;margin:0}
+.acct-email summary{list-style:none;inline-size:fit-content}
+.acct-email summary::-webkit-details-marker{display:none}
+.acct-email details[open]>summary{margin-block-end:16px}
+.acct-email :is(.field,.field__error,.otp){margin-block:0}
+.acct-email .acct__form{grid-template-columns:minmax(0,1fr)}
+.acct-email .otp{justify-content:flex-end}
+.acct-email__row{display:flex;flex-wrap:wrap;gap:12px}
 .acct-panel .acct__h2{display:flex;align-items:center;gap:10px;margin:-22px -24px 18px;padding:15px 24px;border-bottom:1px solid color-mix(in oklab,var(--v-accent) 16%,white);background:color-mix(in oklab,var(--v-accent) 7%,white);font-size:18px}
 .acct-panel .acct__h2 .v-icon{width:20px;height:20px;color:var(--v-accent)}
 .acct-panel .acct__next{flex-direction:column;align-items:stretch;gap:14px;margin:0;padding:0;border:0;background:none}
@@ -1749,9 +1764,12 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .official__picture{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--v-accent);font-size:13px;font-weight:600}
 .official__picture:hover{color:var(--v-hover)}
 .official__picture .v-icon{width:18px;height:18px}
-@media(min-width:761px){.official-picture{width:min(960px,calc(100vw - 40px))}}
-.official-picture__body{min-height:200px;overflow:auto;overscroll-behavior:contain}
-.official-picture__body img{display:block;max-width:100%;height:auto;margin-inline:auto}
+/* A picture opened large. On a phone one from the page is wider than the screen, or it would be no larger than it was. */
+.picture-sheet__head p{margin:0;min-width:0;overflow-wrap:anywhere;font-size:15px;font-weight:600;line-height:1.7}
+.picture-sheet__body{min-height:200px;overflow:auto;overscroll-behavior:contain}
+.picture-sheet__body img{display:block;max-width:100%;height:auto;margin-inline:auto}
+@media(min-width:761px){.picture-sheet{width:fit-content;min-width:min(480px,calc(100vw - 40px));max-width:min(1600px,calc(100vw - 40px))}.picture-sheet__body img[width]{width:auto}.picture-sheet__body img[width]:not(.is-tall){max-height:calc(85dvh - 80px)}}
+@media(max-width:760px){.picture-sheet__body img[width]{width:auto;min-width:100%;max-width:230vw}}
 
 /* Cart page: a cobalt banner with goods dropping into a basket, each line its own card, and the summary as a panel with a header strip. */
 .cart-heading.cart-hero{position:relative;overflow:hidden;justify-content:flex-start;gap:16px;height:112px;margin:16px 0 26px;padding:0 24px 0 18px;border-radius:16px;color:#fff;background:radial-gradient(circle at 15% 50%,rgb(255 255 255/.16),transparent 45%),var(--v-accent)}

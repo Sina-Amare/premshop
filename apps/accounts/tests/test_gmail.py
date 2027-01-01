@@ -1,4 +1,5 @@
 import pytest
+from django.core import mail
 from django.core.exceptions import ValidationError
 from django.urls import reverse
 
@@ -51,22 +52,24 @@ def test_marks_nobody_can_see_are_dropped_from_a_pasted_address_and_code():
 
 
 @pytest.mark.django_db
-def test_the_account_page_keeps_an_address_typed_in_persian_digits_without_javascript(client):
+def test_the_account_page_reads_an_address_typed_in_persian_digits_without_javascript(
+    client, settings
+):
+    settings.EMAIL_QUOTA_RESET_DATE = "2026-12-15"
     user = User.objects.create_user(phone="09120000061")
     client.force_login(user)
 
     response = client.post(reverse("account"), {"email": "verify۱۲۳@gmail.com"})
 
     assert response.status_code == 302
-    user.refresh_from_db()
-    assert user.email == "verify123@gmail.com"
+    assert mail.outbox[0].to == ["verify123@gmail.com"]
 
 
 @pytest.mark.django_db
-def test_saving_a_blank_email_over_none_claims_no_removal(client):
+def test_removing_an_email_that_is_not_there_claims_no_removal(client):
     user = User.objects.create_user(phone="09120000062")
     client.force_login(user)
 
-    body = client.post(reverse("account"), {"email": ""}, follow=True).content.decode()
+    body = client.post(reverse("account"), {"remove": "1"}, follow=True).content.decode()
 
-    assert "ایمیل حذف شد." not in body and "ایمیل ذخیره شد." not in body
+    assert "ایمیل حذف شد." not in body

@@ -330,12 +330,11 @@ def test_anything_but_an_iranian_mobile_is_refused_before_anything_is_sent(clien
     assert not sms.outbox
 
 
-def test_emptying_the_email_removes_it_and_says_so(client, user):
-    """An empty field is the one way to remove the address on purpose, and the
-    message names what happened rather than calling it a save."""
+def test_removing_the_email_says_so(client, user):
+    """Its own button, so an empty field is a slip and not a removal."""
     client.force_login(user)
 
-    body = client.post(reverse("account"), {"email": ""}, follow=True).content.decode()
+    body = client.post(reverse("account"), {"remove": "1"}, follow=True).content.decode()
 
     user.refresh_from_db()
     assert user.email == ""
@@ -352,11 +351,14 @@ def test_a_rejected_email_paints_one_field_and_nothing_else(client, user):
 
 
 @pytest.mark.parametrize(
-    ("typed", "said"),
-    [("taker@gmail.com", "ایمیل جدیدتان ذخیره نشد."), ("", "ایمیلتان حذف نشد.")],
+    ("sent", "said"),
+    [
+        ({"email": "taker@gmail.com"}, "ایمیل جدیدتان ذخیره نشد."),
+        ({"remove": "1"}, "ایمیلتان حذف نشد."),
+    ],
 )
 def test_a_session_signed_in_long_ago_signs_in_again_before_it_changes_the_email(
-    client, user, typed, said
+    client, user, sent, said
 ):
     """Checkout sends an order's delivery code to the account's email: a session left open
     on a shared phone must not point that code at the next holder's inbox. Nor may it leave
@@ -365,7 +367,7 @@ def test_a_session_signed_in_long_ago_signs_in_again_before_it_changes_the_email
     with time_machine.travel(timezone.now(), tick=False) as clock:
         client.force_login(user)
         clock.shift(11 * 60)
-        response = client.post(reverse("account"), {"email": typed}, follow=True)
+        response = client.post(reverse("account"), sent, follow=True)
 
     user.refresh_from_db()
     assert user.email == before
@@ -374,16 +376,6 @@ def test_a_session_signed_in_long_ago_signs_in_again_before_it_changes_the_email
         reverse("login-code") + "?" + urlencode({"next": reverse("account")})
     )
     assert said in response.content.decode()
-
-
-def test_a_fresh_sign_in_changes_the_email_at_once(client, user):
-    with time_machine.travel(timezone.now(), tick=False) as clock:
-        client.force_login(user)
-        clock.shift(9 * 60)
-        client.post(reverse("account"), {"email": "newbuyer@gmail.com"})
-
-    user.refresh_from_db()
-    assert user.email == "newbuyer@gmail.com"
 
 
 # --- The header ------------------------------------------------------------
@@ -451,13 +443,13 @@ def test_a_dashboard_section_requires_a_session(client, name):
 
 def test_one_fact_lives_in_one_place(client, user):
     """A fact printed on one page and edited on another leaves no way to tell
-    which is authoritative. The email appears once: in the field that edits it."""
+    which is authoritative. The saved email is shown, and its edit field starts from it."""
     client.force_login(user)
 
     body = client.get(reverse("account")).content.decode()
 
-    assert body.count(user.email) == 1, "the email is rendered more than once"
-    assert f'value="{user.email}"' in body, "and the one place is the field that edits it"
+    assert body.count(f'<bdi dir="ltr" translate="no">{user.email}</bdi>') == 1
+    assert f'value="{user.email}"' in body
 
 
 def test_the_navigation_marks_exactly_one_current_section(client, user):

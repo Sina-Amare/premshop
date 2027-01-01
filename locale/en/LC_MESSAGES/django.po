@@ -98,6 +98,9 @@ msgstr "Accepted by mail service"
 msgid "کد ورود"
 msgstr "Sign-in code"
 
+msgid "کد تأیید ایمیل"
+msgstr "Email confirmation code"
+
 msgid "۱٬۰۰۰"
 msgstr "1,000"
 
