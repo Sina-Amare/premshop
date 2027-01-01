@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet
+from PIL import Image
 from playwright.sync_api import expect
 
 from apps.accounts.models import User
@@ -58,6 +59,41 @@ def test_a_product_demo_can_play_on_a_fresh_load(
         page.wait_for_function(
             "() => document.querySelector('[data-product-demo] video').currentTime > 0"
         )
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_a_picture_beside_a_feature_opens_large_also_without_a_plan(
+    browser, live_server, shop, settings, tmp_path, width
+):
+    settings.MEDIA_ROOT = tmp_path
+    Image.new("RGB", (1600, 900)).save(tmp_path / "screen.png")
+    product = Product.objects.public().first()
+    Plan.objects.filter(product=product).delete()
+    ProductSection.objects.create(
+        product=product,
+        kind="includes",
+        body="### ایجنت‌ها\nمتن.",
+        image="screen.png",
+        image_alt="محیط Antigravity",
+    )
+
+    with browser.new_page(viewport={"width": width, "height": 850}, has_touch=width == 390) as page:
+        page.goto(live_server.url + product.get_absolute_url())
+        link = page.get_by_role("link", name="محیط Antigravity")
+        sheet = page.get_by_role("dialog", name="محیط Antigravity")
+        small = link.locator("img").bounding_box()["width"]
+        # Without the script the picture itself opens.
+        assert link.get_attribute("href").endswith("/media/screen.png")
+        if width == 390:
+            link.tap()
+        else:
+            link.click()
+        expect(sheet).to_be_visible()
+        assert sheet.locator("img").bounding_box()["width"] > 2 * small
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.keyboard.press("Escape")
+        expect(sheet).to_be_hidden()
+        expect(link).to_be_focused()
 
 
 def test_playing_one_product_demo_pauses_the_other_and_range_seeking_works(

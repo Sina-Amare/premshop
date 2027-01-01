@@ -227,11 +227,11 @@ def test_the_picture_opens_from_the_comparison(client: Client, pair: tuple[Plan,
     product = with_picture(first.product)
     body = page_of(client, first)
     # Without a script the link opens the file itself.
-    link = re.search(r"<a [^>]*data-official-picture[^>]*>.*?</a>", body, re.S)[0]
+    link = re.search(r"<a [^>]*official__picture[^>]*>.*?</a>", body, re.S)[0]
     assert f'href="{product.official_price_image.url}"' in link and OPEN in link
+    assert 'data-picture="قیمت رسمی Claude Pro"' in link
     # Nothing of it is loaded before it is asked for.
-    sheet = body[body.index('id="official-picture"') :].split("</dialog>")[0]
-    assert 'alt="عکس قیمت Claude Pro در سایت رسمی"' in sheet and 'loading="lazy"' in sheet
+    assert "<img" not in body[body.index('id="picture-sheet"') :].split("</dialog>")[0]
 
 
 def test_without_a_price_there_is_no_trace_of_it_with_a_picture_or_without(
@@ -408,9 +408,7 @@ def test_the_picture_opens_large_on_a_phone_and_closes_again(
     ) as context:
         page = context.new_page()
         page.goto(live_server.url + first.product.get_absolute_url())
-        link, sheet = page.locator("[data-official-picture]:visible"), page.locator(
-            "#official-picture"
-        )
+        link, sheet = page.locator(".official__picture:visible"), page.locator("#picture-sheet")
         expect(link).to_have_count(1)
         expect(sheet).to_be_hidden()
         button = page.locator(".buybox__cta")
