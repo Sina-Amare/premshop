@@ -2,8 +2,10 @@
 
 import re
 from base64 import b64decode
+from datetime import date
 
 import pytest
+from django.urls import reverse
 from playwright.sync_api import expect
 
 from apps.catalog.models import Category, Plan, Product, ProductSection
@@ -217,6 +219,26 @@ def test_admin_text_and_select_focus_are_single_edges_and_errors_stay_visible(op
     control.focus()
     assert control.evaluate("e=>getComputedStyle(e).borderTopColor") == "rgb(189, 45, 53)"
     assert "189, 45, 53" in control.evaluate("e=>getComputedStyle(e).boxShadow")
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_a_missing_thing_in_the_list_opens_its_field(open_panel, product, width):
+    """It opened the form at its top, where nothing seemed to happen."""
+    Product.objects.filter(pk=product.pk).update(
+        short_description="اکانت آماده",
+        usage_notes="نکته",
+        time_sensitive=True,
+        facts_checked_on=date(2026, 12, 1),
+    )
+    page = open_panel(reverse("admin:catalog_product_changelist"), width)
+
+    page.locator(".cell-link", has_text="مورد ناقص").click()
+
+    field = page.locator("#id_facts_checked_on")
+    expect(field).to_be_focused()
+    expect(field).to_be_in_viewport()
+    # The browser's own jump put the box at the very top, with its name above the screen.
+    expect(page.locator("label[for=id_facts_checked_on]")).to_be_in_viewport(ratio=1)
 
 
 def test_dark_focus_and_english_steps_still_work(open_panel, product):
