@@ -52,16 +52,20 @@
   };
   // The step the page is on. Its height follows softly, so the cart below it does not jump.
   const panel = root.querySelector('.checkout-login__body');
-  const show = (step) => {
+  const softly = () => {
     const height = panel.offsetHeight;
-    phone.hidden = step !== 'phone';
-    code.hidden = resend.hidden = step === 'phone';
-    edit.hidden = delivery.hidden = step !== 'code';
-    if (step !== 'code') sms.hidden = true;
-    // Measured once the step is filled in, before it is painted.
+    // Once everything below this call has changed the step, and before it is painted.
     queueMicrotask(() => window.inPlace?.grow(panel, height));
   };
+  const show = (step) => {
+    phone.hidden = step !== 'phone';
+    code.hidden = resend.hidden = edit.hidden = step === 'phone';
+    edit.disabled = step === 'sending';
+    delivery.hidden = step !== 'code';
+    if (step !== 'code') sms.hidden = true;
+  };
   edit.addEventListener('click', () => {
+    softly();
     show('phone');
     code.reset();
     if (row) row.clear();
@@ -118,6 +122,7 @@
       event.preventDefault();
       const button = form.querySelector('button[type="submit"]');
       if (button.disabled) return;
+      softly();
       button.disabled = true;
       form.setAttribute('aria-busy', 'true');
       markNumber(false);
@@ -126,10 +131,9 @@
       const body = new FormData(form);
       const label = button.textContent;
       // The code's step shows at once, with the line that says the code is on its way.
-      const ahead = form === phone && window.readyToSend(phone);
+      const ahead = form === phone && window.inPlace && window.readyToSend(phone);
       if (ahead) {
-        window.showNotice(status, 'info', 'در حال فرستادن کد…');
-        status.firstElementChild.classList.add('code-ahead');
+        status.append(window.inPlace.coming(root.querySelector('[data-code-sending]'), phone));
         show('sending');
         clock.classList.add('code-blank');
         cells().clear();
@@ -146,6 +150,7 @@
         });
         if (!response.headers.get('Content-Type')?.includes('application/json')) throw new Error();
         const data = await response.json();
+        softly();
         if (!data.ok) {
           window.showNotice(status, 'error', data.error || 'صفحه‌ی ثبت سفارش آماده نشد. دوباره امتحان کنید.');
           if (form === code) cells().fail(() => { row.disable(expired()); row.focus(); });
@@ -186,6 +191,7 @@
         expiry(data.expires_in);
         cells().focus();
       } catch {
+        softly();
         window.showNotice(status, 'error', 'پاسخی از سایت نرسید. دوباره تلاش کنید یا صفحه‌ی ورود را باز کنید.');
         if (form === code) cells().fail(() => { row.disable(expired()); row.focus(); });
         if (ahead) { show('phone'); number.focus(); }

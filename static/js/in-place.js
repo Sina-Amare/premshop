@@ -45,16 +45,21 @@
     if (!slot || !window.readyToSend(form)) return null;
     var old = Array.prototype.slice.call(slot.childNodes);
     var height = slot.offsetHeight;
-    var coming = template.content.cloneNode(true);
-    coming.querySelectorAll('[data-from]').forEach(function (line) {
+    slot.replaceChildren(coming(template, form));
+    slot.querySelector('[role=status]').focus({ preventScroll: true });
+    grow(slot, height);
+    return function () { slot.replaceChildren.apply(slot, old); };
+  }
+
+  // A template's content, with what the form holds written in.
+  function coming(template, form) {
+    var content = template.content.cloneNode(true);
+    content.querySelectorAll('[data-from]').forEach(function (line) {
       var value = form.elements[line.getAttribute('data-from')].value;
       line.textContent = line.hasAttribute('data-digits')
         ? value.replace(/\d/g, function (digit) { return '۰۱۲۳۴۵۶۷۸۹'[digit]; }) : value;
     });
-    slot.replaceChildren(coming);
-    slot.querySelector('[role=status]').focus({ preventScroll: true });
-    grow(slot, height);
-    return function () { slot.replaceChildren.apply(slot, old); };
+    return content;
   }
 
   // `quiet`: another tab or the shop changed it, not this customer here. Nothing is said, and the
@@ -65,17 +70,20 @@
     var current = document.getElementById('main');
     if (!fresh || !current) return false;
     // A folded box the customer had open stays open, so what they acted on is still in view.
-    var open = Array.prototype.map.call(current.querySelectorAll('details[id][open]'), function (box) {
-      return box.id;
-    });
+    // Where the page has the same boxes as before, one without an id is known by its place.
+    var boxes = current.querySelectorAll('details');
+    var same = boxes.length === fresh.querySelectorAll('details').length;
+    var open = [];
+    boxes.forEach(function (box, place) { if (box.open && (box.id || same)) open.push(box.id || place); });
     var was = anchorId && document.getElementById(anchorId);
     var height = was ? was.offsetHeight : 0;
     var focused = quiet && current.contains(document.activeElement) && document.activeElement.id;
     current.replaceChildren.apply(current, Array.prototype.map.call(fresh.childNodes, function (node) {
       return document.importNode(node, true);
     }));
-    open.forEach(function (id) {
-      var box = document.getElementById(id);
+    boxes = current.querySelectorAll('details');
+    open.forEach(function (key) {
+      var box = typeof key === 'number' ? boxes[key] : document.getElementById(key);
       if (box && box.tagName === 'DETAILS') box.open = true;
     });
     if (next.title) document.title = next.title;
@@ -182,6 +190,7 @@
     swap: swap,
     reload: reload,
     grow: grow,
+    coming: coming,
     refresh: function (url, anchorId) {
       var anchor = anchorId && document.getElementById(anchorId);
       return finish(refresh(url || location.href, anchor ? anchorId : null,

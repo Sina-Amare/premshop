@@ -15,7 +15,7 @@ from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from redis.exceptions import RedisError
 
 from apps.accounts.models import User
@@ -413,8 +413,11 @@ def delivery_code(
 
 @never_cache
 @login_required
-@require_POST
+@require_http_methods(["GET", "POST"])
 def delivery_reveal(request: HttpRequest, order_number: int, item_id: int) -> HttpResponse:
+    if request.method == "GET":
+        # Only a press shows it. Signing in again, or a reload, comes here by address.
+        return redirect(reverse("order-detail", args=[order_number]) + "#order-delivery")
     summary = _owned_summary(request, order_number)
     item = next((row for row in summary["order"].items.all() if row.pk == item_id), None)
     if item is None:

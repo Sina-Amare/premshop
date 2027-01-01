@@ -4,7 +4,8 @@
 //   - a form was answered in another tab of this browser, whichever form it was, and
 //   - the customer comes back to a page that shows their own things (data-live), or has a code refused on it.
 // The server prints two marks: data-stamp, what <main> holds (apps/core/templatetags/head.py),
-// and data-who, whose page it is. data-live="who" follows only the second, for a page of sign-in.
+// and data-who, whose page it is. data-live="who" follows only the second: a page of sign-in, the
+// checkout, and a page that answers a form, whose address would show something else.
 // Nothing is replaced while the customer is filling something in.
 (function () {
   'use strict';
@@ -23,7 +24,8 @@
   function read() { return store(function () { return localStorage.getItem(NEWS); }); }
 
   function busy() {
-    return !!main.querySelector('[data-sending], .code-ahead, dialog[open]')
+    // Someone reading with the keyboard keeps their place; the next return asks again.
+    return !!main.querySelector('[data-sending], .code-ahead, dialog[open], :focus-visible:not([id])')
       || Array.prototype.some.call(main.querySelectorAll('input, textarea, select'), function (field) {
         if (field.type === 'hidden' || field.hidden) return false;
         if (field.type === 'checkbox' || field.type === 'radio') return field.checked !== field.defaultChecked;
@@ -49,13 +51,15 @@
     if (asking) { again = true; return; }
     asking = true;
     last = Date.now();
+    var asked = main.firstElementChild;
     window.inPlace.load(location.pathname + location.search).then(function (response) {
       // The address leads somewhere else now: to the account once signed in, to sign-in once out.
       if (response.type === 'opaqueredirect') { window.inPlace.reload(); return null; }
       var html = response.ok && (response.headers.get('content-type') || '').indexOf('text/html') === 0;
       return html ? response.text() : null;
     }).then(function (html) {
-      if (!html) return;
+      // Replaced meanwhile by something the customer did here: that is the newer one.
+      if (!html || main.firstElementChild !== asked) return;
       var next = new DOMParser().parseFromString(html, 'text/html');
       var fresh = next.getElementById('main');
       var live = main.querySelector('[data-live]');
@@ -86,7 +90,7 @@
   }
   function back() {
     if (document.visibilityState !== 'visible' || news()) return;
-    if (main.querySelector('[data-live]') && Date.now() - last > 2000) check();
+    if (main.querySelector('[data-live=""]') && Date.now() - last > 2000) check();
   }
 
   // Every form counts, so a new one needs nothing here. It is told once its answer shows, in place

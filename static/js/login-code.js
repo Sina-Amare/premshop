@@ -3,7 +3,7 @@
 // what the page does without it. The number's page goes on to it in place, so it
 // starts again whenever in-place.js has filled the page.
 (function () {
-function start() {
+function start(event) {
   var form = document.getElementById('code-form');
   if (!form || form.hasAttribute('data-cells')) return;
   var errorBox = document.getElementById('code-error');
@@ -126,6 +126,12 @@ function start() {
     if (form.isConnected) tick(); else clearInterval(timer);
   }, 1000);
 
+  function say(channel) {
+    var delivery = document.getElementById(channel === 'telegram' ? 'delivery-telegram' : 'delivery-sms');
+    var said = channel === 'telegram' ? delivery.querySelector('[data-notice-body]') : smsDeliveryText;
+    status.textContent = delivery.querySelector('.notice__label').textContent + ' ' + said.textContent;
+  }
+
   function resendCode(e) {
     var sendForm = e.currentTarget;
     e.preventDefault();
@@ -152,9 +158,7 @@ function start() {
         document.getElementById('delivery-telegram').hidden = data.channel !== 'telegram';
         smsForm.hidden = data.channel !== 'telegram';
         if (data.sms_notice) smsDeliveryText.textContent = data.sms_notice;
-        var delivery = document.getElementById(data.channel === 'telegram' ? 'delivery-telegram' : 'delivery-sms');
-        var said = data.channel === 'telegram' ? delivery.querySelector('[data-notice-body]') : smsDeliveryText;
-        status.textContent = delivery.querySelector('.notice__label').textContent + ' ' + said.textContent;
+        say(data.channel);
       } else {
         showError(data.error);
         // A refusal never shortens a wait the server already set: the longer one stays.
@@ -173,6 +177,8 @@ function start() {
   }
   resendForm.addEventListener('submit', resendCode);
   smsForm.addEventListener('submit', resendCode);
+  // Gone on to in place: no new page is read out, so what it says of the code is.
+  if (event) setTimeout(function () { say(smsForm.hidden ? 'sms' : 'telegram'); }, 300);
 }
 start();
 document.addEventListener('content:replaced', start);

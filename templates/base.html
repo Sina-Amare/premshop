@@ -55,5 +55,6 @@
 <script src="{% static 'js/input-format.js' %}" defer></script>
 <script src="{% static 'js/in-place.js' %}" defer></script>
 {% if not snapshot %}<script src="{% static 'js/tabs.js' %}" defer></script>{% endif %}
+{# Added by in-place.js under a form whose request got no answer. #}<template id="form-lost"><div data-lost>{% include 'storefront/notice.html' with tone='error' body='پاسخی از سایت نرسید و شاید درخواستتان ثبت نشده باشد. دوباره امتحان کنید.' live=True only %}</div></template>
 {% include 'cart/toast.html' %}<script src="{% static 'js/cart.js' %}" defer></script><script src="{% static 'js/storefront.js' %}" defer></script>{# The preview cancels links and submits only, and a suggestion row is neither. #}{% if not snapshot %}<script src="{% static 'js/search.js' %}" defer></script>{% endif %}<script src="{% static 'js/rails.js' %}" defer></script>{% if snapshot %}<script src="{% static 'js/snapshot-frame.js' %}"></script>{% endif %}</body>
 </html>

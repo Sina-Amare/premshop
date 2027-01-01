@@ -24,6 +24,8 @@
       if (event.defaultPrevented && !form.hasAttribute('data-sending')) return;
       button.classList.add('is-busy');
       button.disabled = true;
+      // A load the customer stopped says nothing; in-place.js frees its own forms.
+      if (!event.defaultPrevented) setTimeout(function () { free(form); }, 20000);
       if (!button.hasAttribute('data-busy')) return;
       button.setAttribute('data-label', button.textContent);
       button.textContent = button.getAttribute('data-busy');

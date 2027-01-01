@@ -2240,6 +2240,7 @@ main .v-page-hero--light .page-head__intro a:any-link{border-color:#b5c4df;backg
 .otp.code-ahead .otp__cell{background:var(--v-soft)}
 /* Keeps its place until it has something to say. */
 .code-blank{visibility:hidden}
+#auth-step,#delivery-said{display:flow-root}
 #delivery-said:empty{display:none}
 /* The ring takes the words' place, so the button keeps its size and nothing beside it moves. */
 .btn.is-busy:not([data-label]){position:relative;color:transparent!important}

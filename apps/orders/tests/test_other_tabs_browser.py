@@ -1,10 +1,12 @@
 """One customer, several tabs: what one tab does, the others show, and waiting looks like waiting."""
 
 import re
+from datetime import timedelta
 
 import pytest
 from django.core import mail
 from django.urls import reverse
+from django.utils import timezone
 from playwright.sync_api import expect
 
 from apps.accounts.models import User
@@ -257,6 +259,48 @@ def test_the_plain_field_never_flashes_and_still_comes_without_the_script(tabs, 
     waiting[0].continue_()
     expect(page.locator(".otp__cell").first).to_be_focused()
     assert abs(page.locator(".auth-card").bounding_box()["height"] - card) <= 2, "the card jumped"
+
+
+def test_a_lost_line_at_sign_in_says_so(tabs):
+    page = tabs()(reverse("login-code"))
+    page.route(
+        f"**{reverse('login-code')}",
+        lambda r: r.abort() if r.request.method == "POST" else r.continue_(),
+    )
+    page.locator("main input[name=phone]").fill("09121230009")
+    page.get_by_role("button", name="دریافت کد ورود").click()
+    expect(page.locator("[data-lost]")).to_contain_text("پاسخی از سایت نرسید")
+    expect(page.locator("main input[name=phone]")).to_have_value("09121230009")
+    expect(page.get_by_role("button", name="دریافت کد ورود")).to_be_enabled()
+
+
+def test_a_refused_form_does_not_stay_once_its_owner_signed_out(tabs, buyer):
+    """It answers a post, so only whose page it is can say that it must go."""
+    page = tabs(buyer)(reverse("account"))
+    page.evaluate("""() => { const f = document.querySelector('main input[name=email]').form;
+        f.querySelector('[name=email]').value = 'no'; HTMLFormElement.prototype.submit.call(f) }""")
+    expect(page.locator("main .acct")).to_have_attribute("data-live", "who")
+    page.evaluate("window.stayed = true")
+    page.context.clear_cookies()
+    page.evaluate("window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+    page.wait_for_function("() => !window.stayed")
+    expect(page.locator("main input[name=phone]")).to_be_visible()
+
+
+def test_a_box_being_read_stays_open_when_the_order_changes(tabs, buyer, plan, operator):
+    order, _item = delivered(buyer, plan, operator)
+    page = tabs(buyer)(reverse("order-detail", args=[order.order_number]))
+    page.evaluate("document.querySelectorAll('main details').forEach(d => { d.open = true })")
+    was = page.locator("main details").count()
+    stamp = page.locator("main").get_attribute("data-stamp")
+    assert was
+    OrderItem.objects.filter(order=order).update(expires_at=timezone.now() + timedelta(days=3))
+    page.wait_for_timeout(2100)
+    page.evaluate(RETURN)
+    page.wait_for_function(
+        "old => document.getElementById('main').dataset.stamp !== old", arg=stamp
+    )
+    assert page.locator("main details[open]").count() == was
 
 
 @pytest.mark.parametrize("width", [390, 1440])

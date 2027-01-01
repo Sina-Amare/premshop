@@ -361,12 +361,14 @@ def test_inline_signin_merge_discount_stale_confirmation_and_purchase(
         expect(number).to_have_accessible_description(re.compile("شماره"))
         number.fill("09121230003")
         page.get_by_role("button", name="دریافت کد ورود", exact=True).click()
-        expect(page.locator("[data-inline-code]")).to_be_visible()
+        # The step shows while the code is on its way; it can be typed once it was sent.
+        expect(page.locator("[data-inline-code] .otp__cell").first).to_be_focused()
         expect(number).not_to_have_attribute("aria-invalid", "true")
         page.get_by_role("button", name="تغییر شماره", exact=True).click()
         expect(page.locator("[data-inline-phone]")).to_be_visible()
         page.get_by_role("button", name="دریافت کد ورود", exact=True).click()
-        expect(page.locator("[data-inline-code]")).to_be_visible()
+        # The step shows while the code is on its way; it can be typed once it was sent.
+        expect(page.locator("[data-inline-code] .otp__cell").first).to_be_focused()
         page.keyboard.type("000000")
         expect(page.locator("[data-login-status]")).to_contain_text("کد ورود اشتباه است")
         page.wait_for_function("() => document.querySelector('.otp__cell').value === ''")
