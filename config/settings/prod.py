@@ -108,6 +108,15 @@ if ADMIN_PATH.lower() == "admin/" or not re.fullmatch(r"[A-Za-z0-9_-]+/", ADMIN_
         "ADMIN_PATH must be one path segment ending in a slash, other than admin/."
     )
 
+# A crash is told to the operator's own channel (ADR-0015). Only here: the tests and a shop on
+# somebody's computer crash on purpose.
+LOGGING["handlers"]["operator"] = {  # noqa: F405
+    "class": "apps.core.crash_alert.TellOperator",
+    "level": "ERROR",
+}
+for name in ("django.request", "huey"):
+    LOGGING["loggers"][name]["handlers"] = ["console", "operator"]  # noqa: F405
+
 # Error reporting: sentry-sdk speaking to self-hosted GlitchTip (ADR-0015).
 # No DSN configured means no reporting — never a crash at startup.
 if env("SENTRY_DSN"):

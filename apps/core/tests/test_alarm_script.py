@@ -10,6 +10,7 @@ import datetime
 import http.server
 import importlib.util
 import json
+import os
 import ssl
 import subprocess
 import sys
@@ -413,6 +414,74 @@ def test_the_monitor_is_reached_through_the_relay_and_the_shop_is_not(server, se
     assert server.run(HEARTBEAT_URL="https://monitor.example/ping", HTTPS_PROXY=proxy) == 1
     assert {request for request, _ in relay.asked} == {"CONNECT monitor.example:443"}
     assert server.shop.asked
+
+
+@pytest.fixture
+def phone(server, serve, monkeypatch):
+    """SMS.ir, and a monitor that can't be told. The proxy is down: no text goes through it."""
+    sms = serve()
+    monkeypatch.setattr(alarm, "SMS_IR", f"http://127.0.0.1:{sms.port}/v1/send/bulk")
+    monkeypatch.setenv("https_proxy", "http://127.0.0.1:9")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    monkeypatch.setattr(alarm.json, "load", lambda answer: sms.says)
+    sms.says = {"status": 1}
+    sms.settings = {
+        "ALARM_PHONE": "09120000000",
+        "SMS_IR_API_KEY": "k",
+        "SMS_IR_LINE_NUMBER": "3000",
+    }
+    server.monitor.statuses.update({"/ping/check": 502, "/ping/check/fail": 502})
+    return sms
+
+
+def test_a_fault_that_the_monitor_cannot_hear_goes_out_as_one_text_message(server, phone):
+    server.run(**phone.settings)
+    assert phone.asked == []  # all is well: the monitor's own silence says the rest
+
+    server.docker.containers["web"]["State"]["Status"] = "exited"
+    server.run()
+    assert phone.asked == []  # no phone is set
+
+    for _ in range(3):
+        server.run(**phone.settings)
+    [(request, body)] = phone.asked
+    assert request == "POST /v1/send/bulk"
+    assert json.loads(body) == {
+        "lineNumber": 3000,
+        "messageText": "PremShop: web is not running",
+        "mobiles": ["09120000000"],
+    }
+
+    mark = server.folder / "alarm-texted"
+    for hours, sent in ((-7, 2), (300, 3)):  # long ago, and a clock that was ahead
+        then = (NOW + datetime.timedelta(hours=hours)).timestamp()
+        os.utime(mark, (then, then))
+        server.run(**phone.settings)
+        assert len(phone.asked) == sent
+
+    mark.unlink()
+    server.monitor.statuses.clear()
+    server.run(**phone.settings)
+    assert len(phone.asked) == 3  # the monitor heard it
+
+
+@pytest.mark.parametrize(
+    ("status", "says", "sent"),
+    [
+        (200, {"status": 1}, 1),
+        (200, {"status": 13}, 3),  # refused, so nothing was paid
+        (401, None, 3),
+        (504, None, 1),  # it may have left
+        (200, None, 1),
+        (200, [], 1),
+    ],
+)
+def test_a_text_message_that_may_have_left_is_not_sent_again(server, phone, status, says, sent):
+    server.docker.containers["web"]["State"]["Status"] = "exited"
+    phone.statuses["/v1/send/bulk"], phone.says = status, says
+    for _ in range(3):
+        assert server.run(**phone.settings) == 1
+    assert len(phone.asked) == sent
 
 
 def test_a_server_without_a_shop_says_so(server):

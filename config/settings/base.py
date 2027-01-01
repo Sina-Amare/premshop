@@ -1129,7 +1129,7 @@ UNFOLD = {
 }
 
 # Never log request bodies: they carry credentials and customer input (ADR-0007).
-LOGGING = {
+LOGGING: dict[str, Any] = {
     "version": 1,
     "disable_existing_loggers": False,
     "filters": {"private_links": {"()": "apps.core.observability.PrivateLinkFilter"}},

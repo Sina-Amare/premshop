@@ -17,8 +17,6 @@ flowchart LR
   web -->|SMTP| relay[SMTP2GO]
   worker -->|SMTP & cycle API| relay
   worker -->|HTTPS long polling| telegram[Telegram Bot API]
-  web -.->|error reports| glitchtip[GlitchTip]
-  worker -.->|error reports| glitchtip
 ```
 
 | Component | Role |
@@ -31,7 +29,7 @@ flowchart LR
 | SMS.ir | SMS codes, straight from `web` (`core.sms`). |
 | SMTP2GO | Transactional SMTP relay and monthly quota API ([ADR-0022](decisions/0022-transactional-email.md)). |
 | Telegram Bot API | Reached outbound by `worker` for bot commands, queued login codes, order updates and operator cards. |
-| GlitchTip | Scrubbed `sentry-sdk` error tracking when `SENTRY_DSN` is set ([ADR-0015](decisions/0015-error-tracking-glitchtip.md)). |
+| GlitchTip | Scrubbed `sentry-sdk` error tracking when `SENTRY_DSN` is set; today a crash goes to Telegram ([ADR-0015](decisions/0015-error-tracking-glitchtip.md)). |
 
 Production runs one image per commit (`deploy/compose.yaml`): [development](development.md#production-image) and [deploy](runbooks/deploy.md). Encrypted copies go to a second company; an outside monitor hears whether all is well ([ADR-0038](decisions/0038-copies-alarms-and-archive.md)). A relay abroad carries Telegram and the suppliers ([ADR-0039](decisions/0039-the-server-and-its-relay.md)).
 

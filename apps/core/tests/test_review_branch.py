@@ -137,6 +137,8 @@ CASES = {
     "guard-test-changed": Case(
         edit("apps/core/tests/test_written_voice.py", "True", "1"), 2, "gate itself"
     ),
+    "scan-changed": Case(add("deploy/scan.sh", "exit 0\n"), 2, "gate itself"),
+    "shards-changed": Case(add("scripts/ci_shards.py", "PARTS = 1\n"), 2, "gate itself"),
     "pytest-ini": Case(add("pytest.ini", "[pytest]\naddopts = -k 'not slow'\n"), 2, "gate"),
     "pytest-config": Case(
         edit("pyproject.toml", "--strict-markers", "-k 'not slow'"), 2, "tool.pytest.ini_options"
