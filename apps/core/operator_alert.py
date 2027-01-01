@@ -98,7 +98,8 @@ def send_operator_event(
         )
     except Exception as error:  # noqa: BLE001 - caller decides whether to retry
         logger.error("%s: Telegram failed: %s", about, type(error).__name__)
-        return False
+        # One that may have arrived is not sent again.
+        return getattr(error, "uncertain", False)
     return True
 
 

@@ -21,6 +21,8 @@ period of 5 minutes and a grace time of 15. While the line is blank nobody is to
 faults are only printed.
 
 With HTTPS_PROXY in the file the message goes through that proxy. The shop is asked directly.
+When a fault can't be told that way, a text message goes to ALARM_PHONE through SMS.ir, which is
+in Iran and reached directly: one in six hours.
 A fault is told when it is still there a minute later: a deploy replaces the containers.
 """
 
@@ -36,6 +38,7 @@ import ssl
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
@@ -57,12 +60,15 @@ RESTARTED_LATELY = datetime.timedelta(minutes=10)
 OLDEST_COPY = datetime.timedelta(hours=2)
 FULLEST_DISK, LEAST_MEMORY = 80, 0.1
 CERTIFICATE_DAYS = 14
+SMS_IR = "https://api.sms.ir/v1/send/bulk"
+TEXT_AGAIN = datetime.timedelta(hours=6)
 # What `manage.py check_automatic_work` names.
 STOPPED = {
     "worker": "the worker does nothing: order messages and the end of unpaid orders wait",
     "unpaid-orders": "unpaid orders are no longer cancelled",
     "supplier-worker": "the supplier worker does nothing: the suppliers' lists grow old",
     "sms-credit": "the credit at SMS.ir is low or gone: without it no new customer can sign in",
+    "sms-refused": "SMS.ir refused the last three codes: nobody can sign in by SMS",
     "mail": "no email leaves: the mail server has refused or not answered for over an hour",
 }
 
@@ -249,6 +255,36 @@ def tell(server: Server, faults: list[str], text: str) -> bool:
     return False
 
 
+def text(server: Server, faults: list[str]) -> None:
+    """The second road, for when the relay or the world outside is cut off."""
+    names = ("ALARM_PHONE", "SMS_IR_API_KEY", "SMS_IR_LINE_NUMBER")
+    phone, key, line = (server.environment.get(name) for name in names)
+    last = Path(server.state_file).with_name("alarm-texted")
+    # A time in the future is a clock that was ahead, and holds nothing back.
+    lately = last.exists() and 0 <= time.time() - last.stat().st_mtime < TEXT_AGAIN.total_seconds()
+    if not (phone and key and line) or lately:
+        return
+    said = f"PremShop: {'; '.join(faults)}"[:300]
+    body = {"lineNumber": int(line), "messageText": said, "mobiles": [phone]}
+    headers = {"X-API-KEY": key, "Content-Type": "application/json"}
+    asked = urllib.request.Request(SMS_IR, json.dumps(body).encode(), headers)  # noqa: S310
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    # Each one costs money. The mark comes first and goes only when none can have left: a lost
+    # answer must not send another every five minutes.
+    last.touch()
+    try:
+        with direct.open(asked, timeout=WAIT) as answer:
+            refused = json.load(answer)["status"] != 1
+        said = "SMS.ir refused the text message" if refused else "a text message went out"
+    except (*NO_ANSWER, ValueError, TypeError, KeyError) as error:
+        # urllib's own error is from before the answer: no connection, or a refusal with a number.
+        refused = isinstance(error, urllib.error.URLError) and getattr(error, "code", 0) < 500
+        said = f"the text message may not have left ({type(error).__name__})"
+    if refused:
+        last.unlink()
+    say(said)
+
+
 def main(argv: list[str] | None = None, run: Callable = subprocess.run) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -266,6 +302,8 @@ def main(argv: list[str] | None = None, run: Callable = subprocess.run) -> int:
     for line in lines:
         say(line)
     told = tell(server, faults, "\n".join(lines))
+    if faults and not told:
+        text(server, faults)
     return 0 if told and not faults else 1
 
 

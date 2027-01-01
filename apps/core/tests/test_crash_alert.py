@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pytest
@@ -24,7 +25,11 @@ def broken(request: HttpRequest, token: str) -> None:
     raise ValueError(f"cannot read {TYPED}")
 
 
-urlpatterns = [path("broken/<str:token>/", broken, name="broken-page"), *shop.urlpatterns]
+urlpatterns = [
+    path("broken/<str:token>/", broken, name="broken-page"),
+    path("broken-too/<str:token>/", broken, name="broken-too"),
+    *shop.urlpatterns,
+]
 handler500 = shop.handler500
 
 
@@ -133,6 +138,38 @@ def test_a_message_that_could_not_leave_is_tried_again(monkeypatch, settings):
     HUEY.execute(waiting)
     assert "apps/cart/views.py:9" in sent[1]
     assert "۱۱ دی ۱۴۰۵، ساعت ۲۳:۰۰" in sent[1]
+
+
+def test_a_message_that_may_have_arrived_is_not_sent_again(monkeypatch, settings):
+    settings.TELEGRAM_BOT_TOKEN, settings.OPERATOR_TELEGRAM_CHAT_ID = "1:a", -100
+
+    def lost(*_args: object, **_more: object) -> None:
+        raise TelegramError(504, uncertain=True)
+
+    monkeypatch.setattr("apps.core.telegram.send_message", lost)
+    from huey.contrib.djhuey import HUEY
+
+    HUEY.flush()
+    tasks.tell_of_crash(page="", in_background=True, kind="KeyError", where="", at=AT)
+    HUEY.execute(HUEY.dequeue())
+    assert HUEY.scheduled() == [] and HUEY.pending() == []
+
+
+@pytest.mark.django_db
+@pytest.mark.urls(__name__)
+def test_two_pages_that_break_on_one_shared_line_are_both_told(told, listening):
+    client = Client(raise_request_exception=False)
+    client.get("/broken/1/")
+    client.get("/broken-too/1/")
+    assert [said["page"] for said in told] == ["broken-page", "broken-too"]
+
+
+def test_a_crash_waits_for_no_other_crash(monkeypatch, told):
+    handler = crash_alert.TellOperator()
+    record = logging.LogRecord("huey", logging.ERROR, "", 0, "", (), (None, KeyError("x"), None))
+    with ThreadPoolExecutor(1) as another, handler.lock:
+        another.submit(handler.handle, record).result(timeout=5)
+    assert len(told) == 1
 
 
 def test_the_live_shop_listens_and_this_one_does_not(reload_base):

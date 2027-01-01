@@ -2,13 +2,13 @@
 
 `scripts/deploy.py rollback` checks that the encryption key reads the stored values, switches back to the recorded prior image, stops `supplier-worker` if that image predates it, and waits for `/healthz`. The database stays untouched, which holds while every migration follows [deploy.md](deploy.md), "Migrations the previous image survives".
 
-This is for a release that passed its health check and then misbehaved; one that fails it returns by itself.
+For a release that misbehaves after its health check; one that fails it returns by itself.
 
-An older release may read a warranty of, say, 25 days as none: set those to 7 or 28 first.
+An older release may read a warranty of 25 days as none: set those to 7 or 28 first.
 
 ## Steps
 
-1. Run `python3 scripts/deploy.py rollback`, with the settings in [deploy.md](deploy.md).
+1. Run `nohup python3 scripts/deploy.py rollback > rollback.log 2>&1 &`, with the settings in [deploy.md](deploy.md).
 2. It prints `premshop:<previous> is running and healthy` and exits with status 0. A second rollback returns to the release you left.
 3. Find the fault in the release you left, fix it on `main`, and deploy that.
 

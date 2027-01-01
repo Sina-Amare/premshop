@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from apps.catalog import supplier_feed
 from apps.core import workers
-from apps.core.models import SmsCreditReading
+from apps.core.models import SmsAttempt, SmsCreditReading
 from apps.notifications.models import Notification
 from apps.orders import work
 from apps.orders.models import UnpaidExpirySweep
@@ -110,4 +110,31 @@ def test_mail_that_no_longer_goes_out_is_named_and_one_bad_mailbox_is_not(buyer,
     assert asked() == ["mail"]
     # Mail still leaves, so it is this one address that does not take it.
     message("went", status="sent", sent_at=now)
+    assert asked() == []
+
+
+def test_codes_that_sms_ir_refuses_are_named_from_the_third_in_a_row():
+    swept()
+    workers.mark_seen(workers.ORDERS)
+    workers.mark_seen(workers.SUPPLIERS)
+
+    def code(status: str, phone: str = "one", **more: object) -> None:
+        kind = SmsAttempt.Kind.LOGIN_CODE
+        SmsAttempt.objects.create(kind=kind, status=status, recipient_hash=phone, **more)
+
+    for _ in range(4):
+        code(SmsAttempt.Status.REJECTED)
+    assert asked() == []  # one person who tries again and again
+    code(SmsAttempt.Status.ACCEPTED)
+    code(SmsAttempt.Status.REJECTED)
+    code(SmsAttempt.Status.UNCERTAIN)
+    assert asked() == []
+    code(SmsAttempt.Status.REJECTED, "two")
+    code(SmsAttempt.Status.BLOCKED)
+    assert asked() == ["sms-refused"]
+    code(SmsAttempt.Status.ACCEPTED)
+    assert asked() == []
+    SmsAttempt.objects.all().delete()
+    for phone in ("one", "two", "three"):
+        code(SmsAttempt.Status.REJECTED, phone, created_at=timezone.now() - timedelta(hours=3))
     assert asked() == []

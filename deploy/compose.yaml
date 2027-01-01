@@ -12,6 +12,9 @@ x-logging: &logging
     max-file: "5"
 
 x-application: &application
+  # The site is no root and needs none of root's powers.
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
   image: ${PREMSHOP_IMAGE:?set PREMSHOP_IMAGE to the image to run, premshop and its commit}
   env_file: ${PREMSHOP_ENV_FILE:?set PREMSHOP_ENV_FILE to the environment file}
   environment: &environment
@@ -25,6 +28,7 @@ x-application: &application
     OFFSITE_KEY_ID: ""
     OFFSITE_SECRET_KEY: ""
     HEARTBEAT_URL: ""
+    ALARM_PHONE: ""
     REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
   depends_on:
     db:

@@ -24,7 +24,7 @@ Keep every image the state file names: `docker image prune` would remove the one
 
 A failed deploy and a rollback run the previous image on the schema the new one left, and nothing migrates down. The review of each migration checks that the image keeps working:
 
-- A new column is nullable, or carries a database default (`db_default`). `AddField` with `default=` fills the existing rows and then drops the database default, so the previous image's inserts, which never name the column, would fail.
+- A new column is nullable, or carries a database default (`db_default`). `AddField` with `default=` fills the existing rows and then drops the database default, so the previous image's inserts would fail. Tested.
 - Nothing is renamed or dropped in the deploy that stops using it. The code stops reading it first; a later deploy, once no image that reads it can return, renames or drops it.
 - A background task's new argument has a default, for tasks the other image queued.
 

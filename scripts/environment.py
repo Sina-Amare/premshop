@@ -72,6 +72,7 @@ MISSED = {
     "OFFSITE_KEY_ID": NO_COPY,
     "OFFSITE_SECRET_KEY": NO_COPY,
     "HEARTBEAT_URL": "nobody is told when the shop stops",
+    "ALARM_PHONE": "no text message while the relay or the world outside is cut off",
 }
 
 # What an empty machine needs to open a copy (ADR-0007).

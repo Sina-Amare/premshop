@@ -30,7 +30,8 @@ REPO = Path(__file__).resolve().parent.parent
 
 # Changing any of these changes what "green" means.
 GATE_FILES = re.compile(
-    r"^(\.github/|scripts/check\.py$|scripts/review_branch\.py$|(.*/)?conftest\.py$"
+    r"^(\.github/|deploy/|Dockerfile$|\.dockerignore$|(.*/)?conftest\.py$"
+    r"|scripts/(check|review_branch|ci|ci_shards|dependency_audit|deploy)\.py$"
     r"|(pytest|tox|mypy)\.ini$|\.mypy\.ini$|setup\.cfg$|\.?ruff\.toml$|\.coveragerc$"
     r"|\.pre-commit-config\.yaml$|apps/core/tests/test_(written_voice|safe_markup|env_example"
     r"|persian_register|review_branch|accessibility_browser)\.py$)"

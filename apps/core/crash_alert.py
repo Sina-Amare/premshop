@@ -40,24 +40,30 @@ def place(error: BaseException) -> str:
 class TellOperator(logging.Handler):
     """On the loggers that Django and Huey write a crash to."""
 
+    def handle(self, record: logging.LogRecord) -> bool:
+        # Without logging's lock: while Redis hangs, one broken page would hold up the next.
+        self.emit(record)
+        return True
+
     def emit(self, record: logging.LogRecord) -> None:
         error = record.exc_info[1] if record.exc_info else None
         if error is None:
             return
         try:
+            request = getattr(record, "request", None)
+            match = getattr(request, "resolver_match", None)
+            page = match.view_name if match else ""
             kind, where = type(error).__name__, place(error)
-            if not ratelimit.hit(SAME_PLACE, f"{kind}:{where}"):
+            if not ratelimit.hit(SAME_PLACE, f"{page}:{kind}:{where}"):
                 return
             if not ratelimit.hit(ALL_PLACES, "shop"):
                 # Nobody heard of this one, so its next crash may speak.
-                ratelimit.reset(SAME_PLACE, f"{kind}:{where}")
+                ratelimit.reset(SAME_PLACE, f"{page}:{kind}:{where}")
                 return
-            request = getattr(record, "request", None)
-            match = getattr(request, "resolver_match", None)
             from apps.core.tasks import tell_of_crash
 
             tell_of_crash(
-                page=match.view_name if match else "",
+                page=page,
                 in_background=request is None,
                 kind=kind,
                 where=where,

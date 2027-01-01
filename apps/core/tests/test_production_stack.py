@@ -145,6 +145,8 @@ def test_only_the_alarm_can_tell_the_monitor_that_all_is_well():
     for name, service in services().items():
         if "env_file" in service:
             assert service["environment"]["HEARTBEAT_URL"] == "", name
+            assert service["environment"]["ALARM_PHONE"] == "", name
+            assert service["cap_drop"] == ["ALL"], name
 
 
 def test_the_copy_off_the_server_never_sees_the_environment_file():
@@ -219,7 +221,9 @@ def test_the_weekly_check_hands_the_scanner_no_token_and_can_write_nowhere():
     assert "docker.sock" not in script and "--env" not in script
 
 
-@pytest.mark.parametrize("name", ["ci.yml", "weekly.yml"])
+@pytest.mark.parametrize(
+    "name", sorted(path.name for path in (ROOT / ".github" / "workflows").iterdir())
+)
 def test_every_action_is_one_that_cannot_be_changed_under_its_name(name):
     text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
     used = re.findall(r"uses: ([^\s#]+)", text)
