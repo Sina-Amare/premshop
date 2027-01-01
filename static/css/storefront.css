@@ -164,16 +164,14 @@ html{scroll-behavior:smooth}body{background:#fff;color:var(--v-ink)}a,button,inp
    products just below, so the hero ends at its buttons. */
 @media(max-width:760px){.po{display:none}}
 
-/* Shape cues keep prose links identifiable without underlines. */
+/* A link in a sentence is part of it: the accent's colour and a thin line, on the text's own
+   baseline, so it breaks over two lines like any other words. */
 html body a:any-link,html body a:any-link:is(:hover,:focus-visible){text-decoration:none}
 main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link:not(.pdp__zoom){
-  /* One box: a name that doesn't fit at the end of a line moves down whole. */
-  display:inline-block;max-width:100%;line-height:1.5;
-  border:1px solid #b5c4df;border-radius:4px;padding:0 4px;
-  background:var(--v-mint);color:var(--v-accent);font-weight:500
+  border-block-end:1px solid color-mix(in oklab,var(--v-accent) 40%,transparent);
+  color:var(--v-accent);font-weight:500;transition:border-color 140ms
 }
-main :is(.prose,.rich) p>a:only-child:any-link{padding:2px 8px}
-main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link:not(.pdp__zoom):hover{border-color:var(--v-accent);background:#e1e9ff}
+main :is(.prose,.rich,.legal-page__body,.legal-page__support,.preview-bar) a:any-link:not(.pdp__zoom):hover{border-color:var(--v-accent)}
 .v-desktop-cats a:not(.v-all):hover,.v-mobile-cats nav a:hover{background:var(--v-mint);color:var(--v-accent)}
 .v-footer nav a:hover{color:#fff;background:#ffffff0d;border-radius:4px}
 .v-footer nav a{padding-inline:5px;margin-inline:-5px}

@@ -296,8 +296,8 @@ LEGAL_READ = """() => {
   const tops = [...h2.children].map((k) => k.getBoundingClientRect().top);
   const link_style = getComputedStyle(link);
   return {
-    border: parseFloat(link_style.borderTopWidth),
-    fill: link_style.backgroundColor,
+    line: parseFloat(link_style.borderBottomWidth),
+    plain: link_style.color === getComputedStyle(p).color,
     display: getComputedStyle(h2).display,
     spread: Math.max(...tops) - Math.min(...tops),
     pad: parseFloat(at.paddingTop),
@@ -315,7 +315,7 @@ def test_a_legal_page_has_visible_links_one_row_headings_and_no_empty_strip(
     context, page = open_page(browser, live_server, width, "/terms/")
     try:
         read = page.evaluate(LEGAL_READ)
-        assert read["border"] > 0 and read["fill"] != "rgba(0, 0, 0, 0)", "a link with no cue"
+        assert read["line"] > 0 and not read["plain"], "a link with no cue"
         assert read["display"] != "flex", "a heading's words are split into flex columns"
         assert read["spread"] <= 6, f"a heading's pieces sit on different rows: {read}"
         assert read["pad"] >= 18, "the card's text starts cramped under its edge"
@@ -324,26 +324,32 @@ def test_a_legal_page_has_visible_links_one_row_headings_and_no_empty_strip(
         context.close()
 
 
-WRAPS = """() => {
+TALLER = """() => {
   const link = document.querySelector('.legal-page__body p a:any-link');
   const text = link.closest('p');
-  const split = [];
+  const without = text.cloneNode(true);
+  without.querySelector('a').replaceWith(link.textContent);
+  text.after(without);
+  const wrong = [];
   for (let width = 160; width <= 600; width += 4) {
-    text.style.inlineSize = width + 'px';
-    const wide = link.getBoundingClientRect().width;
-    if (link.getClientRects().length !== 1 || wide > width + 1) split.push(width);
+    for (const p of [text, without]) p.style.inlineSize = width + 'px';
+    const [a, b] = [text, without].map((p) => p.getBoundingClientRect().height);
+    if (a > b + 1) wrong.push(width);
   }
-  return split;
+  return wrong;
 }"""
 
 
-def test_a_link_in_a_sentence_stays_one_box_where_the_line_ends(browser, live_server, shop):
+def test_a_link_in_a_sentence_takes_no_more_room_than_its_words(browser, live_server, shop):
+    """It was drawn as a box, taller than its own line, which looked broken in a paragraph."""
     Page.objects.filter(slug=Page.Slug.TERMS).update(
         body="برای ساخت ویدیو و **دستیار ابری** سراغ [Grok + Cursor Premium](/p/x/) بروید.\n"
     )
     context, page = open_page(browser, live_server, 1440, "/terms/")
     try:
-        assert page.evaluate(WRAPS) == [], "the link's box is cut in two at these widths"
+        link = page.locator(".legal-page__body p a")
+        assert link.evaluate("a => getComputedStyle(a).display") == "inline"
+        assert page.evaluate(TALLER) == [], "the link makes its paragraph taller at these widths"
     finally:
         context.close()
 
