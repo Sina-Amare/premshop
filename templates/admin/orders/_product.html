@@ -6,7 +6,7 @@
   {% with request=product.requests.0 %}{% if request.outcome == "open" and not product.is_open %}<p class="order-product__open"><a href="{{ order_href }}{% if return_to %}&amp;{% else %}?{% endif %}item={{ item.pk }}">{% translate "درخواست تعویض" %}: {{ request.event.get_claim_reason_display|default:request.event.note }}{% translate "،" %} {{ request.event.created_at|panel_moment }}</a></p>{% endif %}{% endwith %}
   <dl class="order-facts order-facts--wide">
     {% if item.renews %}<div data-renews><dt>{% translate "تمدید" %}</dt><dd><a href="{% url 'admin:orders_order_change' item.renews.order_id %}">{% translate "سفارش" %} {{ item.renews.order.order_number|panel_digits }}</a>{% translate "،" %} {{ item.renews.get_status_display }}{% if item.renews.expires_at %}{% translate "،" %} {% translate "پایان اشتراک" %}: {{ item.renews.expires_at|panel_jalali }}{% endif %}</dd></div>{% endif %}
-    {% include "admin/orders/_dates.html" %}
+    {% if not product.in_work %}{% include "admin/orders/_dates.html" %}{% endif %}
     {% if item.cancel_reason %}<div><dt>{% translate "دلیل لغو" %}</dt><dd>{{ item.get_cancel_reason_display }}</dd></div>{% endif %}
   </dl>
   <div class="order-product__more">
