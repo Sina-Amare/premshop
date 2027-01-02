@@ -155,6 +155,16 @@ def test_https_code_and_keyboard_reveal_is_private_and_accessible(
         expect(sent).to_contain_text("کد را به ایمیل")
         expect(sent).to_contain_text("•••@")
         cells = page.locator("#order-delivery .otp__cell")
+        for narrow in (width, 320):
+            page.set_viewport_size({"width": narrow, "height": 900})
+            frame, first, last = (
+                part.bounding_box()
+                for part in (page.locator("#order-delivery .order-code"), cells.first, cells.last)
+            )
+            left = min(first["x"], last["x"])
+            right = max(first["x"] + first["width"], last["x"] + last["width"])
+            assert frame["x"] < left and right < frame["x"] + frame["width"]
+        page.set_viewport_size({"width": width, "height": 900})
         # The customer types the code next, and hears the notice with the box.
         expect(cells.first).to_be_focused()
         assert sent.get_attribute("id") in cells.first.get_attribute("aria-describedby")

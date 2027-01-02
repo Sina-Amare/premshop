@@ -39,12 +39,16 @@ def test_an_email_is_changed_in_place_by_its_code(browser, live_server, settings
         card.get_by_label("ایمیل جدید").fill(new)
         scan(page)
         card.get_by_role("button", name="فرستادن کد به ایمیل").click()
+        # Not the step shown while it is being sent: that one names the address too.
+        expect(card.get_by_role("status")).to_contain_text("فرستادیم")
         expect(card.get_by_role("status")).to_contain_text(new)
-        expect(card.get_by_role("status")).to_be_focused()
+        # The code is typed next: its first box has the keyboard, and the notice is read with it.
+        cells = card.locator(".otp__cell")
+        expect(cells.first).to_be_focused()
+        said = card.get_by_role("status").get_attribute("id")
+        assert said in cells.first.get_attribute("aria-describedby")
         scan(page)
         code = re.match(r"\d{6}", mail.outbox[-1].subject)[0]
-        cells = card.locator(".otp__cell")
-        cells.first.focus()
         page.keyboard.type("000000" if code != "000000" else "111111")
         expect(card.get_by_role("alert")).to_contain_text("کد اشتباه است")
         expect(cells.first).to_be_enabled()

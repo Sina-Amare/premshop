@@ -346,6 +346,9 @@ html body .order-now__text a{color:var(--panel-accent);text-decoration:underline
 @container order (max-width:39.99rem){
   .order-now h2{font-size:18px}
   .order-jobs{padding-block-start:12px}
+  /* All three names fit on a 360px phone: a tab out of the row is not looked for. */
+  .order-tabs .order-queue-tabs{gap:0}
+  html body .order-tabs .order-queue-tabs a{gap:4px;padding-inline:8px;font-size:13px}
   .order-facts--wide{grid-template-columns:repeat(auto-fill,minmax(8rem,1fr))}
   .order-facts--wide>:only-child{grid-column:1/-1}
   .order-actions>.order-input-action{flex:1 1 auto}

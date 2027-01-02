@@ -136,7 +136,7 @@ def test_payment_action_and_service_share_eligibility(client, order, operator, s
     action_url = url(order)
     # The form itself where the payment is what waits, and for a closed order the way to it.
     body = detail.content.decode()
-    assert (f'href="{action_url}"' in body or f'action="{action_url}"' in body) is allowed
+    assert (f'href="{action_url}#due-title"' in body or f'action="{action_url}"' in body) is allowed
     before = list(order.items.values_list("status", "paid_at", "due_at"))
     if allowed:
         assert (

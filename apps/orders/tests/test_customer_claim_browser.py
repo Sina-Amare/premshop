@@ -151,7 +151,7 @@ def test_panel_shows_claim_reason_and_customer_source(
         # The address of the work opens the order's one page, with the request open.
         expect(page).to_have_url(target)
         claim = page.get_by_role("region", name="درخواست مشتری", exact=True)
-        expect(claim.get_by_role("heading", name=LABEL_A)).to_be_visible()
+        expect(claim.get_by_role("heading", name=LABEL_A.rstrip("."))).to_be_visible()
         expect(claim).to_contain_text("ثبت‌کننده: مشتری")
         capture(page, "claim-panel-open", width, tmp_path)
         # Said once: the records list the other requests of the order, and here there is none.

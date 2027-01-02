@@ -143,6 +143,8 @@ html[data-motion=on] .order-panels[data-ready]>.order-panel{animation:order-open
 /* Unlocking: where the code goes, then the code. */
 .order-code{display:grid;gap:14px;margin-block-end:22px;padding:20px 22px;border-radius:16px;background:var(--v-soft)}
 .order-code form{display:grid;justify-items:start;gap:12px}
+/* The six boxes shrink to the frame: an automatic column would grow to them instead. */
+.order-code,.order-code form{grid-template-columns:minmax(0,1fr)}
 .order-code .notice{margin:0}
 .order-code .field__label{margin:0;font-size:16px;font-weight:600;color:var(--v-ink)}
 .order-code p{margin:0}

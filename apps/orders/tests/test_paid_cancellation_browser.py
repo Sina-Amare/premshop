@@ -26,7 +26,7 @@ def test_operator_cancels_a_queued_item_and_sees_the_owed_refund_with_the_keyboa
     try:
         page.goto(detail)
         # The product's rarer work waits closed under its delivery.
-        page.locator("summary", has_text="محصول تأمین نمی‌شود").focus()
+        page.locator("summary", has_text="لغو و بازپرداخت").focus()
         page.keyboard.press("Enter")
         expect(page.get_by_role("heading", name="لغو سرویس نمونه")).to_be_visible()
         cancel = f"لغو و ثبت بازپرداخت {format_toman(200000)}"
