@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import timedelta
 from html import escape
 
@@ -16,30 +17,44 @@ from apps.core.operator_alert import code_html, event_card, panel_button, tell_o
 from apps.core.panel_links import panel_url
 from apps.orders.models import CredentialAccessLog
 
-MANY_ORDERS = 10
+# A delivered account is opened now and then, to settle a question. What the customer wrote is
+# opened in the course of the work itself, once for nearly every order, so it may reach more.
+_LIMITS = (
+    ("", [CredentialAccessLog.Target.DELIVERY], 10),
+    (
+        "-words",
+        [CredentialAccessLog.Target.CUSTOMER_INPUT, CredentialAccessLog.Target.CLAIM_DETAIL],
+        40,
+    ),
+)
 WITHIN = timedelta(hours=1)
 # The panel's page has them all; a message has room for the latest few.
 ADDRESSES_NAMED = 5
 
 
 def tell_of_many_openings() -> None:
-    """One message for each account that opened the details of ten orders within an hour, and
-    no second one about the same account for an hour."""
+    """One message for each account that opened the details of many orders within an hour, and
+    no second one about the same account and kind for an hour."""
+    for kind, targets, limit in _LIMITS:
+        _tell(kind, targets, limit)
+
+
+def _tell(kind: str, targets: Sequence[str], limit: int) -> None:
     now = timezone.now()
     # It runs once a minute: ten openings that took the whole hour are a little older by then.
     since = now - WITHIN - timedelta(minutes=1)
     recent = CredentialAccessLog.objects.filter(
-        source=CredentialAccessLog.Source.PANEL, created_at__gte=since
+        source=CredentialAccessLog.Source.PANEL, created_at__gte=since, target__in=targets
     ).order_by()
     orders_opened = Count("order_item__order_id", distinct=True)
-    busy = recent.values("user_id").annotate(orders=orders_opened).filter(orders__gte=MANY_ORDERS)
+    busy = recent.values("user_id").annotate(orders=orders_opened).filter(orders__gte=limit)
     for user_id in busy.values_list("user_id", flat=True):
-        said, told = (f"many-openings-{word}:{user_id}" for word in ("said", "told"))
+        said, told = (f"many-openings{kind}-{word}:{user_id}" for word in ("said", "told"))
         # What an earlier message counted is not counted into the next one.
         opened = recent.filter(user_id=user_id, created_at__gt=cache.get(told, since))
         row = opened.aggregate(orders=orders_opened, first=Min("created_at"))
         hour = int(WITHIN.total_seconds())
-        if row["orders"] < MANY_ORDERS or not cache.add(said, True, timeout=hour):
+        if row["orders"] < limit or not cache.add(said, True, timeout=hour):
             continue
         account = User.objects.get(pk=user_id).get_username()
         # A taken session is often on another address than its owner's, so each one is named.

@@ -1,0 +1,11 @@
+{% load i18n %}{% with said=refused.cancel_order %}
+<div class="panel-box panel-box--rows order-turns"><details id="cancel-order"{% if open or said or opened == "cancel_order" %} open{% endif %}><summary>{% translate "لغو این سفارش" %}</summary>
+  <form method="post" action="{% url 'admin:orders_order_cancel_unpaid' order.pk %}" class="order-payment-form" data-part="cancel_order" data-swap="cancel_order" data-done="{{ order_href }}"{% if said %} data-holds-typed{% endif %} autocomplete="off" novalidate>
+    {% csrf_token %}{% include "admin/orders/_back.html" %}
+    <p class="order-form__text">{% translate "اگر مشتری پول را فرستاده است، لغو نکنید و پرداخت را ثبت کنید." %}</p>
+    {% translate "دلیل لغو" as label %}{% translate "فقط در تاریخچه‌ی سفارش می‌ماند." as help %}
+    {% include "admin/orders/_note_box.html" with action="cancel_order" typed=said.note wrong=said.wrong.note %}
+    <div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<p class="panel-notice__body">{% translate "لغو برگشت ندارد و دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید. اگر بعداً پولی برایش رسید، آن را در پول‌های بلاتکلیف ثبت کنید. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم." %}</p></div>
+    {% include "admin/orders/_refused.html" with action="cancel_order" %}
+    <button data-danger type="submit" class="order-input-action">{% translate "لغو سفارش" %}</button>
+  </form></details></div>{% endwith %}

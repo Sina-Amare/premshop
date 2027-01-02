@@ -55,7 +55,12 @@ def test_order_panel_empty_populated_and_long_history(
         page.goto(live_server.url + detail)
         page.evaluate("document.fonts.ready")
         assert page.url.endswith(detail)
+        # The records take turns under the work, the money first.
+        assert page.locator("#order-money").is_visible()
+        page.get_by_role("tab", name="تاریخچه", exact=True).click()
         assert "تاریخچه‌ی سفارش" in page.locator("body").inner_text()
+        page.screenshot(path=str(tmp_path / f"history-{width}.png"), full_page=True)
+        page.get_by_role("tab", name="مبلغ و پرداخت", exact=True).click()
         assert "سرویس نمونه" in page.locator("body").inner_text()
         assert "never-render-this@example.test" not in page.content()
         assert page.locator("html").get_attribute("dir") == "rtl"
@@ -66,7 +71,7 @@ def test_order_panel_empty_populated_and_long_history(
             assert page.locator(".order-product").count() == 3
             for product in page.locator(".order-product").all():
                 assert product.locator(".order-status").is_visible()
-            for label in ("مبلغ و پرداخت", "قیمت تأمین زمان خرید", "جمع نهایی"):
+            for label in ("قیمت تأمین هنگام خرید", "مبلغ نهایی"):
                 assert page.locator(".order-money", has_text=label).first.is_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.screenshot(path=str(tmp_path / f"detail-{width}.png"), full_page=True)
@@ -103,17 +108,25 @@ def test_the_order_list_and_page_keep_figures_whole_and_above_the_type_floor(
     page = context.new_page()
     try:
         page.goto(live_server.url + reverse("admin:orders_order_changelist") + "?tab=all")
-        for selector in ("td.field-customer .order-customer", "td.field-amount", "td.field-placed"):
+
+        def whole(selector):
             lines = page.locator(selector).first.evaluate("""el => {
                     const range = document.createRange();
                     range.selectNodeContents(el);
                     return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
                 }""")
             assert lines == 1, f"{selector} wraps across {lines} lines"
-        page.goto(live_server.url + reverse("admin:orders_order_change", args=[order.pk]))
+
+        whole("td.field-customer .order-customer")
+        whole(".field-number")
+        detail = live_server.url + reverse("admin:orders_order_change", args=[order.pk])
+        page.goto(detail)
+        whole(".order-ledger__total dd")
+        page.goto(f"{detail}#order-history")
+        whole(".order-moments__head time")
         for selector in (
-            ".order-timeline__meta",
-            ".order-timeline__head > span:last-child",
+            ".order-moments__meta",
+            ".order-moments__head time",
             ".order-facts dt",
             ".order-ledger small",
         ):

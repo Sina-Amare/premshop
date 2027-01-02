@@ -9,7 +9,7 @@ from playwright.sync_api import expect
 from apps.core.formatting import to_persian_digits
 from apps.orders import holiday, services
 from apps.orders.models import Order, OrderItem
-from apps.orders.tests.test_customer_browser import capture, context_for
+from apps.orders.tests.test_customer_browser import capture, context_for, open_section
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_order_detail import CASES, order_for_state, pause, second_plan
 from apps.orders.tests.test_paid_cancellation import paid_order
@@ -84,21 +84,20 @@ def test_customer_order_states_keep_the_reading_order_and_keyboard_access(
             )
         ).to_be_visible()
         expect(page.locator("#order-next-title")).to_contain_text(fragment)
-        expect(page.locator(f"#order-next .badge--{badge}")).to_have_text(pill)
+        expect(page.locator(f".order-lead__top .badge--{badge}")).to_have_text(pill)
         boxes = [
             page.locator(selector).bounding_box()
-            for selector in ("#order-next", "#order-purchase", ".order-records")
+            for selector in ("#order-next", ".order-nav", ".order-panel[data-open]")
         ]
         assert all(abs(box["x"] - boxes[0]["x"]) < 1 for box in boxes)
         assert boxes[0]["y"] < boxes[1]["y"] < boxes[2]["y"]
+        # One section at a time, and the links above say which.
+        expect(page.locator(".order-panel:visible")).to_have_count(1)
+        expect(page.locator(".order-nav a[aria-current]")).to_have_count(1)
         assert page.locator("[data-support-contact]").count() == int(contact)
-        if state in ("error", "unavailable"):  # support waits closed among the records
-            expect(page.locator("#order-help")).not_to_have_attribute("open", "")
-            page.locator("#order-help > summary").focus()
-            page.keyboard.press("Enter")
-            expect(page.locator("#order-help")).to_have_attribute("open", "")
+        expect(page.locator("#order-help")).to_be_visible()
         if state == "error":
-            page.locator(".order-support-replace > summary").focus()
+            page.locator("#order-support-replace > summary").focus()
             page.keyboard.press("Enter")
             page.locator('[name="expected_support_token"]').evaluate("el => {el.value = 'stale';}")
             page.get_by_role("button", name="ساخت شناسه‌ی جدید", exact=True).click()
@@ -110,7 +109,6 @@ def test_customer_order_states_keep_the_reading_order_and_keyboard_access(
             # Said at the top of the page, outside the help box: focus and the screen go to it.
             expect(refusal).to_be_focused()
             expect(refusal).to_be_in_viewport()
-            expect(page.locator("#order-help")).to_have_attribute("open", "")
             # The refusal is swapped into the order page, so the address stays on it.
             expect(page).to_have_url(
                 live_server.url + reverse("order-detail", args=[order.order_number])
@@ -125,20 +123,16 @@ def test_customer_order_states_keep_the_reading_order_and_keyboard_access(
                 page.locator("[data-copy-support], [name=expected_support_token]")
             ).to_have_count(0)
             expect(
-                page.locator("#order-help").get_by_role(
-                    "link", name="@premshop_support", exact=True
-                )
+                page.locator("#order-help").get_by_role("link", name="تلگرام @premshop_support")
             ).to_be_visible()
         capture(page, f"order-{state}", width, tmp_path)
         if contact:  # what to send sits in the card, beside the button that opens the chat
-            if state == "delivered":  # inside the warranty it waits behind one quiet question
-                expect(page.locator("#order-next #support-identifier")).to_be_hidden()
-                page.locator(".order-contact-more > summary").focus()
-                page.keyboard.press("Enter")
             expect(page.locator("#order-next #support-identifier")).to_be_visible()
             expect(
                 page.locator("#order-next").get_by_role("link", name="پیام به پشتیبانی در تلگرام")
             ).to_have_attribute("href", "https://t.me/premshop_support")
+        page.locator('.order-nav a[href="#order-purchase"]').focus()
+        page.keyboard.press("Enter")
         page.locator("#order-conditions > summary").focus()
         page.keyboard.press("Enter")
         if state == "long":
@@ -146,13 +140,11 @@ def test_customer_order_states_keep_the_reading_order_and_keyboard_access(
         page.locator(".saved-policy > summary").focus()
         page.keyboard.press("Enter")
         expect(page.get_by_text("متن زمان ثبت سفارش", exact=True)).to_be_visible()
-        page.locator("#order-tracking > summary").focus()
+        open_section(page, "tracking")
+        expect(page.locator("#order-history li")).not_to_have_count(0 if state != "empty" else -1)
+        page.locator("#order-share > summary").focus()
         page.keyboard.press("Enter")
-        expect(page.get_by_role("link", name="لینک پیگیری سفارش", exact=True)).to_be_visible()
-        if state != "empty":
-            page.locator("#order-history > summary").focus()
-            page.keyboard.press("Enter")
-            expect(page.locator(".order-timeline")).to_be_visible()
+        expect(page.get_by_role("link", name="باز کردن لینک", exact=True)).to_be_visible()
         assert page.locator("html").get_attribute("dir") == "rtl"
         assert not errors
     finally:
@@ -160,7 +152,7 @@ def test_customer_order_states_keep_the_reading_order_and_keyboard_access(
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_a_discounted_order_in_two_categories_shows_its_subtotal_and_names(
+def test_a_discounted_order_shows_its_subtotal_and_its_products(
     browser, live_server, buyer, plan, width, tmp_path
 ):
     order = services.place_order(
@@ -175,9 +167,9 @@ def test_a_discounted_order_in_two_categories_shows_its_subtotal_and_names(
     page = context.new_page()
     try:
         page.goto(live_server.url + reverse("order-detail", args=[order.order_number]))
-        expect(page.locator(".order-category__name")).to_have_text(["نمونه", "دسته‌ی دوم"])
+        expect(page.locator(".order-bought b")).to_have_text(["سرویس نمونه", "سرویس دوم"])
         expect(page.locator(".order-totals dt")).to_have_text(
-            ["جمع کل", "تخفیف SAVE", "مبلغ نهایی سفارش"]
+            ["جمع کل", "تخفیف SAVE", "مبلغ نهایی"]
         )
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         capture(page, "order-discounted", width, tmp_path)
@@ -186,7 +178,7 @@ def test_a_discounted_order_in_two_categories_shows_its_subtotal_and_names(
 
 
 @pytest.mark.parametrize("width", [320, 390, 1440])
-def test_a_purchase_deadline_fits_beside_a_long_price(
+def test_a_deadline_fits_in_its_products_row(
     browser, live_server, buyer, plan, operator, width, tmp_path
 ):
     plan.sale_price = Decimal("1234567890")
@@ -203,11 +195,11 @@ def test_a_purchase_deadline_fits_beside_a_long_price(
         page.goto(url)
         expect(page).to_have_url(url)
         expect(page.locator("#order-next")).to_be_visible()
-        clock = page.locator("#order-purchase .order-line__time")
+        clock = page.locator(".order-rows small", has_text="تحویل تا")
         expect(clock).to_have_count(1)
         page.evaluate("document.fonts.ready")
         fits_column, lines = clock.evaluate("""clock => {
-                const column = clock.closest('.order-line__facts').getBoundingClientRect();
+                const column = clock.closest('li').getBoundingClientRect();
                 const text = document.createRange();
                 text.selectNodeContents(clock);
                 const rects = Array.from(text.getClientRects());
@@ -219,7 +211,9 @@ def test_a_purchase_deadline_fits_beside_a_long_price(
         assert fits_column
         if width >= 390:
             assert lines == 1
-        capture(page, "purchase-deadline", width, tmp_path)
+        capture(page, "row-deadline", width, tmp_path)
+        open_section(page, "purchase")
+        capture(page, "purchase-long-price", width, tmp_path)
     finally:
         context.close()
 
@@ -237,12 +231,13 @@ def test_the_tracking_link_copies_the_whole_address(
     page = context.new_page()
     try:
         page.goto(live_server.url + reverse("order-detail", args=[order.order_number]))
-        page.locator("#order-tracking > summary").click()
+        open_section(page, "tracking")
+        page.locator("#order-share > summary").click()
         copy = page.locator("#order-tracking [data-copy-text]")
         expect(copy).to_have_text("کپی لینک")
         copy.click()
         expect(copy).to_have_text("کپی شد")
-        expect(copy).to_have_css("background-color", "rgb(18, 184, 134)")
+        expect(copy).to_have_css("background-color", "rgb(22, 101, 52)")
         assert page.evaluate("window.copiedLink") == link
         page.evaluate(
             "() => { navigator.clipboard.writeText = async () => { throw new Error('denied'); }; }"
@@ -252,7 +247,7 @@ def test_the_tracking_link_copies_the_whole_address(
             "کپی نشد. لینک را خودتان کپی کنید."
         )
         # Read at once: the success label's own 2.2-second reset must not be what restores it.
-        assert copy.text_content() == "کپی لینک"
+        assert copy.locator("[data-copy-label]").text_content() == "کپی لینک"
         expect(page.locator("#tracking-url")).to_be_visible()
         assert page.evaluate("getSelection().toString()") == link
         capture(page, "tracking-copy-refused", width, tmp_path)

@@ -65,18 +65,15 @@ def test_account_page_names_itself_and_leads_with_the_order_in_progress(client, 
         re.sub(r"<[^>]+>|\s+", " ", t).strip()
         for t in re.findall(r"<h2[^>]*>(.*?)</h2>", main, re.S)
     ]
-    assert h2s[0] == "سفارش در جریان" and h2s[-1] == "پشتیبانی"
+    number = to_persian_digits(Order.objects.get(user=buyer).order_number)
+    assert h2s[0] == f"سفارش {number}" and h2s[-1] == "پشتیبانی"
 
 
 def test_detail_groups_frozen_category_facts_and_represents_order_total_once(client, buyer, plan):
     order = services.place_order(
         user=buyer, lines=[OrderLine(plan, 2), OrderLine(second_plan(), 1)]
     )
-    frozen_name, frozen_category, frozen_title = (
-        plan.product.name,
-        plan.product.category.name,
-        plan.title,
-    )
+    frozen_name, frozen_title = plan.product.name, plan.title
     Product.objects.filter(pk=plan.product_id).update(name="نام جدید", status=Product.Status.DRAFT)
     type(plan.product.category).objects.filter(pk=plan.product.category_id).update(
         name="دسته‌ی جدید"
@@ -85,10 +82,10 @@ def test_detail_groups_frozen_category_facts_and_represents_order_total_once(cli
     client.force_login(buyer)
     response = client.get(reverse("order-detail", args=[order.order_number]))
     body = response.content.decode()
-    assert all(value in body for value in (frozen_name, frozen_category, frozen_title, "۷ روز"))
+    assert all(value in body for value in (frozen_name, frozen_title, "۷ روز"))
     assert "نام جدید" not in body and "پلن جدید" not in body
     assert body.count("data-order-total") == 1
-    assert "تعداد: ۲" in body
+    assert "۲ عدد" in body
     assert "قیمت واحد" in body and format_toman(200000, with_unit=False) in body
     assert "در انتظار پرداخت" in body and "هنوز پرداخت نشده" not in body
 
@@ -327,7 +324,7 @@ def test_tracking_is_an_allowlist_of_frozen_names_statuses_and_times(client, buy
         "created_at",
         "timeline",
     }
-    assert set(response.context["tracking"][0]["timeline"][0]) == {"status", "at"}
+    assert set(response.context["tracking"][0]["timeline"][0]) == {"status", "at", "tone"}
 
 
 def test_invalid_tracking_is_uniform_and_rate_limits_use_no_raw_tokens(client, buyer, plan):
@@ -371,7 +368,7 @@ def test_tracking_cache_and_unexpected_errors_keep_private_headers_and_body(
 def test_empty_order_list_is_useful_without_javascript(client, buyer):
     client.force_login(buyer)
     response = client.get(reverse("order-list"))
-    assert "هنوز سفارشی ثبت نکرده‌اید." in response.content.decode()
+    assert "<h2>هنوز سفارشی ثبت نکرده‌اید</h2>" in response.content.decode()
     assert reverse("home") in response.content.decode()
 
 

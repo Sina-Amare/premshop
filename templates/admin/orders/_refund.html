@@ -1,0 +1,11 @@
+{% load i18n fa %}{% comment %}First whose money it is, then the transfer as the bank's receipt says it.{% endcomment %}
+<section class="panel-section" aria-labelledby="order-check-title">
+  <h3 id="order-check-title">{% translate "بررسی شناسه‌ی پشتیبانی" %}</h3>
+  <div class="panel-box">{% include "admin/orders/_identifier.html" %}</div>
+</section>
+<section class="panel-section" aria-labelledby="order-work-title">
+  <h3 id="order-work-title">{% translate "مشخصات واریز" %}</h3>
+  {% url "admin:orders_order_execute_refunds" order.pk as address %}
+  {% translate "پس از واریز، این مشخصات را از روی رسید بانک بنویسید." as lead %}{% translate "بعد از ثبت نمی‌توانید مشخصات واریز را عوض یا حذف کنید. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم." as effects %}{% translate "ثبت واریز بازپرداخت" as button %}
+  {% include "admin/orders/_money_form.html" with form=refund_form swap="refund" %}
+</section>

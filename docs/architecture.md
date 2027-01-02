@@ -89,7 +89,7 @@ All Huey crontabs run in UTC (`flush_locks` clears stale Redis locks on startup)
 | `notifications.tasks.send_order_notifications` | every minute (+ on commit) | Discovers confirmations and claims, drops superseded delay notices, releases 15-minute email fallbacks, sends due rows. |
 | `accounts.tasks.poll_telegram` | continuous (+ minute restart) | 55-second Bot API long-poll; `send_telegram_code` and `delete_login_message` run as queued tasks. |
 | `orders.tasks.sweep_unpaid_orders` | every minute | Expires up to 100 overdue unpaid orders, one transaction each; updates `UnpaidExpirySweep`. |
-| `orders.tasks.report_many_openings` | every minute | Alerts the operator when one account opens ten orders' details in an hour. |
+| `orders.tasks.report_many_openings` | every minute | Alerts the operator when one account opens the delivered accounts of ten orders in an hour, or the customers' own words and details of forty. |
 | `orders.tasks.deliver_operator_events` | every minute (+ on commit) | Sends due `OperatorEvent` cards to the operator's channel; reports each finished Tehran day at 00:05. |
 | `core.tasks.read_mail_cycle` | every 5 minutes | Polls SMTP2GO's cycle usage into `MailCycleReading`. |
 | `orders.tasks.climb_input_ladder` | hourly (acts 10:00–20:00 Tehran) | Sends 48h and day-14 missing-input reminders, cancels at 19:00 on day 21. |

@@ -30,9 +30,9 @@ DEFAULT_PERIOD = "7"
 GROUP_ROWS = 50
 # The customer's tabs group the orders; the panel names them in its own words.
 GROUP_LABELS = {
-    "unpaid": _("منتظر پرداخت"),
+    "unpaid": _("در انتظار پرداخت"),
     "current": _("در جریان"),
-    "delivered": _("تحویل‌داده‌شده"),
+    "delivered": _("تحویل‌شده"),
     "cancelled": _("لغوشده"),
 }
 SOLD = (
@@ -121,7 +121,7 @@ def grouped_orders(start: datetime | None, orders: QuerySet[Order]) -> list[dict
             for item in order.items.all()
         ]
         group = order_status.tab_of(order_status.lead_state(states))
-        # Past its time it still holds its stock, and its own pill says «منتظر پرداخت», until the
+        # Past its time it still holds its stock, and its own pill says «در انتظار پرداخت», until the
         # check cancels it.
         if any(item.status == OrderItem.Status.PENDING_PAYMENT for item in order.items.all()):
             group = "unpaid"

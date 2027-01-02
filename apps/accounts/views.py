@@ -137,7 +137,7 @@ def login_code_request(request: HttpRequest) -> HttpResponse:
     return render(
         request,
         "accounts/login_code_request.html",
-        {"form": form, "next": _safe_next(request), "shop_marks": _shop_marks()},
+        {"form": form, "next": _safe_next(request), "shop_marks": shop_marks()},
         status=503 if status == 503 else 200,
     )
 
@@ -212,13 +212,13 @@ def login_code_verify(request: HttpRequest) -> HttpResponse:
             "next": request.session.get(PENDING_NEXT_KEY) or reverse("account"),
             "channel": request.session.get(PENDING_CHANNEL_KEY, "sms"),
             "telegram_bot_url": telegram.bot_url(),
-            "shop_marks": _shop_marks(),
+            "shop_marks": shop_marks(),
         },
     )
 
 
-def _shop_marks() -> list[Product]:
-    """The logos on the shelves of the sign-in page's little shop: services on sale, each brand
+def shop_marks() -> list[Product]:
+    """The logos on the shelves of the little shop beside a sign-in form: services on sale, each brand
     once (chatgpt-go and chatgpt-plus share a logo)."""
     marked = Product.objects.public().exclude(image="").exclude(image=None)
     marks: dict[str, Product] = {}

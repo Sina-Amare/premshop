@@ -1,0 +1,34 @@
+{% load fa %}
+<section class="order-panel" id="order-requests" aria-labelledby="order-requests-title"{% if open_section == 'requests' %} data-open{% endif %}>
+<h2 id="order-requests-title">درخواست تعویض</h2>
+<!--said-->{% for message in messages %}{% if "order-requests" in message.tags %}{% include 'storefront/notice.html' with tone=message.level_tag body=message css='form-feedback' live=True only %}{% endif %}{% endfor %}<!--/said-->
+{% for row in delivery_rows %}
+<article class="order-unit" data-claim-item="{{ row.item.pk }}" id="request-item-{{ row.item.pk }}" aria-labelledby="request-name-{{ row.item.pk }}">
+{% if delivery_rows|length > 1 or lines|length > 1 %}<header class="order-unit__head">{% include "orders/_art.html" with product=row.item.plan.product only %}<h3 id="request-name-{{ row.item.pk }}"><bdi>{{ row.item.product_snapshot.name }}</bdi>، <bdi>{{ row.item.product_snapshot.plan_title }}</bdi>{% if row.unit %}، {{ row.unit }}{% endif %}</h3></header>{% else %}<h3 class="sr-only" id="request-name-{{ row.item.pk }}"><bdi>{{ row.item.product_snapshot.name }}</bdi></h3>{% endif %}
+{% if row.claim_refusal and not row.claim_choices %}{% include 'storefront/notice.html' with tone='error' body=row.claim_refusal css='form-feedback' live=True only %}{% if row.claim_submitted.detail %}<div class="order-said" data-claim-kept><b>متنی که نوشتید</b><span>{{ row.claim_submitted.detail|linebreaksbr }}</span></div>{% endif %}{% endif %}
+{% for one in row.requests %}<details class="order-request" id="request-{{ one.pk }}" data-state="{{ one.state }}"{% if forloop.first %} open{% endif %}>
+<summary><span class="order-request__name">درخواست {{ one.number|fa_digits }}</span><span class="badge badge--{{ one.pill.badge }}" data-state="{{ one.pill.state }}">{% include "storefront/icon.html" with name=one.pill.icon only %}{{ one.pill.label }}</span><time>{{ one.at|jalali }}</time></summary>
+<ol class="order-track">
+<li data-tone="progress"><p><b>درخواست شما</b>{% if one.reason %}<span data-claim-reason>{{ one.reason }}</span>{% endif %}{% if one.wrote %}<span>توضیحتان را هم دریافت کردیم.</span>{% endif %}{% if one.telegram %}<span>آیدی تلگرام شما: <bdi dir="ltr">@{{ one.telegram }}</bdi></span>{% endif %}</p><time>{{ one.at|moment }}</time></li>
+{% if one.state == 'open' %}<li data-tone="next"><p><b>در حال بررسی</b><span>{% if reachable %}وقتی نتیجه مشخص شد، خبر می‌دهیم.{% else %}نتیجه را همین‌جا می‌بینید.{% endif %} پاسخ‌گویی: {{ support.hours }}</span></p></li>
+{% elif one.state == 'rejected' %}<li data-tone="closed"><p><b>رد شد</b></p>{% if one.answer %}<div class="order-said" data-claim-answer><b>پاسخ پشتیبانی</b><span>{{ one.answer|bdi|linebreaksbr }}</span></div><p class="order-request__next">اگر موافق نیستید، در <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">تلگرام</a> به پشتیبانی پیام بدهید.</p>{% else %}<p class="order-request__next">برای پرسیدن دلیل، در <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">تلگرام</a> به پشتیبانی پیام بدهید.</p>{% endif %}<time>{{ one.answered_at|moment }}</time></li>
+{% elif one.state == 'replaced' %}<li data-tone="done"><p><b>تعویض انجام شد</b>{% if row.available and row.delivery %}<span><a href="#delivery-item-{{ row.item.pk }}">دیدن اطلاعات تحویل</a></span>{% endif %}</p><time>{{ one.answered_at|moment }}</time></li>
+{% else %}<li data-tone="closed"><p><b>خرید لغو شد</b><span><a href="#order-purchase">دیدن مبلغ و بازگشت وجه</a></span></p><time>{{ one.answered_at|moment }}</time></li>{% endif %}
+</ol></details>{% endfor %}
+{% if row.claim_choices %}
+{% if request_form_open %}<div class="order-ask">{% else %}<details class="order-ask" id="ask-{{ row.item.pk }}"{% if row.claim_refusal %} open{% endif %}><summary class="btn btn--secondary">{% if row.requests %}ثبت درخواست جدید{% else %}ثبت درخواست تعویض{% endif %}</summary>{% endif %}
+{% if row.claim_refusal %}{% include 'storefront/notice.html' with tone='error' body=row.claim_refusal css='form-feedback' live=True only %}{% endif %}
+<form data-in-place novalidate method="post" action="{% url 'order-claim' order.order_number row.item.pk %}#order-requests">
+{% csrf_token %}<input type="hidden" name="expected_event_id" value="{{ row.item.latest_event_id }}">
+<fieldset><legend>چه مشکلی پیش آمده است؟</legend>
+{% for choice in row.claim_choices %}<label class="order-choice" for="claim-{{ row.item.pk }}-{{ choice.value }}"><input type="radio" id="claim-{{ row.item.pk }}-{{ choice.value }}" name="reason" value="{{ choice.value }}" required{% if row.claim_submitted.reason == choice.value %} checked{% endif %}><span>{{ choice.label }}<small>مهلت درخواست: تا {% if choice.day %}پایان {{ choice.day|jalali }}{% else %}{{ choice.at|moment }}{% endif %}</small></span></label>{% endfor %}
+</fieldset>
+<div class="field"><label class="field__label" for="claim-detail-{{ row.item.pk }}">توضیح مشکل</label><textarea class="field__input" id="claim-detail-{{ row.item.pk }}" name="detail" rows="4" maxlength="1000" aria-describedby="claim-detail-hint-{{ row.item.pk }}">{{ row.claim_submitted.detail }}</textarea><p class="field__hint" id="claim-detail-hint-{{ row.item.pk }}">بنویسید چه چیزی درست کار نمی‌کند و از چه زمانی. اطلاعات ورود اکانت را اینجا ننویسید.</p></div>
+<div class="field"><label class="field__label" for="claim-telegram-{{ row.item.pk }}">آیدی تلگرام شما (اختیاری)</label><input class="field__input" id="claim-telegram-{{ row.item.pk }}" name="telegram" maxlength="33" dir="ltr" autocomplete="off" autocapitalize="none" spellcheck="false" data-format="username" value="{% if row.claim_submitted %}{{ row.claim_submitted.telegram }}{% else %}{{ request.user.telegram_username }}{% endif %}" aria-describedby="claim-telegram-hint-{{ row.item.pk }}"><p class="field__hint" id="claim-telegram-hint-{{ row.item.pk }}">اگر برای بررسی اسکرین‌شات لازم باشد، پشتیبانی با آیدی <bdi dir="ltr">{{ support.telegram }}</bdi> در تلگرام آن را از شما می‌خواهد.</p></div>
+<button class="btn btn--primary" type="submit">ثبت درخواست تعویض</button>
+</form>{% if request_form_open %}</div>{% else %}</details>{% endif %}
+{% elif row.item.status == "DELIVERED" %}<p class="order-request__over">مهلت درخواست تعویض گذشته است{% if row.warranty_end %} (پایان گارانتی: {{ row.warranty_end|jalali }}){% endif %}.</p>
+{% elif not row.requests %}<p class="order-request__over">این خرید لغو شده است.</p>{% endif %}
+</article>
+{% endfor %}
+</section>

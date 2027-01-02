@@ -1,223 +1,412 @@
-.order-document{max-inline-size:820px;margin:32px auto;padding:24px;background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-lg)}
-.order-brand{margin:0;font-weight:700}
-.order-brand a{color:var(--v-text)}
-.order-document h1{margin:0 0 12px;font:600 24px/1.4 var(--font-head)}
-.order-card{margin-block-end:20px;padding:24px;min-inline-size:0;overflow-wrap:anywhere}
-.order-card>h2:first-child{margin-block:0 8px;font-size:18px}
-.order-card>p,.order-document>p{margin:0;font-size:14px;line-height:1.9;color:var(--v-text)}
-.order-card>.btn{margin-block-start:12px}
-.order-card a:not(.btn),.order-actions a:not(.btn){color:var(--v-accent)}
-.order-card>a:not(.btn),.order-actions a:not(.btn){display:inline-flex;align-items:center;min-height:44px;font-size:14px}
-.order-heading,.order-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
-.order-heading{align-items:baseline}
-.order-heading h2{margin:0;font:600 18px/1.6 var(--font-head)}
-.order-status{display:inline-flex;align-items:center;padding:2px 10px;font-size:13px;font-weight:500;line-height:1.6;color:var(--v-ink);background:var(--v-soft);border:1px solid var(--v-line);border-radius:var(--radius-sm);white-space:nowrap}
-.order-card>.order-status,.order-document>.order-status,.order-document>p:has(>.badge){margin-block:0 8px}
-.order-warning{margin-block:8px 24px}.order-document>.order-warning{max-inline-size:none}
-[data-invoice-status] .notice{margin-block-start:12px}
-.order-category{margin-block:16px 0}
-.order-category+.order-category{margin-block-start:8px}
-.order-category__name{margin:0 0 6px;font:500 13px/1.7 var(--font-body);color:var(--v-text)}
-.order-line{padding-block:14px;border-block-start:1px solid var(--color-line);overflow-wrap:anywhere}
-.order-line:has(>.checkout-preview__art){display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:start;gap:0 12px}
-.order-line h3,.order-line h2{margin:0;font:600 17px/1.6 var(--font-head);color:var(--v-ink)}
-.order-line__facts{min-width:0}
-/* Keep the word and time together when the facts column has room for both. */
-.order-line__time{display:inline-block;max-inline-size:100%}
-.order-terms__item{min-inline-size:0;padding-block:12px;border-block-end:1px solid var(--v-line);font-size:14px;line-height:1.9}
-.order-terms__name{margin:0 0 4px;font-weight:600;color:var(--v-ink)}
-.saved-product h4{margin:16px 0 6px;font-weight:500}
-.saved-policy{margin-block:12px;min-inline-size:0}
-.saved-policy>summary{cursor:pointer;min-block-size:44px;padding-block:10px;font-weight:500}
-.order-line__facts>p,.order-document .order-line p{margin:0;font-size:14px;line-height:1.8;color:var(--v-text)}
-.order-line__end{display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:end}
-.order-line__amount .price__num{font-size:18px;line-height:1.7}
-.order-line__end small{font-size:12px;line-height:1.8;color:var(--v-text)}
-.order-line__end small .price__num{font:500 13px/1.8 var(--font-body);color:var(--v-text)}
-/* The disclosure keeps its native marker, so padding rather than flex makes the 44px target. */
-details.order-card>summary{min-block-size:44px;padding-block:8px;font:600 18px/1.6 var(--font-head);color:var(--v-ink);cursor:pointer}
-details.order-card>p{margin-block:12px 16px}
-.order-cancel{color:var(--color-danger-text);border-color:var(--color-danger)}
-.order-support-identifier{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;user-select:all}
-.order-support-contacts{display:flex;flex-wrap:wrap;column-gap:24px;margin:0}
-.order-support-contacts a{display:inline-flex;align-items:center;min-height:44px;font-size:14px}
-.order-support-replace>summary,.order-contact-more>summary{min-block-size:44px;padding-block:8px;font-size:14px;font-weight:500;cursor:pointer}
-.order-support-replace>p{margin-block:4px 12px;font-size:14px}
-.order-totals{margin-block:0 16px;padding-block-start:8px;border-block-start:1px solid var(--color-line)}
-.order-totals>div{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:16px;padding-block:4px;font-size:14px;color:var(--v-text)}
+/* The customer's orders: the list, one order in sections, and its two public documents (the
+   status link and the invoice). Loaded with those pages only. Tones are the site's own five. */
+[data-tone=attention]{--tone:var(--color-time);--tone-text:var(--color-time-text)}
+[data-tone=progress]{--tone:var(--color-progress);--tone-text:var(--color-progress-text)}
+[data-tone=done]{--tone:var(--color-ok);--tone-text:var(--color-ok-text)}
+[data-tone=problem]{--tone:var(--color-danger);--tone-text:var(--color-danger-text)}
+[data-tone=closed],[data-tone=next]{--tone:#8a94a3;--tone-text:var(--v-text)}
+
+/* The frame: what the order needs beside the account's links, and no banner over it. */
+.acct--order{grid-template-columns:264px minmax(0,1fr);grid-template-rows:auto 1fr;gap:24px 32px}
+.acct--order .acct__nav{position:static}
+.acct--order .acct__main{grid-column:2;grid-row:1/3}
+.order-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 20px;margin-block-end:18px}
+.order-head h1{margin:0;font:700 30px/1.5 var(--font-head);color:var(--v-ink)}
+.order-head p{margin:0;font-size:14px;line-height:1.8;color:var(--v-text)}
+
+/* A product's logo on a tile in its own colour. */
+.order-art{display:grid;place-items:center;flex:none;inline-size:52px;block-size:52px;border:1px solid color-mix(in oklab,var(--brand,#737373) 20%,#fff);border-radius:14px;background:color-mix(in oklab,var(--brand,#737373) 9%,#fff);color:var(--v-text)}
+.order-art img{inline-size:62%;block-size:62%;object-fit:contain}
+.order-art .v-icon{inline-size:24px;block-size:24px}
+
+/* Where the order stands. */
+.order-lead{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;padding:24px 28px 28px;border:1px solid color-mix(in oklab,var(--tone) 32%,#fff);border-radius:20px;background:linear-gradient(color-mix(in oklab,var(--tone) 9%,#fff),#fff 190px);box-shadow:0 22px 44px -40px color-mix(in oklab,var(--tone) 70%,#20252e);overflow-wrap:anywhere}
+.order-lead__top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 16px}
+.order-lead__what{display:flex;align-items:center;gap:14px}
+.order-lead__what p{display:grid;margin:0;min-inline-size:0;font-size:14px;line-height:1.7;color:var(--v-text)}
+.order-lead__what b{font:600 17px/1.6 var(--font-head);color:var(--v-ink)}
+.order-lead__top>.badge{padding:5px 12px;font-size:14px;white-space:nowrap}
+.order-lead__say{display:grid;gap:8px}
+.order-lead__say h2{margin:0;scroll-margin-block-start:calc(var(--hdr-h) + 24px);outline:0;font:700 23px/1.65 var(--font-head);color:var(--v-ink);text-wrap:balance}
+.order-lead__say h2 .price__num{font:inherit}
+.order-lead p:where(:not(.notice,.field__error)){margin:0;font-size:15px;line-height:1.95;color:var(--v-text);max-inline-size:68ch}
+.order-lead .order-lead__sum{font-weight:600;color:var(--v-ink)}
+.order-lead__sum .price__num{font:700 19px/1.6 var(--font-head)}
+.order-lead p.order-lead__note{padding:10px 14px;border-radius:12px;background:color-mix(in oklab,var(--color-time) 10%,#fff);font-size:14px;color:var(--v-ink)}
+.order-lead__say>.btn{justify-self:start;margin-block-start:8px}
+.order-lead__links{display:flex;flex-wrap:wrap;gap:10px 20px}
+.order-facts{display:flex;flex-wrap:wrap;gap:8px 32px;margin:6px 0 0}
+.order-facts>div{display:grid}
+.order-facts dt{font-size:13px;line-height:1.7;color:var(--v-text)}
+.order-facts dd{margin:0;font-size:15px;font-weight:600;line-height:1.7;color:var(--v-ink)}
+
+/* The way to the delivery. Each step's line belongs to the step it leads to. */
+.order-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:4px 0 0;padding:0;list-style:none}
+.order-steps li{position:relative;display:grid;justify-items:center;align-content:start;gap:2px;padding-inline:4px;text-align:center}
+.order-steps li+li::before{content:"";position:absolute;inset-block-start:13px;inset-inline:calc(-50% + 18px) calc(50% + 18px);block-size:3px;border-radius:3px;background:var(--v-line)}
+.order-steps li+li:not([data-place=next])::before{background:var(--color-ok)}
+.order-steps__dot{display:grid;place-items:center;inline-size:28px;block-size:28px;margin-block-end:4px;border:2px solid #c6ccd5;border-radius:50%;background:#fff;color:#fff}
+.order-steps [data-place=done] .order-steps__dot{border-color:var(--color-ok);background:var(--color-ok)}
+.order-steps [data-place=now] .order-steps__dot{border-color:var(--tone);background:radial-gradient(circle,var(--tone) 0 5px,#fff 5.5px);box-shadow:0 0 0 5px color-mix(in oklab,var(--tone) 18%,transparent)}
+.order-steps [data-place=done] .order-steps__dot::before{content:"";inline-size:6px;block-size:11px;margin-block-start:-3px;border:solid #fff;border-width:0 2.5px 2.5px 0;rotate:45deg}
+.order-steps__label{font-size:14px;line-height:1.7;color:var(--v-text)}
+.order-steps :is([data-place=done],[data-place=now]) .order-steps__label{font-weight:600;color:var(--v-ink)}
+.order-steps time{font-size:12px;line-height:1.7;color:var(--v-text)}
+@keyframes order-step{from{clip-path:inset(0 0 0 100%)}}
+html[data-motion=on] .order-steps li+li:not([data-place=next])::before{animation:order-step 420ms 120ms cubic-bezier(.2,.7,.3,1) backwards}
+
+/* Several products: one row each, what waits for the customer first. */
+.order-rows{display:grid;margin:0;padding:0;border-block-start:1px solid color-mix(in oklab,var(--tone) 18%,var(--v-line));list-style:none}
+.order-rows>li,.order-bought{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 14px;padding-block:14px}
+.order-rows>li+li{border-block-start:1px solid var(--v-line)}
+.order-rows>li:last-child{padding-block-end:0}
+.order-rows__what,.order-lead .order-rows__what{display:grid;margin:0;min-inline-size:0;font-size:14px;line-height:1.7;color:var(--v-text)}
+.order-rows__what b{font:600 16px/1.6 var(--font-head);color:var(--v-ink)}
+.order-rows__state,.order-lead .order-rows__state{display:grid;justify-items:end;gap:4px;margin:0;text-align:end}
+.order-rows__state small{font-size:13px;line-height:1.7;color:var(--v-text)}
+[data-line-money] .price__num{font:600 14px/1.7 var(--font-body);color:var(--v-ink)}
+
+/* What the shop wrote, and what the customer asks for. */
+.order-said{display:grid;gap:2px;margin:0;padding:12px 16px;border-radius:14px;background:var(--v-mint);font-size:15px;line-height:1.95;color:var(--v-ink);overflow-wrap:anywhere}
+.order-lead p.order-said{max-inline-size:none;color:var(--v-ink)}
+.order-said>b{font-size:13px;font-weight:600;color:var(--v-accent)}
+.order-said :is(p,ul,ol){margin-block:0 8px}
+.order-said .prose>:last-child{margin-block-end:0}
+#order-input{display:grid;gap:20px}
+.order-input{display:grid;gap:12px}
+.order-input+.order-input{padding-block-start:20px;border-block-start:1px solid var(--v-line)}
+.order-input h3{margin:0;font:600 16px/1.8 var(--font-head);color:var(--v-ink)}
+.order-input form{display:grid;justify-items:start;gap:14px}
+.order-input .field,.order-ask .field{inline-size:100%;max-inline-size:32rem;margin:0}
+:is(.order-input,.order-ask,.order-review) .field__input{max-inline-size:100%;font-size:16px}
+
+/* Writing to support: the two numbers to send, one button that copies both, and the chat. */
+.order-contact{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:12px}
+.order-contact .field__hint,:is(.order-contact,.order-input,.order-help) .notice{margin:0}
+.order-copy{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0}
+.order-copy .btn,.order-values .btn{gap:8px}
+.order-copy .btn .v-icon,.order-values .btn .v-icon{inline-size:17px;block-size:17px}
+.order-copy--id{inline-size:100%;max-inline-size:36rem;padding:10px 12px 10px 16px;border:1px dashed color-mix(in oklab,var(--v-accent) 45%,#fff);border-radius:14px;background:color-mix(in oklab,var(--v-accent) 4%,#fff)}
+[dir=rtl] .order-copy--id{padding:10px 16px 10px 12px}
+.order-copy--id>span{font-size:13px;color:var(--v-text)}
+.order-copy--id>.btn{margin-inline-start:auto;white-space:nowrap}
+.order-support-identifier{font:600 18px/1.7 var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap;user-select:all;color:var(--v-ink)}
+.order-copy__note:empty{display:none}
+.order-copy__note,.order-lead p.order-copy__note{margin:0;font-size:14px;line-height:1.8}
+
+/* Renewal: each subscription a row of its own, its button at the end. */
+.order-renewals{display:grid;gap:10px;margin-block-start:16px}
+.order-renew{display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid var(--v-line);border-radius:18px;background:#fff}
+.order-renew__facts{flex:1;min-inline-size:0}
+.order-renew__facts h3{margin:0;font:600 16px/1.7 var(--font-head);color:var(--v-ink)}
+.order-renew__facts p{margin:0;font-size:14px;line-height:1.8;color:var(--v-text)}
+.order-renew .btn{flex:none;padding-inline:24px}
+
+/* The order's sections. Until order-sections.js has read the address, the address itself
+   picks the section where the browser can (:has), and the server's choice stands elsewhere. */
+.order-nav{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;margin-block:24px 14px;padding:5px;border:1px solid var(--v-line);border-radius:18px;background:var(--v-soft)}
+.order-nav a{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;min-block-size:46px;padding:4px 10px;border-radius:13px;font-size:15px;font-weight:500;line-height:1.5;text-align:center;text-decoration:none;color:var(--v-text);transition:background-color 140ms,color 140ms,box-shadow 140ms}
+.order-nav a:hover{color:var(--v-ink);background:color-mix(in oklab,#fff 65%,transparent)}
+.order-nav .v-icon{flex:none;inline-size:19px;block-size:19px}
+.order-nav a[aria-current]{background:#fff;font-weight:600;color:var(--v-accent);box-shadow:0 1px 2px rgb(32 37 46/.1),0 6px 14px -8px rgb(32 37 46/.28)}
+.order-nav a:focus-visible{outline:2px solid var(--v-accent);outline-offset:1px}
+.order-nav__mark{inline-size:9px;block-size:9px;border-radius:50%;background:var(--v-accent)}
+@media(max-width:1080px){.order-nav__long{display:none}}
+.order-panel{padding:26px 28px 28px;border:1px solid var(--v-line);border-radius:20px;background:#fff;overflow-wrap:anywhere;outline:0}
+.order-panel+.order-panel{margin-block-start:16px}
+main .order-panel{scroll-margin-block-start:calc(var(--hdr-h) + 88px)}
+.order-panel>h2,.order-reviews>h2{margin:0 0 16px;font:700 20px/1.6 var(--font-head);color:var(--v-ink)}
+.order-panel p:where(:not(.notice,.field__error)){font-size:15px;line-height:1.95;color:var(--v-text)}
+@media(scripting:enabled){
+  .order-panel:not([data-open]){display:none}
+  .order-panels:not([data-ready]):has(:target)>.order-panel:is(:target,:has(:target)){display:block}
+  .order-panels:not([data-ready]):has(:target)>.order-panel:not(:target,:has(:target)){display:none}
+}
+.order-panels[data-ready]>.order-panel:not([data-open]){display:none}
+.order-panels[data-ready]>.order-panel{margin:0}
+@keyframes order-open{from{opacity:0;transform:translateY(5px)}}
+html[data-motion=on] .order-panels[data-ready]>.order-panel{animation:order-open 180ms ease-out}
+
+/* One product in the delivery or the requests section. */
+.order-unit{display:grid;gap:14px;outline:0}
+.order-unit+.order-unit,.order-reviews{margin-block-start:24px;padding-block-start:24px;border-block-start:1px solid var(--v-line)}
+.order-unit__head{display:flex;align-items:center;gap:12px}
+.order-unit__head .order-art{inline-size:42px;block-size:42px;border-radius:12px}
+.order-unit__head h3{margin:0;font:600 17px/1.7 var(--font-head);color:var(--v-ink)}
+.order-unit p{margin:0}
+:is(.order-panel,.order-lead) p.field__hint{font-size:13px;line-height:1.85}
+.order-panel :is(.order-unit__foot,.order-unit__kept){font-size:14px}
+/* A full-height target around words that keep their own line and height. */
+:is(.order-unit__foot,.order-rows__state) a{position:relative}
+:is(.order-unit__foot,.order-rows__state) a::after{content:"";position:absolute;inset:-11px 0}
+
+/* Unlocking: where the code goes, then the code. */
+.order-code{display:grid;gap:14px;margin-block-end:22px;padding:20px 22px;border-radius:16px;background:var(--v-soft)}
+.order-code form{display:grid;justify-items:start;gap:12px}
+.order-code .notice{margin:0}
+.order-code .field__label{margin:0;font-size:16px;font-weight:600;color:var(--v-ink)}
+.order-code p{margin:0}
+/* Just sent, the notice above says where; later, and after a wrong code, this line does. */
+.order-code :is([data-notice=success],[data-notice=info])~form .order-code__to{display:none}
+.order-panel .order-code__to{font-size:14px}
+.order-code__lead,.order-code__open{display:flex;align-items:center;gap:12px;margin:0}
+.order-panel :is(.order-code__lead,.order-code__open){color:var(--v-ink)}
+.order-code__lead>.v-icon,.order-code__open>.v-icon{box-sizing:border-box;flex:none;inline-size:40px;block-size:40px;padding:10px;border-radius:13px;background:#fff;color:var(--v-accent);box-shadow:0 0 0 1px var(--v-line)}
+.order-panel .order-code__open{margin-block-end:18px;font-size:14px}
+.order-code__open>.v-icon{inline-size:30px;block-size:30px;padding:7px;border-radius:50%;background:color-mix(in oklab,var(--color-ok) 14%,#fff);color:var(--color-ok-text);box-shadow:none}
+.order-code .otp{justify-content:flex-end}
+.order-code .otp__cell{background:#fff}
+.order-code .field__input{max-inline-size:12rem;font-size:18px;text-align:center;font-variant-numeric:tabular-nums}
+.order-code .order-code__again{display:flex;flex-wrap:wrap;gap:8px}
+/* Each way of sending is a tile: its icon, what it does, and where the code will go. */
+.delivery-send{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px;inline-size:100%;max-inline-size:600px}
+.delivery-send .btn{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center;justify-items:start;min-inline-size:0;min-block-size:66px;padding:10px 14px;border:1px solid var(--v-line);border-radius:14px;background:#fff;color:var(--v-ink);text-align:start;transition:border-color 160ms,box-shadow 160ms}
+.delivery-send .btn>.v-icon{box-sizing:border-box;grid-row:span 2;inline-size:42px;block-size:42px;padding:11px;border-radius:12px;background:var(--v-mint);color:var(--v-accent)}
+.delivery-send .btn>span{font-size:15px;font-weight:600}
+.delivery-send .btn:hover{border-color:var(--v-accent);background:#fff;box-shadow:0 10px 22px -18px var(--v-accent)}
+.delivery-send bdi{max-inline-size:100%;font-size:13px;font-weight:400;color:var(--v-text);overflow-wrap:anywhere}
+
+/* What was delivered: a label, its value left to right, and a button that copies it. */
+.order-values{display:grid;gap:10px;margin:0}
+.order-values>div{display:grid;gap:4px;padding:10px 12px 10px 16px;border:1px solid var(--v-line);border-radius:14px;background:#fff}
+[dir=rtl] .order-values>div{padding:10px 16px 10px 12px}
+.order-values dt{font-size:13px;line-height:1.7;color:var(--v-text)}
+.order-values dd{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;font-size:17px;line-height:1.7;color:var(--v-ink)}
+.order-values dd bdi{min-inline-size:0;font-family:var(--font-mono);overflow-wrap:anywhere;white-space:pre-wrap;user-select:all}
+/* «کپی شد» takes the same room, so the value beside it never moves. */
+.order-values dd .btn{flex:none;justify-content:center;min-inline-size:106px}
+.order-values .is-copied .v-icon{display:none}
+.order-values--shut{display:flex;flex-wrap:wrap;gap:8px}
+.order-values--shut>div,[dir=rtl] .order-values--shut>div{display:flex;align-items:center;gap:10px;padding:7px 14px;border-color:transparent;border-radius:999px;background:var(--v-soft)}
+.order-values--shut dd{font-size:14px;letter-spacing:2px;color:#9aa3b0}
+html[data-motion=on] [data-customer-delivery]>div{animation:order-open 260ms ease-out backwards}
+html[data-motion=on] [data-customer-delivery]>div:nth-child(2){animation-delay:60ms}
+html[data-motion=on] [data-customer-delivery]>div:nth-child(n+3){animation-delay:120ms}
+
+/* A request or the order's history: a line of moments, each in its own tone. */
+.order-track{display:grid;margin:0;padding:0;list-style:none}
+.order-track li{position:relative;display:grid;gap:2px;padding:0 30px 20px 0}
+.order-track li:last-child{padding-block-end:0}
+.order-track li::before{content:"";position:absolute;inset-block-start:7px;inset-inline-start:2px;box-sizing:border-box;inline-size:14px;block-size:14px;border:3px solid var(--tone);border-radius:50%;background:#fff}
+.order-track li:first-child::before,.order-request .order-track li:last-child::before{background:var(--tone)}
+.order-request .order-track li:not(:last-child)::before{background:#fff}
+.order-track li:not(:last-child)::after{content:"";position:absolute;inset-block:24px -5px;inset-inline-start:8px;inline-size:2px;border-radius:2px;background:var(--v-line)}
+.order-track p,.order-panel .order-track p{display:grid;gap:2px;margin:0;font-size:14px;line-height:1.85;color:var(--v-text)}
+.order-track b{font-size:15px;font-weight:600;color:var(--v-ink)}
+.order-track .order-said b{font-size:13px;color:var(--v-accent)}
+.order-track .order-said{margin-block:6px 4px}
+.order-panel .order-track p.order-request__next{display:block}
+.order-track time{font-size:13px;line-height:1.8;color:var(--v-text)}
+.order-request{border:1px solid var(--v-line);border-radius:16px}
+.order-request>summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-block-size:54px;padding:8px 18px;list-style:none;cursor:pointer}
+.order-request>summary::-webkit-details-marker{display:none}
+.order-request>summary::after{content:"";flex:none;inline-size:8px;block-size:8px;margin-inline-start:4px;border:solid var(--v-text);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);transition:transform 160ms}
+.order-request[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+.order-request>summary time{margin-inline-start:auto;font-size:13px;color:var(--v-text)}
+.order-request__name{font-weight:600;color:var(--v-ink)}
+.order-request>.order-track{padding:16px 18px 20px;border-block-start:1px solid var(--v-line)}
+.order-panel .order-request__over{font-size:14px}
+
+/* Asking for a replacement. */
+.order-ask .notice{margin-block:0 16px}
+.order-ask form{display:grid;justify-items:start;gap:20px}
+.order-ask fieldset{inline-size:100%;min-inline-size:0;margin:0;padding:0;border:0}
+.order-ask legend{margin-block-end:10px;padding:0;font:600 16px/1.8 var(--font-head);color:var(--v-ink)}
+.order-ask>summary{inline-size:fit-content;list-style:none}
+.order-ask>summary::-webkit-details-marker{display:none}
+.order-ask[open]>summary{margin-block-end:18px}
+.order-ask textarea,.order-review textarea{min-block-size:6.5rem;resize:vertical}
+.order-choice{display:flex;align-items:flex-start;gap:12px;margin-block-start:8px;padding:12px 16px;border:1px solid var(--v-line);border-radius:14px;background:#fff;font-size:15px;line-height:1.8;color:var(--v-ink);cursor:pointer;transition:border-color 140ms,background-color 140ms}
+.order-choice:hover{border-color:var(--color-line-strong)}
+.order-choice:has(input:checked){border-color:var(--v-accent);background:var(--v-mint)}
+.order-choice:has(input:focus-visible){outline:2px solid var(--v-accent);outline-offset:2px}
+.order-choice input{flex:none;inline-size:18px;block-size:18px;margin:5px 0 0;accent-color:var(--v-accent)}
+.order-choice span{display:grid}
+.order-choice small{font-size:13px;line-height:1.7;color:var(--v-text)}
+
+/* What was bought. */
+.order-bought{padding-block:0 14px}
+.order-bought+.order-bought{padding-block-start:14px;border-block-start:1px solid var(--v-line)}
+.order-panel .order-bought__sum{display:grid;justify-items:end;margin:0}
+.order-bought__sum .price__num{font:600 17px/1.7 var(--font-head);color:var(--v-ink)}
+.order-bought__sum small,.order-bought__sum small .price__num{font:400 13px/1.7 var(--font-body);color:var(--v-text)}
+.order-totals{margin-block:0;padding-block-start:10px;border-block-start:1px solid var(--v-line)}
+.order-totals>div{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;padding-block:5px;font-size:15px;line-height:1.8;color:var(--v-text)}
 .order-totals dd{margin:0}
-.order-totals .price__num{font:500 15px/1.8 var(--font-body);color:var(--v-ink)}
-.order-totals .order-total{margin-block-start:4px;padding-block:12px 4px;border-block-start:1px solid var(--color-line);font-weight:500;color:var(--v-ink)}
-.order-totals .order-total .price__num{font:800 24px/1.3 var(--font-head)}
-.order-card__foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;padding-block-start:12px;border-block-start:1px solid var(--color-line)}
-.order-card__foot .order-total{margin:0;font-size:14px;font-weight:500;color:var(--v-ink)}
-.order-card__foot .price__num{font-size:18px}
-.order-card__foot a{display:inline-flex;align-items:center;min-height:44px;margin-block:-8px;color:var(--v-accent);font-size:14px;font-weight:500}
-.order-card--summary .order-line:has(>.checkout-preview__art){align-items:center;padding-block:10px}
-.order-timeline{margin:0;padding:0;list-style:none}
-.order-timeline li{padding-block:8px;border-block-end:1px solid var(--color-line);font-size:14px;line-height:1.8}
-.order-timeline li:last-child{padding-block-end:0;border-block-end:0}
-.order-timeline p{margin:0;font-size:14px}
-.order-timeline time{display:block;font-size:12px;line-height:1.8;color:var(--v-text)}
-.order-created{margin-block:-8px 20px;font-size:13px;line-height:1.9;color:var(--v-text)}
-.order-next{border-inline-start:3px solid var(--color-line-strong);background:#fff}
-/* The card's edge takes its state's tone, so the page says at a glance whose move it is. */
-.order-next[data-tone=attention]{border-inline-start-color:var(--color-time)}
-.order-next[data-tone=problem]{border-inline-start-color:var(--color-danger)}
-.order-next[data-tone=progress]{border-inline-start-color:var(--color-progress)}
-.order-next[data-tone=done]{border-inline-start-color:var(--color-ok)}
-.order-next>.badge{margin-block-end:10px}
-.order-next>h2{margin:0 0 8px;font:600 18px/1.8 var(--font-head);color:var(--v-ink)}
-.order-contact{margin-block-start:16px;padding-block-start:14px;border-block-start:1px solid var(--color-line)}
-.order-contact>p{margin:0;font-size:14px;line-height:1.9}
-.order-contact>.btn{margin-block:12px 8px}
-.order-contact>.small{color:var(--v-text);font-size:13px}
-.order-next [data-input-request] p{margin:0;font-size:14px;line-height:1.9}
-.order-next [data-input-request] .small{margin-block-start:8px;color:var(--v-text);font-size:13px}
-.order-next [data-input-request] .btn{margin-block-start:16px}
-.order-next>a:not(.btn){margin-block-start:8px}
-.order-input-item{margin-block-start:16px}
-.order-input-item+.order-input-item{padding-block-start:16px;border-block-start:1px solid var(--color-line)}
-.order-input-item h3{margin:0;font:600 15px/1.9 var(--font-head)}
-.order-input-item p{margin-block:4px 12px;font-size:14px}
-.order-input-item .field__input{max-inline-size:100%}
-/* A review card wears its product's colour, as the product page does, so the stars read the same in both places. */
-.order-reviews{scroll-margin-block-start:120px}
-.order-reviews>h2{margin-block:0 16px}
-.order-review{padding:18px 20px 20px;border:1px solid color-mix(in oklab,var(--brand,var(--v-accent)) 18%,var(--v-line));border-radius:16px;background:linear-gradient(color-mix(in oklab,var(--brand,var(--v-accent)) 6%,white),#fff 60%)}
-.order-review+.order-review{margin-block-start:12px}
-.order-review h3{display:flex;align-items:center;gap:10px;margin:0 0 14px;font:600 15px/1.9 var(--font-head)}
-.order-review h3::before{content:"";flex:none;inline-size:5px;block-size:20px;border-radius:3px;background:var(--brand,var(--v-accent))}
+.order-totals .price__num{font:600 15px/1.8 var(--font-body);color:var(--v-ink)}
+.order-totals .order-total{font-weight:600;color:var(--v-ink)}
+.order-totals .order-total .price__num{font:800 23px/1.5 var(--font-head)}
+.order-panel__action{margin-block:18px 0}
+.order-panel__action .btn{gap:8px}
+.order-panel__action .v-icon{inline-size:18px;block-size:18px}
+
+/* A quiet fold: the conditions, the status link, cancelling, a new identifier. */
+.order-fold{margin-block-start:18px;border-block-start:1px solid var(--v-line)}
+.order-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-block-size:52px;padding-block:8px;list-style:none;font-size:15px;font-weight:600;color:var(--v-ink);cursor:pointer}
+.order-fold>summary::-webkit-details-marker{display:none}
+.order-fold>summary::after{content:"";flex:none;inline-size:8px;block-size:8px;margin-inline-end:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);transition:transform 160ms}
+.order-fold[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+.order-fold+.order-fold{margin-block-start:0}
+.order-fold>p{margin-block:0 12px}
+.order-fold[open]>:last-child{margin-block-end:0}
+.order-fold--danger>summary,.btn.order-cancel{color:var(--color-danger-text)}
+.btn.order-cancel{border-color:var(--color-danger)}
+.order-terms__item{min-inline-size:0;font-size:14px;line-height:1.9}
+.saved-policy{min-inline-size:0}
+.order-tracking-url{margin-block:12px 0;overflow-wrap:anywhere;user-select:all}
+
+/* Support, beside the order on a wide screen and after it on a phone. */
+.order-help{grid-column:1;grid-row:2;align-self:start;display:grid;gap:12px;padding:20px;border:1px solid var(--v-line);border-radius:20px;background:#fff}
+.order-help h2{margin:0;font:700 17px/1.6 var(--font-head);color:var(--v-ink)}
+.order-help p:where(:not(.notice)){margin:0;font-size:14px;line-height:1.9;color:var(--v-text)}
+.order-help .order-copy--id{display:grid;justify-items:start;gap:6px;padding:12px 14px}
+.order-help .order-copy--id>.btn{inline-size:100%;min-block-size:44px;margin:0;justify-content:center;padding-inline:8px;font-size:13px}
+.order-help__ways{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.order-help__ways a{display:flex;align-items:center;gap:12px;min-block-size:52px;padding:6px 8px;margin-inline:-8px;border-radius:12px;text-decoration:none;color:var(--v-ink);transition:background-color 140ms}
+.order-help__ways a:hover{background:var(--v-soft)}
+.order-help__ways .v-icon{box-sizing:border-box;flex:none;inline-size:38px;block-size:38px;padding:9px;border-radius:12px;background:var(--v-mint);color:var(--v-accent)}
+.order-help__ways li:first-child .v-icon{background:#e7f5fc;color:#1786b8}
+.order-help__ways span>span{display:block;font-size:13px;line-height:1.5;color:var(--v-text)}
+.order-help__ways bdi{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.order-help p.order-help__hours{display:flex;align-items:center;gap:8px;font-size:13px}
+.order-help__hours .v-icon{flex:none;inline-size:17px;block-size:17px;color:var(--v-accent)}
+.order-help .order-fold{margin:0}
+.order-help .order-fold>summary{font-size:14px;font-weight:500;color:var(--v-text)}
+.order-help .order-fold .btn{inline-size:100%;justify-content:center}
+
+/* A review wears its product's colour, as the product page does. */
+.order-review+.order-review{margin-block-start:20px}
+.order-review h3{margin:0 0 8px;font:600 16px/1.8 var(--font-head);color:var(--v-ink)}
 .order-review__state{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
-.order-review>p{margin:10px 0 0;font-size:14px;line-height:1.9;color:var(--v-text)}
-.order-review>p.order-review__text{color:var(--v-ink);white-space:pre-wrap;overflow-wrap:anywhere}
-.order-review>a{display:inline-flex;align-items:center;min-block-size:44px;margin-block-start:4px;font-size:14px;font-weight:500}
+.order-review>p{margin:8px 0 0;font-size:14px}
+.order-review>p.order-review__text{color:var(--v-ink);white-space:pre-wrap}
 .order-review .notice{margin-block:0 12px}
-.order-review__form{display:grid;gap:16px;max-inline-size:36rem}
+.order-review__form{max-inline-size:32rem}
 .order-review__form .field{margin:0}
-.order-review__form .field__input{max-inline-size:100%}
-.order-review textarea{resize:vertical;min-block-size:6.5rem}
-.order-review__form .btn{justify-self:start}
+.order-review__more{display:grid;justify-items:start;gap:14px;margin-block-start:12px}
+.order-review__more .field{inline-size:100%}
+@supports selector(:has(a)){.order-review__form:not(:has(:checked)) .order-review__more{display:none}}
 .rate{margin:0;padding:0;border:0;min-inline-size:0}
-.rate legend{padding:0;margin-block-end:4px}
-.rate__stars{display:flex;margin-inline-start:-6px}
+.rate__stars{display:flex;margin-inline-start:-7px}
 .rate__input{position:absolute;inline-size:1px;block-size:1px;margin:0;opacity:0}
-.rate__stars label{display:grid;place-items:center;inline-size:50px;block-size:50px;border-radius:12px;color:#d6dbe2;cursor:pointer;transition:color 120ms,transform 120ms}
-.rate__stars svg{inline-size:36px;block-size:36px}
-.rate__stars label:has(~.rate__input:checked),.rate__input:checked+label{color:var(--brand,var(--v-accent))}
+.rate__stars label{display:grid;place-items:center;inline-size:46px;block-size:46px;border-radius:12px;color:#d0d6de;cursor:pointer;transition:color 120ms,transform 120ms}
+.rate__stars svg{inline-size:32px;block-size:32px}
+.rate__stars label:has(~.rate__input:checked),.rate__input:checked+label{color:#f2a516}
 .rate__input:focus-visible+label{outline:2px solid var(--v-accent);outline-offset:-2px}
 @media(hover:hover){
-  .rate .rate__stars:hover label{color:color-mix(in oklab,var(--brand,var(--v-accent)) 80%,white)}
-  .rate .rate__stars:hover label:hover~label{color:#d6dbe2}
+  .rate .rate__stars:hover label{color:#f5b942}
+  .rate .rate__stars:hover label:hover~label{color:#d0d6de}
   .rate__stars label:hover{transform:scale(1.1)}
 }
 @media(prefers-reduced-motion:reduce){.rate__stars label{transition:none}.rate__stars label:hover{transform:none}}
 html[data-motion=off] .rate__stars label{transition:none}
-@media(max-width:760px){.order-review{padding:16px}.rate__stars label{inline-size:46px;block-size:46px}.rate__stars svg{inline-size:32px;block-size:32px}}
-.order-support-label{margin-block:16px 6px;color:var(--v-text);font-size:13px}
-#order-help .order-support-contacts{margin-block-start:12px}
-#order-help .order-support-replace{margin-block-start:12px;padding-block-start:4px;border-block-start:1px solid var(--v-line)}
-.order-records{padding-inline:2px;font-size:14px;line-height:1.9;overflow-wrap:anywhere}
-.order-record{padding-block:4px;border-block-end:1px solid var(--v-line);min-inline-size:0}
-.order-record>summary{min-block-size:44px;padding-block:10px;cursor:pointer}
-.order-record>p{margin-block:4px 12px;font-size:14px}
-.order-record>form,.order-record>.order-timeline,.order-record>.saved-policy:last-child{margin-block-end:12px}
-.order-records a{display:inline-flex;align-items:center;min-block-size:44px;color:var(--v-accent)}
-#order-cancel>summary{color:var(--color-danger-text)}
-.order-document .order-line p{font-size:13px;line-height:1.9}
+
+/* The list: one row an order, the whole row its link. */
+.order-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-block:0 18px}
+.order-tabs a{display:inline-flex;align-items:center;gap:8px;min-block-size:44px;padding:0 16px;border:1px solid var(--v-line);border-radius:999px;background:#fff;font-size:14px;font-weight:600;color:var(--v-text);text-decoration:none;transition:border-color 140ms,background-color 140ms,color 140ms}
+.order-tabs a:hover{border-color:var(--v-accent);color:var(--v-ink)}
+.order-tabs a[aria-current]{border-color:transparent;background:var(--v-accent);color:#fff}
+.order-tabs__count{min-inline-size:24px;padding:0 7px;border-radius:999px;background:var(--v-soft);font-size:13px;line-height:22px;text-align:center}
+.order-tabs a[aria-current] .order-tabs__count{background:rgb(255 255 255/.22)}
+.order-list{display:grid;gap:12px;margin:0;padding:0;list-style:none}
+.order-link{display:grid;grid-template-columns:auto minmax(0,1.15fr) minmax(0,1fr) auto 14px;align-items:center;gap:6px 18px;padding:18px 20px;border:1px solid var(--v-line);border-radius:18px;background:#fff;color:var(--v-ink);text-decoration:none;transition:border-color 160ms,box-shadow 160ms}
+.order-link:hover{border-color:color-mix(in oklab,var(--v-accent) 45%,#fff);box-shadow:0 18px 34px -30px var(--v-accent)}
+.order-link:focus-visible{outline:2px solid var(--v-accent);outline-offset:2px}
+.order-link[data-waits]{border-color:color-mix(in oklab,var(--tone) 42%,#fff);background:linear-gradient(270deg,color-mix(in oklab,var(--tone) 7%,#fff),#fff 55%)}
+.order-link__arts{display:flex}
+.order-link__arts .order-art+.order-art{margin-inline-start:-22px}
+.order-link__arts .order-art{position:relative;box-shadow:0 0 0 2px #fff}
+.order-link__arts .order-art:nth-child(1){z-index:2}
+.order-link__arts .order-art:nth-child(2){z-index:1}
+.order-link__what,.order-link__state{display:grid;gap:3px;min-inline-size:0}
+.order-link__what b{font:600 16px/1.7 var(--font-head);overflow-wrap:anywhere}
+.order-link__what b span{font-weight:400;color:var(--v-text)}
+.order-link small{font-size:13px;line-height:1.75;color:var(--v-text)}
+.order-link__state{justify-items:start}
+.order-link__state small .price__num{font:inherit}
+.order-link[data-waits] .order-link__state small{font-weight:600;color:var(--v-ink)}
+.order-link__sum .price__num{font:600 15px/1.7 var(--font-body);color:var(--v-ink)}
+.order-link>.v-icon{inline-size:16px;block-size:16px;color:#9aa3b0;transition:transform 160ms}
+.order-link:hover>.v-icon{color:var(--v-accent)}
+.order-none{display:grid;justify-items:start;gap:10px;padding:28px;border:1px solid var(--v-line);border-radius:20px;background:#fff}
+.order-none>.v-icon{box-sizing:border-box;inline-size:54px;block-size:54px;padding:14px;border-radius:16px;background:var(--v-mint);color:var(--v-accent)}
+.order-none h2{margin:0;font:700 20px/1.6 var(--font-head)}
+.order-none p{margin:0;font-size:15px;line-height:1.9;color:var(--v-text)}
+.order-pages{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-block-start:18px;font-size:14px;color:var(--v-text)}
+.order-pages .btn{gap:8px}
+.order-pages .v-icon{inline-size:16px;block-size:16px}
+.order-pages [rel=prev] .v-icon{transform:scaleX(-1)}
+
+/* The public documents: the status link and the invoice. */
+.order-document{max-inline-size:820px;margin:32px auto;padding:28px;background:#fff;border:1px solid var(--v-line);border-radius:20px;overflow-wrap:anywhere}
+.order-brand{margin:0;font-weight:700}
+.order-brand a{color:var(--v-text)}
+.order-document h1{margin:0 0 8px;font:700 25px/1.5 var(--font-head);color:var(--v-ink)}
+.order-document>p{margin:0;font-size:14px;line-height:1.9;color:var(--v-text)}
+.order-document>p:has(>.badge){margin-block:0 8px}
+.order-document>p.order-document__foot{margin-block-start:24px;padding-block-start:16px;border-block-start:1px solid var(--v-line)}
+.order-public{margin-block-start:20px;padding-block-start:20px;border-block-start:1px solid var(--v-line)}
+.order-public>header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin-block-end:14px}
+.order-public h2{margin:0;font:600 18px/1.7 var(--font-head);color:var(--v-ink)}
+.order-warning{margin-block:8px 24px}.order-document>.order-warning{max-inline-size:none}
+[data-invoice-status] .notice{margin-block-start:12px}
+.order-line{padding-block:14px;border-block-start:1px solid var(--v-line)}
+.order-document>p+.order-line{margin-block-start:14px}
+.order-line h2{margin:0;font:600 17px/1.6 var(--font-head);color:var(--v-ink)}
+.order-document .order-line p{margin:0;font-size:13px;line-height:1.9;color:var(--v-text)}
 .invoice-line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:16px}
 .order-document p.invoice-line__amount{text-align:end;font-size:12px}
 .invoice-line__amount strong{display:block;font-size:15px;font-weight:500;line-height:1.8;color:var(--v-ink);white-space:nowrap}
-.order-document>.order-totals .order-total{font-size:15px;font-weight:600}
-.order-document section.order-line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 12px}
-.order-document section.order-line>:not(h2,.badge){grid-column:1/-1}
-.order-document .order-timeline{margin-block-start:4px}
-.order-document .order-timeline li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 12px;padding-block:4px;border:0;font-size:13px}
-.order-document .order-timeline time{display:inline}
-@media(max-width:600px){.order-document{margin:12px;padding:18px}.order-card{padding:18px}}
+.order-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-block-start:18px}
+.order-actions a:not(.btn){display:inline-flex;align-items:center;min-block-size:44px;font-size:14px;color:var(--v-accent)}
+:is(.order-lead,.order-panel,.order-help,.order-document) p:not(.order-brand) a:not(.btn){color:var(--v-accent);text-decoration:none;border-block-end:1px solid color-mix(in oklab,var(--v-accent) 45%,transparent)}
+:is(.order-lead,.order-panel,.order-help,.order-document) p:not(.order-brand) a:not(.btn):hover{border-block-end-color:currentColor}
+
+@media(max-width:1000px){
+  .acct--order{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:16px}
+  .acct--order>*,.acct--order .acct__main{grid-column:1;grid-row:auto}
+  /* The crumbs lead back to the orders and the account; signing out is on the account's page. */
+  .acct--order .acct__nav{display:none}
+  .order-help{grid-template-columns:minmax(0,1fr)}
+}
+@media(min-width:601px) and (max-width:1000px){.order-help__ways{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+  .acct--orders :is(.acct__who,.acct__out){display:none}
+  .order-head{margin-block-end:14px}
+  .order-head h1{font-size:25px}
+  .order-tabs{gap:6px}
+  .order-tabs a{gap:6px;padding-inline:12px;font-size:13px}
+  .order-lead{gap:16px;padding:18px 16px 20px;border-radius:18px}
+  .order-lead__say h2{font-size:20px}
+  .order-steps__label{font-size:13px}
+  .order-steps li{padding-inline:1px}
+  .order-nav{gap:2px;margin-block:18px 12px;padding:4px}
+  .order-nav a{flex-direction:column;gap:3px;min-block-size:60px;padding:6px 2px;font-size:13px}
+  .order-nav__mark{position:absolute;inset-block-start:8px;inset-inline-start:calc(50% - 18px)}
+  .order-panel{padding:18px 16px 20px;border-radius:18px}
+  .order-code{padding:16px 12px}
+  .order-link{grid-template-columns:auto minmax(0,1fr) 14px;gap:10px 14px;padding:16px}
+  .order-link__state{grid-column:1/-1;grid-row:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+  .order-link__sum{display:none}
+  .order-link__arts .order-art{inline-size:46px;block-size:46px}
+  .order-help,.order-none{padding:18px 16px}
+}
+@media(max-width:600px){
+  .order-values dd{font-size:16px}
+  .order-values dd .btn{min-inline-size:88px;padding-inline:8px}
+  .order-values dd .btn .v-icon{display:none}
+  .order-request>summary{display:grid;grid-template-columns:minmax(0,1fr) auto auto;padding-inline:14px}
+  .order-request>summary time{grid-row:2;margin:-6px 0 4px}
+  .order-request[open]>summary time{display:none}
+  .order-request>.order-track{padding-inline:14px}
+  .order-rows>li{grid-template-columns:auto minmax(0,1fr)}
+  .order-rows__state,.order-lead .order-rows__state{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;text-align:start}
+  .order-renew{flex-wrap:wrap}
+  .order-renew .btn{flex-basis:100%;justify-content:center}
+  .order-contact>.btn,.order-input .btn,.order-ask form>.btn,.order-lead__links .btn,.order-lead__say>.btn,.order-unit form>.btn{inline-size:100%;justify-content:center}
+  .order-copy--id>.btn{inline-size:100%;margin:0;justify-content:center}
+  .order-code .otp{gap:6px;inline-size:100%}
+  .order-code .otp__cell{flex:1 1 0;inline-size:auto;min-inline-size:0;max-inline-size:3rem;block-size:3.1rem}
+  .order-document{margin:12px;padding:18px}
+}
 @media print{.order-actions,[data-invoice-status]{display:none}.order-document{margin:0;max-inline-size:none;border:0}}
-/* Without a discount the total is the first row: one hairline above it, not two. */
-.order-totals>.order-total:first-child{margin-block-start:0;border-block-start:0}
-/* A copy button sits beside what it copies; a refused copy shows the whole link, wrapped. */
-.order-actions:has([data-copy-text]){justify-content:flex-start}
-.order-tracking-url{overflow-wrap:anywhere;user-select:all}
-/* The tile is 48px wherever an order row has a 48px track, and in the renewal row. */
-.order-line .checkout-preview__art,.order-renew .checkout-preview__art{inline-size:48px;block-size:48px}
-/* Going back points the other way: its chevron leads the pill as the forward one trails it. */
-.acct__main .order-actions>a:not(.btn)[rel=prev]::after{content:none}
-.acct__main .order-actions>a:not(.btn)[rel=prev]::before{content:"";inline-size:6px;block-size:6px;border-right:2px solid currentColor;border-top:2px solid currentColor;transform:rotate(45deg);transition:transform 140ms}
-.acct__main .order-actions>a:not(.btn)[rel=prev]:hover::before{transform:translateX(3px) rotate(45deg)}
-/* A line's refund is a fact of the line, quieter than its price. */
-[data-line-money] .price__num{font:500 14px/1.8 var(--font-body);color:var(--v-ink)}
-.order-card__foot a{margin-inline-start:auto}
-:is(.order-card,.order-document) p:not(.order-brand) a{color:var(--v-accent);border-bottom:1px solid currentColor}
-/* The order list's groups are links, so each group has its own address and Back returns to it. */
-.order-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-block:0 20px}
-.order-tabs a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;font-size:14px;color:var(--v-text);background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-sm);text-decoration:none}
-.order-tabs a:hover{color:var(--v-ink);border-color:var(--color-line-strong)}
-.order-tabs a[aria-current]{color:var(--v-ink);font-weight:600;border-color:var(--v-accent);box-shadow:inset 0 0 0 1px var(--v-accent)}
-.order-tabs__count{min-inline-size:24px;padding:0 6px;font-size:13px;font-weight:500;line-height:22px;text-align:center;color:var(--v-text);background:var(--color-fill-subtle);border-radius:var(--radius-sm)}
-/* Four groups on a phone: two even rows rather than a ragged wrap. */
-@media(max-width:760px){.order-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.order-tabs a{justify-content:space-between}}
-/* Unlocking the delivery is the buyer's move: a line in attention's tone, then two numbered
-   steps joined by a line, the ways to send as tiles with their icons. */
-#order-delivery{scroll-margin-block-start:120px}
-#order-delivery>.notice{margin-block:0 16px}
-.delivery-unlock{margin-block-end:22px;padding-block-end:22px;border-block-end:1px solid var(--color-line)}
-.delivery-unlock+.order-input-item{margin-block-start:0}
-.delivery-unlock__lead,.delivery-unlock>[data-delivery-recovery]{display:flex;align-items:center;gap:12px;max-inline-size:none;margin:0 0 22px;padding:10px 12px;border-radius:14px;background:color-mix(in oklab,var(--color-time) 9%,#fff);font-size:15px;line-height:1.9;color:var(--v-ink)}
-.delivery-unlock>[data-delivery-recovery]{margin:0}
-:is(.delivery-unlock__lead,.delivery-unlock>[data-delivery-recovery])>.v-icon{box-sizing:border-box;flex:none;inline-size:38px;block-size:38px;padding:9px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px color-mix(in oklab,var(--color-time) 28%,#fff);color:var(--color-time-text)}
-.delivery-steps{display:grid;margin:0;padding:0;list-style:none}
-.delivery-steps>li{position:relative;display:grid;grid-template-columns:32px minmax(0,1fr);gap:14px;align-items:start;padding-block-end:24px}
-.delivery-steps>li:last-child{padding-block-end:0}
-.delivery-steps>li:not(:last-child)::before{content:"";position:absolute;inset-block:38px 6px;inset-inline-start:15px;inline-size:2px;border-radius:2px;background:color-mix(in oklab,var(--v-accent) 18%,#fff)}
-.delivery-steps__n{display:grid;place-items:center;inline-size:32px;block-size:32px;border-radius:50%;background:var(--v-accent);font:600 15px/1 var(--font-head);color:#fff}
-.delivery-steps>li:last-child .delivery-steps__n{background:var(--v-mint);color:var(--v-accent)}
-.delivery-steps p:not([class]){margin:4px 0 12px;font-size:15px;font-weight:600;line-height:1.7;color:var(--v-ink)}
-.delivery-steps .field__label{margin-block:4px 12px;font-size:15px;font-weight:600;color:var(--v-ink)}
-.delivery-steps .field__input{max-inline-size:12rem;font-size:18px;text-align:center;font-variant-numeric:tabular-nums}
-.delivery-steps form>.btn{margin-block-start:14px}
-/* Each way of sending is a tile: its icon, what it does, and where the code will go. */
-.delivery-send{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;max-inline-size:600px}
-.delivery-send .btn{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center;justify-items:start;min-inline-size:0;min-block-size:64px;padding:10px 14px;border:1px solid var(--v-line);border-radius:14px;background:#fff;color:var(--v-ink);text-align:start;transition:border-color 160ms,box-shadow 160ms}
-.delivery-send .btn>.v-icon{box-sizing:border-box;grid-row:span 2;inline-size:40px;block-size:40px;padding:10px;border-radius:12px;background:var(--v-mint);color:var(--v-accent)}
-.delivery-send .btn>span{font-size:14px;font-weight:600}
-.delivery-send .btn:hover{border-color:var(--v-accent);background:#fff;box-shadow:0 10px 22px -18px var(--v-accent)}
-.delivery-send bdi{font-size:13px;font-weight:400;color:var(--v-text);font-variant-numeric:tabular-nums}
-.delivery-steps .delivery-send__note{margin:8px 0 0;font-size:13px;font-weight:400;color:var(--v-text)}
-/* The cells run left to right, so their box's end is where the step's text starts; they fit a phone's narrow step. */
-.delivery-steps .otp{justify-content:flex-end}
-.delivery-steps .field__error{margin-block:8px 0}
-@media(max-width:600px){.delivery-unlock__lead{align-items:flex-start;font-size:14px}.delivery-steps>li{grid-template-columns:28px minmax(0,1fr);gap:10px}.delivery-steps>li:not(:last-child)::before{inset-inline-start:13px;inset-block-start:34px}.delivery-steps__n{inline-size:28px;block-size:28px;font-size:14px}.delivery-steps .otp{gap:5px}.delivery-steps .otp__cell{inline-size:2.25rem;block-size:2.9rem;font-size:20px}.delivery-send{grid-template-columns:1fr}}
-/* Renewal: each subscription a row of its own, its logo, name and end date, its button at the end. */
-.order-renew{display:flex;align-items:center;gap:14px;padding:12px 14px;border:1px solid var(--v-line);border-radius:16px;background:linear-gradient(270deg,#fff 40%,color-mix(in oklab,var(--v-accent) 6%,#fff))}
-.order-renew+.order-renew{margin-block-start:10px}
-.order-renew__facts{flex:1;min-inline-size:0}
-.order-renew__facts h3{margin:0;font:600 17px/1.6 var(--font-head);color:var(--v-ink)}
-.order-renew__facts p{display:flex;align-items:center;gap:6px;margin:2px 0 0;font-size:14px;line-height:1.8;color:var(--v-text)}
-.order-renew__facts .v-icon{flex:none;inline-size:16px;block-size:16px}
-.order-renew .btn{flex:none;gap:8px;padding-inline:20px}
-.order-renew .btn .v-icon{inline-size:16px;block-size:16px}
-@media(max-width:600px){.order-renew{flex-wrap:wrap}.order-renew .btn{flex-basis:100%;justify-content:center}}
-/* The replacement form is a quiet fold under its product that opens into a panel:
-   its deadlines, the reasons as cards, then the button. */
-.acct__main .order-claim{margin-block-start:8px}
-.acct__main .order-claim>details{padding-inline:14px;border:1px solid var(--v-line);border-radius:var(--radius-sm);background:#fff}
-.acct__main .order-claim>details[open]{padding-block-end:16px;background:var(--v-soft)}
-.acct__main .order-claim>details:not(.order-record)>summary{font-size:14px;font-weight:500;color:var(--v-text)}
-.acct__main .order-claim>details[open]:not(.order-record)>summary{font-weight:600;color:var(--v-ink)}
-.order-claim__deadline{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:13px;line-height:1.8;color:var(--v-text)}
-.order-claim__deadline .v-icon{flex:none;inline-size:16px;block-size:16px;color:var(--color-time-text)}
-.order-claim fieldset{min-inline-size:0;margin:14px 0 0;padding:0;border:0}
-.order-claim legend{margin-block-end:10px;padding:0;font:600 15px/1.8 var(--font-head);color:var(--v-ink)}
-.order-claim-choice{display:flex;align-items:flex-start;gap:10px;margin:0 0 8px;padding:12px 14px;border:1px solid var(--v-line);border-radius:var(--radius-sm);background:#fff;font-size:14px;line-height:1.8;color:var(--v-ink);cursor:pointer;transition:border-color var(--dur),background-color var(--dur)}
-.order-claim-choice:hover{border-color:var(--color-line-strong)}
-.order-claim-choice:has(input:checked){border-color:var(--v-accent);background:var(--v-mint)}
-.order-claim-choice input{flex:none;inline-size:18px;block-size:18px;margin:4px 0 0;accent-color:var(--v-accent)}
-.order-claim form>.btn{margin-block-start:8px}
-/* Under the reasons, the buyer's words and the Telegram handle support will write to. */
-.order-claim-words{margin:12px 0 0}
-.order-claim-words .field__input{max-inline-size:100%;font-size:16px}
-.order-claim-words textarea.field__input{min-block-size:6.5rem;resize:vertical}
-.order-claim-words .small{margin:6px 0 0;font-size:13px;line-height:1.8;color:var(--v-text)}

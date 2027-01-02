@@ -133,9 +133,11 @@ def test_replacement_delivery_is_a_new_occurrence_and_rejection_excludes_the_not
     _, item = queued(buyer, plan, operator)
     deliver(item, operator)
     claim(item, operator)
-    act(orders.reject_claim, item, operator, note="SECRET-REJECTION")
+    act(orders.reject_claim, item, operator, answer="SECRET-ANSWER", note="SECRET-REJECTION")
     rejected = rows("replacement_rejected").get()
-    assert "SECRET-REJECTION" not in rejected.text_body + rejected.html_body
+    for part in ("SECRET-REJECTION", "SECRET-ANSWER"):
+        assert part not in rejected.subject + rejected.text_body + rejected.html_body
+    assert "#order-requests" in rejected.text_body and "#order-requests" in rejected.html_body
     claim(item, operator)
     orders.replace_delivery(
         order_id=item.order_id,
@@ -151,6 +153,12 @@ def test_replacement_delivery_is_a_new_occurrence_and_rejection_excludes_the_not
     assert len(set(rows("delivery_completed").values_list("dedupe_key", flat=True))) == 2
     for row in rows("delivery_completed"):
         assert "SECRET-REPLACEMENT" not in row.text_body + row.html_body
+    # Only the second one is news of a replacement, in its title and its text.
+    first, second = rows("delivery_completed").order_by("pk")
+    for part in (first.subject, first.text_body, first.html_body):
+        assert "تعویض" not in part
+    for part in (second.subject, second.text_body, second.html_body):
+        assert "انجام شد" in part
 
 
 def test_delivery_notice_names_the_keep_until_day_on_delivery_and_replacement_and_omits_when_uncertain(

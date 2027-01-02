@@ -4,14 +4,14 @@ from decimal import Decimal
 import pytest
 import time_machine
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import connection
+from django.db import connection, transaction
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.catalog.models import Product
-from apps.core.formatting import format_jalali, to_persian_digits
-from apps.orders import models, services
+from apps.core.formatting import format_jalali, panel_moment, to_persian_digits
+from apps.orders import holiday, models, services
 from apps.orders.clock import TEHRAN
 from apps.orders.tests.test_delivery import (
     VALUE,
@@ -27,6 +27,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 CLAIM = "حساب مشتری مسدود شد"
 REJECTION = "مسدودی به خاطر استفاده‌ی خود مشتری بود"
+ANSWER = "با همین اطلاعات وارد شدیم و اشتراک فعال است."
 DELAY = "تأمین‌کننده تا فردا عصر کد می‌فرستد"
 NEW_VALUE = "replacement-secret-3J8"
 
@@ -50,7 +51,14 @@ def claim(item, actor, **changes):
 
 
 def reject(item, actor, **changes):
-    return act(services.reject_claim, item, actor, note=changes.pop("note", REJECTION), **changes)
+    return act(
+        services.reject_claim,
+        item,
+        actor,
+        answer=changes.pop("answer", ANSWER),
+        note=changes.pop("note", REJECTION),
+        **changes,
+    )
 
 
 def replace(item, actor, **changes):
@@ -273,7 +281,9 @@ REJECT_REFUSALS = {
     "customer": PermissionDenied,
     "stale_page": ValidationError,
     "no_claim": ValidationError,
-    "blank_note": ValidationError,
+    "blank_answer": ValidationError,
+    "long_answer": ValidationError,
+    "long_note": ValidationError,
 }
 
 
@@ -287,8 +297,12 @@ def test_refused_rejections_change_nothing(buyer, plan, operator, case):
         actor = buyer
     elif case == "stale_page":
         changes["expected_event_id"] = event_id(item) - 1
-    elif case == "blank_note":
-        changes["note"] = ""
+    elif case == "blank_answer":
+        changes["answer"] = " \r\n "
+    elif case == "long_answer":
+        changes["answer"] = "ا" * 1001
+    elif case == "long_note":
+        changes["note"] = "ا" * 2001
     item.refresh_from_db()
     status, before = item.status, item.events.count()
     with pytest.raises(REJECT_REFUSALS[case]):
@@ -432,20 +446,24 @@ def test_order_page_offers_a_claim_for_a_delivered_item(client, buyer, plan, ope
     order, item = delivered(buyer, plan, operator)
     client.force_login(operator)
     body = client.get(reverse("admin:orders_order_change", args=[order.pk])).content.decode()
-    assert f'href="{delivery_url(item)}"' in body and "درخواست تعویض" in body
+    form = body.split(f'action="{item_action_url(item, "claim")}"', 1)[1].split("</form>", 1)[0]
+    assert 'name="reason"' in form and "ثبت درخواست تعویض</button>" in form
 
 
 def test_operator_opens_a_claim_and_replaces_through_the_panel(client, buyer, plan, operator):
     order, item = delivered(buyer, plan, operator, actual_cost=Decimal("100000"))
     client.force_login(operator)
-    page = client.get(delivery_url(item)).content.decode()
+    page = client.get(reverse("admin:orders_order_change", args=[order.pk])).content.decode()
     assert f'action="{item_action_url(item, "claim")}"' in page
     response = client.post(
         item_action_url(item, "claim"),
         {"expected_event_id": event_id(item), "note": CLAIM, "reason": "details_failed"},
     )
-    assert response.status_code == 302 and response["Location"] == delivery_url(item)
-    page = client.get(delivery_url(item)).content.decode()
+    # The order's own page again, with the request open as its work and a new account chosen.
+    change = reverse("admin:orders_order_change", args=[order.pk])
+    assert response.status_code == 302
+    assert response["Location"] == f"{change}?item={item.pk}&answer=new"
+    page = client.get(response["Location"]).content.decode()
     assert CLAIM in page and "قیمت تأمین محصول جدید" in page
     assert f'action="{item_action_url(item, "reject")}"' in page
     preview = client.post(
@@ -466,12 +484,15 @@ def test_operator_rejects_a_claim_through_the_panel(client, buyer, plan, operato
     claim(item, operator)
     client.force_login(operator)
     response = client.post(
-        item_action_url(item, "reject"), {"expected_event_id": event_id(item), "note": REJECTION}
+        item_action_url(item, "reject"),
+        {"expected_event_id": event_id(item), "note": REJECTION, "answer": ANSWER},
     )
     assert response.status_code == 302
-    assert response["Location"] == reverse("admin:orders_order_change", args=[order.pk])
+    change = reverse("admin:orders_order_change", args=[order.pk])
+    assert response["Location"] == f"{change}?item={item.pk}"
     item.refresh_from_db()
     assert item.status == "DELIVERED" and item.events.latest("pk").note == REJECTION
+    assert models.ClaimDetail.objects.get().answer == ANSWER
 
 
 def test_operator_records_a_supply_delay_through_the_panel(client, buyer, plan, operator):
@@ -489,14 +510,45 @@ def test_operator_records_a_supply_delay_through_the_panel(client, buyer, plan, 
     assert item.due_at > due and item.events.latest("pk").note.startswith(DELAY)
 
 
-def test_the_delay_box_says_from_when_its_hours_count(client, buyer, plan, operator):
-    _, item = queued(buyer, plan, operator)
-    client.force_login(operator)
-    running = client.get(delivery_url(item)).content.decode()
-    assert "چند ساعت دیرتر (۱ تا ۷۲)" in running and "چند ساعت از حالا (۱ تا ۷۲)" not in running
-    models.OrderItem.objects.filter(pk=item.pk).update(due_at=timezone.now() - timedelta(hours=1))
-    late = client.get(delivery_url(item)).content.decode()
-    assert "چند ساعت از حالا (۱ تا ۷۲)" in late and "چند ساعت دیرتر (۱ تا ۷۲)" not in late
+DRAWN = at_tehran(2026, 9, 27, 15)  # a Sunday, inside support hours
+
+
+@pytest.mark.parametrize(
+    "drawn, left",
+    [(DRAWN, 3), (DRAWN, -1), (DRAWN + timedelta(hours=8), 12), (DRAWN + timedelta(hours=14), -9)],
+    ids=["running", "already late", "at night", "late, before support opens"],
+)
+@pytest.mark.parametrize("holiday_ended", [False, True])
+def test_every_delay_the_page_offers_is_recorded_as_it_is_written(
+    client, buyer, plan, operator, drawn, left, holiday_ended
+):
+    """Support hours bend a delay, so the page offers times and no hours. Whoever thinks for ten
+    minutes before the press still gets the time they chose."""
+    with time_machine.travel(drawn - timedelta(hours=20), tick=False):
+        _, item = queued(buyer, plan, operator)
+        item.due_at = drawn + timedelta(hours=left)
+        item.save(update_fields=["due_at"])
+        if holiday_ended:
+            holiday.start(actor=operator, expected_latest=None)
+            opened = models.Holiday.objects.get()
+    with time_machine.travel(drawn, tick=False):
+        if holiday_ended:
+            holiday.end(actor=operator, expected_open=opened.pk)
+        client.force_login(operator)
+        work = client.get(delivery_url(item)).context["work"]
+        choices = work["delay_choices"]
+        assert len(choices) > 20 and len({said for _, said in choices}) == len(choices)
+        stale = {"expected_event_id": event_id(item), "drawn_at": work["drawn_at"]}
+    for hours, said in choices[:: max(1, len(choices) // 8)]:
+        with transaction.atomic(), time_machine.travel(drawn + timedelta(minutes=10), tick=False):
+            data = {**stale, "note": DELAY, "hours": hours}
+            answer = client.post(item_action_url(item, "delay"), data, follow=True)
+            item.refresh_from_db()
+            due = timezone.localtime(item.due_at)
+            assert due > drawn and said.endswith(to_persian_digits(f"{due:%H:%M}"))
+            # The line that says it is recorded names the time the customer now reads.
+            assert panel_moment(item.due_at) in answer.content.decode()
+            transaction.set_rollback(True)
 
 
 @pytest.mark.parametrize(

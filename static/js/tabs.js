@@ -24,8 +24,9 @@
   function read() { return store(function () { return localStorage.getItem(NEWS); }); }
 
   function busy() {
-    // Someone reading with the keyboard keeps their place; the next return asks again.
-    return !!main.querySelector('[data-sending], .code-ahead, dialog[open], :focus-visible:not([id])')
+    // Someone reading with the keyboard keeps their place; the next return asks again. An empty
+    // code box is no such place: the page puts the customer there, and a code is often used elsewhere.
+    return !!main.querySelector('[data-sending], .code-ahead, dialog[open], :focus-visible:not([id]):not(.otp__cell)')
       || Array.prototype.some.call(main.querySelectorAll('input, textarea, select'), function (field) {
         if (field.type === 'hidden' || field.hidden) return false;
         if (field.type === 'checkbox' || field.type === 'radio') return field.checked !== field.defaultChecked;

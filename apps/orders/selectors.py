@@ -2,11 +2,12 @@
 
 from collections import Counter
 from collections.abc import Iterable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from math import ceil
 from typing import Any
 
+from django.core.exceptions import ImproperlyConfigured
 from django.db.models import (
     Case,
     Exists,
@@ -24,13 +25,15 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.catalog.models import Product
 from apps.orders import status as order_status
-from apps.orders.models import Delivery, Order, OrderItem, OrderItemEvent
+from apps.orders.models import ClaimDetail, Delivery, Order, OrderItem, OrderItemEvent
 from apps.orders.services import renewed_items
 from apps.payments.models import Payment, Refund
 
 S = OrderItem.Status
 _LABELS = dict(S.choices)
 # States that still owe the customer something; the account page leads with the most urgent.
+# A refused replacement request leads its order this long; its answer stays with the request.
+ANSWER_LEADS = timedelta(days=7)
 _OPEN = {"awaiting_input", "unpaid", "refund_owed", "late", "replacement", "queued"}
 # The history's words, by the move an event records: the item's status before and after.
 _MOVES: dict[tuple[str | None, str], str] = {
@@ -100,6 +103,7 @@ def customer_orders(user: User) -> QuerySet[Order]:
                 "sla_paused_at",
                 "input_requested_at",
                 "input_notice",
+                "input_question",
                 "input_cancel_on",
                 "cancel_reason",
                 "delivered_at",
@@ -143,7 +147,11 @@ def customer_orders(user: User) -> QuerySet[Order]:
                 ),
             )
             .annotate(
-                moved_with_delivery=Exists(Delivery.objects.filter(event_id=OuterRef("moved_by"))),
+                # A rejection always carries the operator's note and a replacement never does,
+                # also after retention has deleted every delivered set.
+                moved_to_new_set=Exists(
+                    OrderItemEvent.objects.filter(pk=OuterRef("moved_by"), note="")
+                ),
                 kept_sets=Exists(Delivery.objects.filter(order_item_id=OuterRef("pk"))),
                 renewed=Exists(renewed_items().filter(pk=OuterRef("pk"))),
             )
@@ -218,6 +226,7 @@ def grouped_items(
             line = {
                 "facts": facts,
                 "product": item.plan.product if item.plan_id else None,
+                "item": item,
                 "quantity": 0,
                 "price": item.price_snapshot,
                 "amount": Decimal(0),
@@ -289,6 +298,7 @@ def customer_summary(order: Order) -> dict[str, Any]:
     card = _card(order, lead, [item for item in items if states[item.pk] == lead], refunds)
     # Each line prints its own dates when the card's one date cannot speak for all.
     line_facts = len(set(states.values())) > 1 or not card["uniform"]
+    purchase_groups = grouped_items(items, states, by_deadline=True) if line_facts else groups
     return {
         "order": order,
         "status": order_status.pill(lead)["label"],
@@ -298,7 +308,15 @@ def customer_summary(order: Order) -> dict[str, Any]:
         "groups": groups,
         # Only the purchase section prints a line's delivery time, so only its lines
         # split units by it; every other list keeps one row per product.
-        "purchase_groups": grouped_items(items, states, by_deadline=True) if line_facts else groups,
+        "purchase_groups": purchase_groups,
+        # The same lines without their categories, what waits for the customer first.
+        "lines": sorted(
+            (line for group in purchase_groups for line in group["lines"]),
+            key=lambda line: order_status.RANK.index(line["state"]),
+        ),
+        # Each product once with how many were bought, for a list's row.
+        "products": _products(items),
+        "steps": _steps(order, set(states.values()), card),
         # One refund line's amount is already the card's heading and a totals row.
         "refund_lines": sum(
             line["state"] in ("refund_owed", "refunded")
@@ -316,12 +334,21 @@ def customer_summary(order: Order) -> dict[str, Any]:
     }
 
 
+def _products(items: list[OrderItem]) -> list[dict[str, Any]]:
+    found: dict[str, dict[str, Any]] = {}
+    for item in items:
+        name = item.product_snapshot.get("name", "")
+        product = item.plan.product if item.plan_id else None
+        found.setdefault(name, {"name": name, "product": product, "count": 0})["count"] += 1
+    return list(found.values())
+
+
 def _card(
     order: Order, lead: str, items: list[OrderItem], refunds: dict[int, Refund | None]
 ) -> dict[str, Any]:
     card: dict[str, Any] = {
         **order_status.pill(lead),
-        "products": list(dict.fromkeys(item.product_snapshot.get("name", "") for item in items)),
+        "products": _names(items),
         "deadline": order.unpaid_expires_at,
         "total": order.total_amount,
         "cancelled_at": order.cancelled_at,
@@ -331,6 +358,8 @@ def _card(
         "uniform": True,
         "in_warranty": False,
         "rejected_at": None,
+        "replaced_at": None,
+        "count": len(items),
     }
     if items:
         card.update(_card_facts(lead, items, refunds))
@@ -345,6 +374,10 @@ def _card(
         )
     )
     return card
+
+
+def _names(items: Iterable[OrderItem]) -> list[str]:
+    return list(dict.fromkeys(item.product_snapshot.get("name", "") for item in items))
 
 
 def _card_facts(
@@ -371,9 +404,30 @@ def _card_facts(
     apart = lead == "late" and len({due.replace(second=0, microsecond=0) for due in dues}) > 1
     hours = [_hours_after_details(item) for item in items]
     today = timezone.localdate()
+    warranty = OrderItem.CancelReason.WARRANTY_REFUND
+    shares = [
+        row
+        for item in items
+        if item.cancel_reason == warranty
+        and (row := refunds[item.pk]) is not None
+        and row.amount < item.paid_amount
+    ]
+    answered = [
+        (item, claim_answer(item), moved)
+        for item in items
+        if (moved := getattr(item, "moved_at", None))
+    ]
+    recent = timezone.now() - ANSWER_LEADS
+    rejected = [(item, at) for item, how, at in answered if how == "rejected" and at > recent]
+    replaced = [(item, at) for item, how, at in answered if how == "replaced"]
+    replaced_at = max((moved for _, moved in replaced), default=None)
     return {
         "reason": next(iter(by_reason)) if len(by_reason) == 1 else "",
-        "reasons": [{"reason": key, "names": names} for key, names in by_reason.items()],
+        "reasons": [
+            # What stopped early owes the share of the warranty's days left, not the whole price.
+            {"reason": key, "names": names, "share": key == warranty and bool(shares)}
+            for key, names in by_reason.items()
+        ],
         "paid": any(item.paid_at for item in items),
         # The promise covers every item; a delay counts from the first time missed.
         "due_at": (None if held or apart else (min if lead == "late" else max)(dues, default=None)),
@@ -396,26 +450,43 @@ def _card_facts(
             ),
             default=None,
         ),
-        "rejected_at": max(
-            (
-                moved
-                for item in items
-                if claim_answer(item) == "rejected" and (moved := getattr(item, "moved_at", None))
-            ),
-            default=None,
+        "rejected_at": max((moved for _, moved in rejected), default=None),
+        "rejected_names": _names(item for item, _ in rejected),
+        "replaced_at": replaced_at,
+        # The heading gives one day, so it names what was replaced on that day.
+        "replaced_names": _names(
+            item for item, moved in replaced if _day(moved) == _day(replaced_at)
         ),
         "uniform": len(dates) == 1 and len(sent_days) <= 1 and not held and not apart,
     }
 
 
 def claim_answer(item: OrderItem) -> str:
-    """How the last replacement request was answered: a new set means replaced, none means
-    rejected. Retention deletes every set, after which the answer is no longer known."""
+    """How the last replacement request was answered: with a new set, or with a no."""
     if item.status != S.DELIVERED or getattr(item, "moved_from", None) != S.REPLACEMENT_REQUESTED:
         return ""
-    if getattr(item, "moved_with_delivery", False):
-        return "replaced"
-    return "rejected" if getattr(item, "kept_sets", True) else ""
+    return "replaced" if getattr(item, "moved_to_new_set", False) else "rejected"
+
+
+_STEP = {"unpaid": 1, "awaiting_input": 2, "queued": 2, "late": 2}
+
+
+def _steps(order: Order, states: set[str], card: dict[str, Any]) -> list[dict[str, Any]]:
+    """The way to the delivery, for an order that is on it as one: what is done and when, and
+    the step it stands at. A delivered, closed or mixed order has no one place on it."""
+    state = next(iter(states)) if len(states) == 1 else ""
+    if state not in _STEP:
+        return []
+    paid = getattr(order, "verified_payments", None)
+    done = [order.created_at, paid[0].verified_at if paid else None]
+    return [
+        {
+            "label": label,
+            "place": "done" if place < _STEP[state] else "now" if place == _STEP[state] else "next",
+            "at": done[place] if place < _STEP[state] else None,
+        }
+        for place, label in enumerate(("ثبت سفارش", "پرداخت", "آماده‌سازی", "تحویل"))
+    ]
 
 
 def _hours_after_details(item: OrderItem) -> int | None:
@@ -452,18 +523,10 @@ def _history(**where: Any) -> Iterable[tuple[int, str, str | None, str, datetime
         # A deletion or a repeated request is not news; a moved delivery time is. A holiday's
         # own lines are not either: the page shows its pause and the new time.
         .exclude(Q(from_status=F("to_status")) & ~Q(to_status=S.QUEUED))
-        # How a replacement request was answered, known only while retention keeps the sets.
+        # How a replacement request was answered. Only whether a note exists is read: the note
+        # itself is the operator's.
         .annotate(
-            answer=Case(
-                When(
-                    Exists(Delivery.objects.filter(event_id=OuterRef("pk"))), then=Value("replaced")
-                ),
-                When(
-                    Exists(Delivery.objects.filter(order_item_id=OuterRef("order_item_id"))),
-                    then=Value("rejected"),
-                ),
-                default=Value(""),
-            )
+            answer=Case(When(note="", then=Value("replaced")), default=Value("rejected")),
         )
         .order_by("created_at", "pk")
         .values_list(
@@ -484,15 +547,88 @@ def _words(before: str | None, after: str, answer: str) -> str:
 
 
 def customer_timeline(order: Order) -> list[dict[str, Any]]:
-    result = []
-    seen = set()
+    """What happened to the order, oldest first: one row for what several items did together."""
+    rows: dict[tuple[str, datetime], dict[str, Any]] = {}
     for _, name, before, after, at, answer in _history(order_item__order=order):
         words = _words(before, after, answer)
-        key = (name, words, at.replace(microsecond=0))
-        if words and key not in seen:
-            seen.add(key)
-            result.append({"name": name, "status": words, "at": at})
-    return result
+        if not words:
+            continue
+        row = rows.setdefault(
+            (words, at.replace(second=0, microsecond=0)),
+            {"names": [], "status": words, "at": at, "tone": _tone(before, after, answer)},
+        )
+        if name not in row["names"]:
+            row["names"].append(name)
+    return list(rows.values())
+
+
+def _tone(before: str | None, after: str, answer: str) -> str:
+    if after == S.DELIVERED:
+        return "closed" if before == S.REPLACEMENT_REQUESTED and answer == "rejected" else "done"
+    if after == S.CANCELLED:
+        return "problem"
+    return "closed" if after == S.REFUNDED else "progress"
+
+
+def customer_requests(order: Order) -> dict[int, list[dict[str, Any]]]:
+    """Each item's replacement requests, newest first, with how each was answered and when.
+
+    The shop's answer is written for this buyer. Of what the buyer wrote only its existence is
+    known here: the words open by a logged reveal alone (ADR-0007). Nor is a private note read,
+    only whether there is one.
+    """
+    moves = (
+        OrderItemEvent.objects.filter(order_item__order=order)
+        .filter(Q(from_status=S.REPLACEMENT_REQUESTED) | Q(to_status=S.REPLACEMENT_REQUESTED))
+        .exclude(from_status=F("to_status"))
+        .annotate(
+            replaced=Case(When(note="", then=Value(True)), default=Value(False)),
+            wrote=Exists(ClaimDetail.objects.filter(event=OuterRef("pk"), text__isnull=False)),
+        )
+        .order_by("pk")
+        .values_list(
+            "pk", "order_item_id", "to_status", "created_at", "claim_reason", "replaced", "wrote"
+        )
+    )
+    asked: dict[int, list[dict[str, Any]]] = {}
+    for pk, item_id, to, at, reason, replaced, wrote in moves:
+        requests = asked.setdefault(item_id, [])
+        if to == S.REPLACEMENT_REQUESTED:
+            requests.append(
+                {
+                    "pk": pk,
+                    "number": len(requests) + 1,
+                    "at": at,
+                    "reason": OrderItemEvent.ClaimReason(reason).label if reason else "",
+                    "wrote": wrote,
+                    "state": "open",
+                    "answered_at": None,
+                    "answer": "",
+                }
+            )
+        elif requests:
+            outcome = "cancelled" if to != S.DELIVERED else "replaced" if replaced else "rejected"
+            requests[-1].update(state=outcome, answered_at=at)
+    answers = _answers([one["pk"] for requests in asked.values() for one in requests])
+    for requests in asked.values():
+        for one in requests:
+            one["answer"], one["telegram"] = answers.get(one["pk"], ("", ""))
+            one["pill"] = order_status.claim_pill(one["state"])
+        requests.reverse()
+    return asked
+
+
+def _answers(events: list[int]) -> dict[int, tuple[str, str]]:
+    if not events:
+        return {}
+    rows = ClaimDetail.objects.filter(event_id__in=events)
+    try:
+        return {
+            row.event_id: (row.answer or "", row.telegram)
+            for row in rows.only("event_id", "answer", "telegram")
+        }
+    except ImproperlyConfigured:  # without its key the page opens, and says to ask support
+        return {}
 
 
 def order_for_tracking(token: str) -> list[dict[str, Any]] | None:
@@ -527,7 +663,9 @@ def order_for_tracking(token: str) -> list[dict[str, Any]] | None:
         key = (name, words, at.replace(second=0, microsecond=0))
         if words and key not in seen:
             seen.add(key)
-            groups[name]["timeline"].append({"status": words, "at": at})
+            groups[name]["timeline"].append(
+                {"status": words, "at": at, "tone": _tone(before, after, answer)}
+            )
     tracked = []
     for group in groups.values():
         pill = order_status.pill(order_status.lead_state(group["states"]))

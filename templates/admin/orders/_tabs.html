@@ -1,0 +1,11 @@
+{% load i18n fa %}{% comment %}The records of the order. All of them are on the page; a script shows one at a time.{% endcomment %}
+<section class="order-tabs" data-tabs aria-label="{% translate 'سابقه‌ی سفارش' %}">
+  <nav class="order-queue-tabs">
+    {% if requests %}<a href="#order-requests">{% translate "درخواست‌های تعویض" %} <span>{{ requests|length|panel_digits }}</span></a>{% endif %}
+    <a href="#order-money">{% translate "مبلغ و پرداخت" %}</a>
+    <a href="#order-history">{% translate "تاریخچه" %}</a>
+  </nav>
+  {% if requests %}<section class="order-tab" id="order-requests" aria-labelledby="order-requests-title">{% include "admin/orders/_requests.html" %}</section>{% endif %}
+  <section class="order-tab" id="order-money" aria-labelledby="order-money-title">{% include "admin/orders/_money.html" %}</section>
+  <section class="order-tab" id="order-history" aria-labelledby="order-history-title">{% include "admin/orders/_history.html" %}</section>
+</section>

@@ -56,9 +56,10 @@ def shop_title(part: str) -> str:
     return f"{part}{mark} | {SHOP}"
 
 
-# New at every request, or said once: neither is a change of the page.
+# New at every request, counting down, or said once: none is a change of the page.
 _PASSING = re.compile(
-    r'name="csrfmiddlewaretoken" value="[^"]*"|<!--said-->.*?<!--/said-->', re.DOTALL
+    r'name="csrfmiddlewaretoken" value="[^"]*"|data-wait="\d*"|<!--said-->.*?<!--/said-->',
+    re.DOTALL,
 )
 
 

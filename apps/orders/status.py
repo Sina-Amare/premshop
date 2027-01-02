@@ -50,8 +50,9 @@ STATES: dict[str, tuple[str, str]] = {
     "cancelled": ("لغوشده", "problem"),
 }
 RANK = list(STATES)
-# A cancellation asks nothing of anyone, so it keeps the cross rather than a delay's alert.
-STATE_ICONS = {"cancelled": "close"}
+# A cancellation asks nothing of anyone, so it keeps the cross rather than a delay's alert; money
+# that came back is done, not refused.
+STATE_ICONS = {"cancelled": "close", "refunded": "check"}
 
 
 def running_deadline(item: OrderItem) -> datetime | None:
@@ -177,10 +178,12 @@ def warranty_last_day(item: OrderItem) -> date | None:
 
 
 def claim_pill(state: str) -> dict[str, Any]:
+    """A replacement request's own pill, under a heading that already names the request."""
     base, label = {
-        "open": ("replacement", STATES["replacement"][0]),
-        "rejected": ("refunded", "درخواست تعویض رد شد"),
-        "replaced": ("delivered", "تعویض انجام شد"),
+        "open": ("replacement", "در حال بررسی"),
+        "rejected": ("expired", "رد شد"),
+        "replaced": ("delivered", "تعویض شد"),
+        "cancelled": ("refunded", "خرید لغو شد"),
     }[state]
     return {**pill(base), "state": f"claim_{state}", "label": label}
 

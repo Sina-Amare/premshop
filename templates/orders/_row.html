@@ -1,0 +1,10 @@
+{% load fa %}{# One line of an order with several: what it is, where it stands and its one date. #}
+{% include "orders/_art.html" with product=line.product only %}
+<p class="order-rows__what"><b><bdi>{{ line.facts.name }}</bdi></b><span><bdi>{{ line.facts.plan_title }}</bdi>{% if line.quantity > 1 %}، {{ line.quantity|fa_digits }} عدد{% elif line.unit %}، {{ line.unit }}{% endif %}</span></p>
+<p class="order-rows__state"><span class="badge badge--{{ line.pill.badge }}">{% include 'storefront/icon.html' with name=line.pill.icon only %}{{ line.pill.label }}</span>
+{% if line.state == 'queued' and line.due_at %}<small>تحویل تا {{ line.due_at|moment }}</small>
+{% elif line.state == 'late' and line.due_at %}<small>قرار بود تا {{ line.due_at|moment }}</small>
+{% elif line.state == 'replacement' %}<small><a href="#order-requests">دیدن درخواست</a></small>
+{% elif line.state == 'delivered' %}<small>{% if line.expires_at %}پایان اشتراک: {{ line.expires_at|jalali }}{% elif line.delivered_at %}تحویل در {{ line.delivered_at|jalali }}{% endif %}</small><small><a href="#order-delivery">دیدن اطلاعات تحویل</a></small>
+{% elif line.state == 'refund_owed' %}<small data-line-money>{{ line.refund|price_html }}</small>
+{% elif line.state == 'refunded' %}<small data-line-money>{{ line.refund|price_html }}{% if line.refunded_at %} در {{ line.refunded_at|jalali }}{% endif %}</small>{% endif %}</p>

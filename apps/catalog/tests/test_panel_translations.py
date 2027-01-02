@@ -75,6 +75,7 @@ PANEL_CODE = [
     "apps/orders/discount_words.py",
     "apps/orders/report.py",
     "apps/orders/work.py",
+    "apps/orders/order_page.py",
     "apps/orders/panel_steps.py",
     "apps/orders/supply.py",
     "apps/orders/holiday.py",

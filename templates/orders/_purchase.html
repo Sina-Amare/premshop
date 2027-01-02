@@ -1,0 +1,16 @@
+{% load fa %}
+<section class="order-panel" id="order-purchase" aria-labelledby="order-purchase-title"{% if open_section == 'purchase' %} data-open{% endif %}>
+<h2 id="order-purchase-title">جزئیات و مبلغ خرید</h2>
+{% if holiday_delivery and card.state != 'queued' %}<p data-holiday-delivery>فروشگاه فعلاً تعطیل است. زمان تحویل پس از پایان تعطیلی مشخص می‌شود.</p>{% endif %}
+{% for line in lines %}<article class="order-bought">{% include "orders/_art.html" with product=line.product only %}
+<p class="order-rows__what"><b><bdi>{{ line.facts.name }}</bdi></b><span><bdi>{{ line.facts.plan_title }}</bdi>{% if line.quantity > 1 %}، {{ line.quantity|fa_digits }} عدد{% endif %}</span></p>
+<p class="order-bought__sum">{{ line.amount|price_html }}{% if line.quantity > 1 %}<small>قیمت واحد: {{ line.price|price_html }}</small>{% endif %}</p></article>{% endfor %}
+<dl class="order-totals">{% if order.discount_amount %}<div><dt>جمع کل</dt><dd>{{ order.subtotal|price_html }}</dd></div><div><dt>تخفیف{% if order.discount_snapshot.code %} <bdi>{{ order.discount_snapshot.code }}</bdi>{% endif %}</dt><dd>{{ order.discount_amount|price_html }}</dd></div>{% endif %}<div class="order-total" data-order-total><dt>مبلغ نهایی</dt><dd>{{ order.total_amount|price_html }}</dd></div>{% if money.paid is not None %}<div data-money="paid"><dt>پرداخت‌شده{% if money.paid_at %} در {{ money.paid_at|jalali }}{% endif %}</dt><dd>{{ money.paid|price_html }}</dd></div>{% endif %}{% if money.returned %}<div data-money="returned"><dt>مبلغ برگشتی</dt><dd>{{ money.returned|price_html }}</dd></div>{% endif %}{% if money.owed %}<div data-money="owed"><dt>در انتظار بازگشت وجه</dt><dd>{{ money.owed|price_html }}</dd></div>{% endif %}</dl>
+<p class="order-panel__action"><a class="btn btn--secondary" href="{% url 'order-invoice' order.order_number %}">{% include "storefront/icon.html" with name="receipt" only %}مشاهده‌ی فاکتور</a></p>
+{% if groups or order.policy_snapshot %}<details class="order-fold" id="order-conditions"><summary>شرایط هنگام خرید</summary>
+{% include "orders/_saved_terms.html" with groups=groups policies=order.policy_snapshot only %}</details>{% endif %}
+{% if can_cancel %}<details class="order-fold order-fold--danger" id="order-cancel"><summary>لغو سفارش</summary>
+<p>کل سفارش لغو می‌شود. اگر پول را واریز کرده‌اید، سفارش را لغو نکنید و منتظر تأیید پرداخت بمانید.</p>
+<form data-in-place method="post" action="{% url 'order-cancel' order.order_number %}">{% csrf_token %}<button class="btn btn--secondary order-cancel" type="submit" name="confirm" value="yes">لغو سفارش</button></form>
+</details>{% endif %}
+</section>

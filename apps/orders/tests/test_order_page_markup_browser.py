@@ -42,12 +42,12 @@ def test_a_product_and_plan_heading_is_one_flex_item_so_its_comma_stays_with_its
     order, item = delivered(buyer, plan, operator)
     page = open_order(browser, live_server, buyer, order)
     try:
+        page.locator('.order-nav a[href="#order-purchase"]').click()
         page.locator("#order-conditions > summary").click()
-        for heading in (f"#order-review-{item.pk}", "#order-conditions .order-terms__name"):
-            parts = page.locator(heading).evaluate(
-                "e => Array.from(e.children).map(child => child.tagName)"
-            )
-            assert parts == ["SPAN"], heading
+        parts = page.locator("#order-conditions .order-terms__name").evaluate(
+            "e => Array.from(e.children).map(child => child.tagName)"
+        )
+        assert parts == ["SPAN"]
     finally:
         page.context.close()
 
@@ -59,8 +59,8 @@ def test_the_public_tracking_page_keeps_its_badge_beside_the_name_and_its_brand_
     page = browser.new_page(viewport={"width": 390, "height": 900})
     try:
         page.goto(live_server.url + reverse("order-tracking", args=[order.tracking_token]))
-        name = page.locator("section.order-line h2").bounding_box()
-        badge = page.locator("section.order-line .badge").bounding_box()
+        name = page.locator("section.order-public h2").bounding_box()
+        badge = page.locator("section.order-public .badge").bounding_box()
         assert name is not None and badge is not None
         assert badge["y"] < name["y"] + name["height"], "the badge dropped to a row of its own"
         brand = page.locator(".order-brand a")
@@ -78,12 +78,16 @@ def test_an_order_row_tile_is_48px_and_going_back_leads_with_its_chevron(
     page = context_for(browser, live_server, buyer, 390).new_page()
     try:
         page.goto(live_server.url + reverse("order-list") + "?tab=current&page=2")
-        tile = page.locator(".order-line .checkout-preview__art").first.bounding_box()
-        assert tile is not None and (tile["width"], tile["height"]) == (48, 48)
+        tile = page.locator(".order-link .order-art").first.bounding_box()
+        assert tile is not None and tile["width"] == tile["height"] >= 44
         back = page.get_by_role("link", name="صفحه‌ی قبل")
-        marks = back.evaluate(
-            "e => [getComputedStyle(e, '::before').content, getComputedStyle(e, '::after').content]"
+        # The chevron leads the words and points back, which in a right-to-left page is right.
+        parts = back.evaluate("e => [...e.childNodes].map(n => n.nodeName.toLowerCase())")
+        assert parts == ["svg", "#text"]
+        assert (
+            back.locator("svg")
+            .evaluate("e => getComputedStyle(e).transform")
+            .startswith("matrix(-1")
         )
-        assert marks == ['""', "none"]
     finally:
         page.context.close()

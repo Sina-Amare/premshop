@@ -148,7 +148,7 @@ def test_an_undated_product_that_stops_inside_its_warranty_can_be_claimed(
             submit(item, buyer, C)
         else:
             client.force_login(operator)
-            assert f'value="{C}"' in client.get(delivery_url(item)).content.decode()
+            assert f'value="{C}"' in client.get(delivery_url(item), follow=True).content.decode()
             assert file_in_panel(client, item, C).status_code == 302
         cancel(item, operator, "warranty_refund")
     # The last covered day: one share of the warranty's days, from the delivery's to this one.
@@ -207,7 +207,11 @@ def test_replays_stale_pages_and_new_claims_after_resolution(buyer, plan, operat
     _, item = delivered(buyer, plan, operator)
     expected = event_id(item)
     submit(item, buyer, expected=expected)
-    submit(item, buyer, reason=B, expected=expected)
+    # The same press twice is one request; other words from a second tab are refused, not lost.
+    submit(item, buyer, expected=expected)
+    with pytest.raises(ValidationError) as refused:
+        submit(item, buyer, reason=B, expected=expected)
+    assert refused.value.code == "already_open"
     assert item.events.filter(to_status="REPLACEMENT_REQUESTED").count() == 1
     assert item.events.latest("pk").claim_reason == A
     reject(item, operator)
@@ -367,7 +371,7 @@ def test_operator_can_file_an_undated_item_after_the_website_window(client, buye
             not in client.get(reverse("order-detail", args=[order.order_number])).content.decode()
         )
         client.force_login(operator)
-        page = client.get(delivery_url(item)).content.decode()
+        page = client.get(delivery_url(item), follow=True).content.decode()
         assert f'value="{A}"' in page and f'value="{B}"' not in page and f'value="{C}"' not in page
         for invalid in ("", B, C, "forged"):
             assert file_in_panel(client, item, invalid).status_code == 400
@@ -377,7 +381,9 @@ def test_operator_can_file_an_undated_item_after_the_website_window(client, buye
         event = item.events.latest("pk")
         assert event.actor == "operator" and event.claim_reason == A and event.note
         preview = client.get(delivery_url(item))
-        assert [option[2] for option in preview.context["cancel_options"]] == [item.paid_amount]
+        assert [option[2] for option in preview.context["work"]["cancel_options"]] == [
+            item.paid_amount
+        ]
         cancel(item, operator, "warranty_refund")
     assert Refund.objects.get(order_item=item).amount == item.paid_amount
 
@@ -410,7 +416,7 @@ def test_refund_for_a_late_failed_replacement_uses_the_original_claim_and_warran
         assert item.warranty_ends_on == first.date() + timedelta(days=warranty_days)
         client.force_login(operator)
         preview = client.get(delivery_url(item))
-        assert [option[2] for option in preview.context["cancel_options"]] == [owed]
+        assert [option[2] for option in preview.context["work"]["cancel_options"]] == [owed]
         expected = event_id(item)
         cancel(item, operator, "warranty_refund", expected_event_id=expected)
         with pytest.raises(ValidationError):
@@ -457,7 +463,7 @@ def test_a_replaced_claim_never_reads_as_rejected_after_retention_deletes_its_se
     assert "رد شد" not in body and 'data-state="claim_rejected"' not in body
 
 
-def test_both_histories_name_each_answer_until_retention_and_then_neither(buyer, plan, operator):
+def test_both_histories_name_each_answer_also_after_retention(buyer, plan, operator):
     from apps.orders import selectors
 
     order, item = delivered(buyer, plan, operator)
@@ -475,7 +481,7 @@ def test_both_histories_name_each_answer_until_retention_and_then_neither(buyer,
         assert "درخواست تعویض رد شد" in words and "تعویض انجام شد" in words
     services.delete_expired_details(today=timezone.localdate() + timedelta(days=90))
     for words in histories():
-        assert "درخواست تعویض رد شد" not in words and "تعویض انجام شد" not in words
+        assert "درخواست تعویض رد شد" in words and "تعویض انجام شد" in words
 
 
 def test_refund_chain_survives_a_rejection_and_delivery_retention(buyer, plan, operator):

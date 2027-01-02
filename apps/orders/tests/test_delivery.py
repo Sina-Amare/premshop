@@ -430,7 +430,7 @@ def test_existing_access_rows_become_customer_input_reveals_and_reverse(buyer, p
 # The panel
 
 
-def test_delivery_page_shows_the_three_columns_and_changes_nothing(client, buyer, plan, operator):
+def test_the_delivery_shows_what_it_needs_and_changes_nothing(client, buyer, plan, operator):
     Product.objects.filter(pk=plan.product_id).update(
         delivery_template="ایمیل و <b>رمز</b>\nبا کد دومرحله‌ای"
     )
@@ -511,7 +511,9 @@ def test_preview_equals_the_delivered_content(client, buyer, plan, operator):
     assert response.status_code == 302
     assert response.url == reverse("admin:orders_order_change", args=[item.order_id])
     revealed = client.post(reveal_url(item), HTTP_ACCEPT_ENCODING="gzip")
-    assert card_of(revealed.content.decode()) == preview
+    # Opened in the panel, each value also has a button that copies it; the rest is the same.
+    shown = re.sub(r"<button [^>]*data-copy.*?</button>\s*", "", card_of(revealed.text), flags=re.S)
+    assert shown.replace(' class="order-copyline"', "") == preview
     assert revealed.headers["Content-Encoding"] == "identity"
     assert "no-store" in revealed.headers["Cache-Control"]
     item.refresh_from_db()
@@ -539,12 +541,12 @@ def test_no_panel_page_shows_or_decrypts_a_delivered_value(client, buyer, plan, 
     ]
     with patch.object(EncryptedTextField, "from_db_value", guarded):
         for page in pages:
-            response = client.get(page)
+            response = client.get(page, follow=True)
             body = response.content.decode()
             assert response.status_code == 200, page
             assert VALUE not in body and "note-secret" not in body and "account@" not in body
     detail = client.get(pages[0]).content.decode()
-    assert reveal_url(item) in detail and f'href="{delivery_url(item)}">تحویل</a>' not in detail
+    assert reveal_url(item) in detail and delivery_url(item) not in detail
 
 
 def test_order_page_offers_delivery_for_a_queued_item(client, buyer, plan, operator):

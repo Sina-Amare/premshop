@@ -1,0 +1,18 @@
+{% load i18n fa %}{% comment %}A paid product cancelled for good: which one, why, and what it will owe the customer, before the button that says the sum again.{% endcomment %}
+<form method="post" action="{% url 'admin:orders_order_item_action' order.pk work.item.pk 'cancel' %}" class="order-payment-form" data-part="cancel" data-swap="cancel" data-done="{{ here }}"{% if said %} data-holds-typed{% endif %} autocomplete="off" novalidate aria-labelledby="cancel-title">
+  {% csrf_token %}{% include "admin/orders/_back.html" %}<input type="hidden" name="expected_event_id" value="{{ work.event_id }}">
+  <h4 id="cancel-title">{% blocktranslate with product=work.line.product|bdi number=order.order_number|panel_digits %}لغو {{ product }}، سفارش {{ number }}{% endblocktranslate %}</h4>
+  {% if work.cancel_options|length == 1 %}<p class="order-form__text">{% translate "دلیل لغو" %}: <strong>{{ work.cancel_options.0.1 }}</strong><input type="hidden" name="reason" value="{{ work.cancel_options.0.0 }}"></p>
+  {% else %}<div><label for="cancel-reason">{% translate "دلیل لغو" %}</label><select id="cancel-reason" name="reason">{% for reason, label, amount in work.cancel_options %}<option value="{{ reason }}"{% if said.reason == reason %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>{% endif %}
+  {% translate "توضیح لغو" as label %}{% translate "فقط در تاریخچه‌ی سفارش می‌ماند." as help %}
+  {% include "admin/orders/_note_box.html" with action="cancel" typed=said.note wrong=said.wrong.note %}
+  <div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<div class="panel-notice__body">
+    {% if job.kind == "replace" and work.item.product_snapshot.refund_note %}<p><strong>{% translate "استثنای بازگشت وجه" %}:</strong> {{ work.item.product_snapshot.refund_note|bdi }}</p>{% endif %}
+    {% if job.kind == "replace" and work.item.product_snapshot.important_note %}<p><strong>{% translate "نکته‌ی مهم پیش از خرید" %}:</strong> {{ work.item.product_snapshot.important_note|bdi }}</p>{% endif %}
+    {% if work.cancel_amount %}<p>{% translate "لغو برگشت ندارد و اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم. این مبلغ «در انتظار واریز» می‌ماند تا واریزش را ثبت کنید." %}</p>{% else %}<p><strong>{% translate "مبلغ بازپرداخت: ندارد." %}</strong></p>
+    <p>{% translate "لغو برگشت ندارد و اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم." %}</p>{% endif %}
+  </div></div>
+  {% include "admin/orders/_refused.html" with action="cancel" %}
+  {# One of three equal answers ends as the other two do; among the folded turns it is a plain button. #}
+  <div{% if job.kind == "replace" %} class="order-bar"{% endif %}><button data-danger type="submit" class="order-input-action">{% if work.cancel_amount %}{% blocktranslate with amount=work.cancel_amount|panel_toman %}لغو و ثبت بازپرداخت {{ amount }}{% endblocktranslate %}{% else %}{% translate "لغو بدون بازپرداخت" %}{% endif %}</button></div>
+</form>

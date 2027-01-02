@@ -2,14 +2,13 @@
 {% block page %}
 <section class="order-now"{% if request.method == "POST" %} data-posted="{{ order_href }}"{% endif %} aria-labelledby="reveal-title">
   {% include "admin/orders/_revealed.html" %}
+  <div class="order-seen" data-part="input-{{ item.pk }}" tabindex="-1">
   {% if input_value %}
-    <div class="delivery-card">
-      <p>{{ item.product_snapshot.customer_input_label }}</p>
-      <p class="order-customer" data-revealed-input><bdi dir="ltr">{{ input_value }}</bdi></p>
-    </div>
+    <p class="order-seen__line"><bdi dir="ltr" data-revealed-input data-copy-text>{{ input_value }}</bdi>{% include "admin/orders/_copy.html" %}</p>
   {% else %}
     <p>{% translate "اطلاعاتی ثبت نشده، یا بعد از پایان مهلت نگهداری حذف شده است. تاریخچه‌ی سفارش را ببینید." %}</p>
   {% endif %}
-  {% if deliver_href %}<div class="order-actions"><a class="order-input-action order-input-primary" href="{{ deliver_href }}">{% translate "ادامه‌ی تحویل" %}</a></div>{% endif %}
+  {% include "admin/orders/_seen_foot.html" with seen=input_value %}
+  </div>
 </section>
 {% endblock %}

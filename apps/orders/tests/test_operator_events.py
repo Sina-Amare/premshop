@@ -513,7 +513,7 @@ def test_nightly_report_runs_after_0005_tehran_and_matches_panel_across_all_edge
             item_id=i3.pk,
             actor=operator,
             expected_event_id=i3.events.latest("pk").pk,
-            note="اکانت سالم است",
+            answer="اکانت سالم است",
         )
 
         # 5) b4: paid, delivered, buyer opens claim, then cancelled & refunded AND returned on the SAME day!

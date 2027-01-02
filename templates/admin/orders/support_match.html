@@ -1,9 +1,8 @@
-{% extends "admin/orders/_page.html" %}{% load i18n fa %}
+{% extends "admin/orders/_page.html" %}{% load i18n %}
+{% comment %}The answer on a page of its own, where no script puts it into the order's page.{% endcomment %}
 {% block page %}
 <section class="order-now" data-posted="{{ order_href }}" aria-labelledby="support-match-title">
   <h2 id="support-match-title">{{ title }}</h2>
-  <p class="report-result" role="status"{% if matched %} data-tone="done"{% elif matched is not None %} data-tone="problem"{% endif %}>{% if matched is None %}{% translate "الان نمی‌توانیم شناسه را بررسی کنیم و معلوم نیست درست است یا نه." %}{% elif matched %}{% translate "این شناسه برای همین سفارش است." %}{% else %}{% translate "این شناسه برای این سفارش نیست." %}{% endif %}</p>
-  {% if matched %}<p class="order-now__text">{% translate "شناسه‌ی درست به‌تنهایی ثابت نمی‌کند که خود مشتری پیام داده یا پول سفارش را پرداخته است." %}</p>
-  {% else %}<div class="order-actions"><a class="order-input-action" href="{{ order_href }}#support-token">{% translate "بررسی شناسه‌ی دیگر" %}</a></div>{% endif %}
+  {% include "admin/orders/_identifier.html" with answered=True %}
 </section>
 {% endblock %}

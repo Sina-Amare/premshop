@@ -1,6 +1,5 @@
 """The holiday in the panel: its page, its banner, and the queue and delivery pages during one."""
 
-import re
 from datetime import timedelta
 
 import pytest
@@ -281,18 +280,18 @@ def test_the_delivery_link_and_page_agree_for_a_stopped_item(client, owner, buye
     order, item = queued(buyer, plan, owner)
     url = delivery_url(item)
     order_url = reverse("admin:orders_order_change", args=[order.pk])
-    link = f'href="{url}"'
     OrderItem.objects.filter(pk=item.pk).update(sla_paused_at=timezone.now())
-    order_body = client.get(order_url).content.decode()
-    assert f"{link}>تحویل</a>" not in order_body
-    cancel_link = f'href="{url}#cancel" data-danger>لغو و بازپرداخت</a>'
-    assert cancel_link in order_body
-    body = client.get(url).content.decode()
-    assert "این محصول در صف تحویل نیست" not in body
-    assert 'name="step" value="preview"' not in body
+    for page in (order_url, url):
+        body = client.get(page, follow=True).content.decode()
+        assert (
+            'name="step" value="preview"' not in body and "این محصول در صف تحویل نیست" not in body
+        )
+        # It can still be cancelled while it cannot be delivered.
+        cancel = reverse("admin:orders_order_item_action", args=[order.pk, item.pk, "cancel"])
+        assert f'action="{cancel}"' in body
     begin(owner)
-    assert f"{link}>تحویل</a>" in client.get(order_url).content.decode()
-    assert 'name="step" value="preview"' in client.get(url).content.decode()
+    for page in (order_url, url):
+        assert 'name="step" value="preview"' in client.get(page).content.decode()
 
 
 def test_during_a_holiday_a_paused_item_is_delivered_from_its_page(client, owner, buyer, plan):
@@ -308,25 +307,24 @@ def test_during_a_holiday_a_paused_item_is_delivered_from_its_page(client, owner
     assert item.status == "DELIVERED" and item.sla_paused_at is None
 
 
-def test_in_a_holiday_each_product_of_an_order_keeps_its_delivery_button(
-    client, owner, buyer, plan
-):
+def test_in_a_holiday_each_product_of_an_order_keeps_its_delivery_form(client, owner, buyer, plan):
     plan.telegram_required, plan.input_type, plan.max_quantity = False, "none", 2
     plan.save()
     order, items = paid_order(buyer, owner, [OrderLine(plan, 2)])
     begin(owner)
     order_url = reverse("admin:orders_order_change", args=[order.pk])
 
-    def deliveries(item):
-        link = rf'href="{delivery_url(item)}(?:\?[^"#]*)?"[^>]*>تحویل</a>'
-        return len(re.findall(link, client.get(order_url).content.decode()))
+    def delivers(item):
+        body = client.get(order_url, {"item": item.pk}).content.decode()
+        return body.count(f'action="{delivery_url(item)}"')
 
-    assert [deliveries(item) for item in items] == [1, 1]
+    assert [delivers(item) for item in items] == [1, 1]
     # Beside a claim, which comes first, the waiting product can still be delivered.
     deliver(items[0], owner)
     claim(items[0], owner)
     body = client.get(order_url).content.decode()
-    assert "رسیدگی به تعویض" in body and deliveries(items[1]) == 1
+    assert 'id="answer-reject"' in body and f'href="{order_url}?item={items[1].pk}"' in body
+    assert delivers(items[1]) == 1
 
 
 def test_a_page_opened_before_the_holiday_is_out_of_date_at_preview_and_confirm(

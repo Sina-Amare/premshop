@@ -12,7 +12,7 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0004](0004-no-drf-in-phase-1.md) | No DRF and no HTTP API in phase 1 | Accepted, amended | 2026-11-10 |
 | [0005](0005-money-in-toman.md) | All stored amounts are toman, integer-valued decimals | Accepted, amended | 2026-09-01 |
 | [0006](0006-card-to-card-payment-design.md) | Card-to-card payment design | Superseded by [0019](0019-payment-gateway.md) | 2026-09-01 |
-| [0007](0007-credential-encryption-key-escrow-retention.md) | Credential encryption, key escrow and retention | Accepted, amended | 2026-12-25 |
+| [0007](0007-credential-encryption-key-escrow-retention.md) | Credential encryption, key escrow and retention | Accepted, amended | 2027-01-02 |
 | [0008](0008-content-free-messages-and-magic-link.md) | Messages carry no credential values; a single-use magic link is the one convenience | Accepted, amended | 2026-10-29 |
 | [0009](0009-sla-clock-and-input-timeout-ladder.md) | Delivery deadlines, pause arithmetic and the input-timeout ladder | Accepted, amended | 2026-12-25 |
 | [0010](0010-event-log-and-notification-outbox.md) | Append-only event log and notification outbox | Accepted, amended | 2026-12-24 |
@@ -50,10 +50,11 @@ A record is never rewritten. A later change is a dated amendment appended to it,
 | [0042](0042-a-supplier-can-leave.md) | A supplier can leave the panel, and be put back | Accepted | 2026-12-30 |
 | [0043](0043-a-plan-can-have-its-own-terms.md) | A plan can have its own terms | Accepted | 2026-12-30 |
 | [0044](0044-a-supplier-by-hand-and-the-cheapest.md) | A supplier kept by hand, and buying from the cheapest | Accepted | 2026-12-31 |
+| [0045](0045-an-order-is-worked-on-its-own-page.md) | An order is worked on its own page | Accepted | 2027-01-02 |
 
 ## Writing a record
 
-1. Take the next number, `0045`, and name the file `NNNN-short-title.md`.
+1. Take the next number, `0046`, and name the file `NNNN-short-title.md`.
 2. Follow the shape of the existing records: status, context, decision, alternatives considered, consequences, and when to revisit.
 3. Add a row to the table above.
 4. To change an accepted decision, append `**Amendment — YYYY-MM-DD.**` with what changed and why, and update its row here. To replace one, write a new record and mark the old one superseded.

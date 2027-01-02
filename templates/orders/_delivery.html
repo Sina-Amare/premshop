@@ -1,41 +1,59 @@
-{% if delivery_rows %}
-<section class="card order-card" id="order-delivery" aria-labelledby="order-delivery-title">
+{% load fa richtext %}
+<section class="order-panel" id="order-delivery" aria-labelledby="order-delivery-title"{% if open_section == 'delivery' %} data-open{% endif %}>
 <h2 id="order-delivery-title">اطلاعات تحویل</h2>
-<template id="delivery-ahead" data-slot="delivery-said">{% include "accounts/_code_sending.html" with css="form-feedback" only %}</template>
-<div id="delivery-said"></div>
+{% if delivery_ready and not delivery_until %}
+{% if delivery_email or delivery_phone %}
+{# One step at a time: where the code goes, then the code. Each answer of the server takes this box's place. #}
+<template id="delivery-ahead" data-slot="delivery-step">{% include "accounts/_code_sending.html" with css="form-feedback" only %}<span class="field__label">کد ۶ رقمی را وارد کنید</span>{% include "accounts/_code_boxes.html" only %}</template>
+<div class="order-code" id="delivery-step">
 <!--said-->{% for message in messages %}{% if "order-delivery" in message.tags %}{% include 'storefront/notice.html' with tone=message.level_tag body=message css='form-feedback' live=True only %}{% endif %}{% endfor %}<!--/said-->
 {% if delivery_error %}{% include 'storefront/notice.html' with tone='error' body=delivery_error css='form-feedback' live=True only %}{% endif %}
-{% if delivery_ready and delivery_confirmed %}{% include 'storefront/notice.html' with tone='success' body='کد تأیید شد. تا ۱۰ دقیقه می‌توانید اطلاعات تحویل را ببینید.' css='form-feedback' live=True only %}
-{% elif delivery_ready %}<div class="delivery-unlock">
-{% if delivery_email or delivery_phone %}<p class="delivery-unlock__lead">{% include "storefront/icon.html" with name="lock" %}برای اینکه فقط خودتان اطلاعات تحویل را ببینید، کدی برایتان می‌فرستیم.</p>
-<ol class="delivery-steps">
-<li><span class="delivery-steps__n" aria-hidden="true">۱</span><form data-in-place data-ahead="delivery-ahead" method="post" action="{% url 'order-delivery-code' order.order_number %}#order-delivery">{% csrf_token %}
-{% if delivery_email and delivery_phone %}<p>کد را کجا بفرستیم؟</p>{% endif %}
-<div class="delivery-send">{% if delivery_email %}<button type="submit" class="btn btn--secondary" name="channel" value="email">{% include "storefront/icon.html" with name="mail" %}<span>فرستادن کد به ایمیل</span> <bdi dir="ltr">{{ delivery_email }}</bdi></button>{% endif %}{% if delivery_phone %}<button type="submit" class="btn btn--secondary" name="channel" value="sms">{% include "storefront/icon.html" with name="chat" %}<span>فرستادن کد با پیامک</span> <bdi dir="ltr">{{ delivery_phone }}</bdi></button>{% endif %}</div>
-{% if not delivery_email %}<p class="delivery-send__note">برای این سفارش ایمیلی ثبت نشده است.</p>{% endif %}
-</form></li>
-<li><span class="delivery-steps__n" aria-hidden="true">۲</span><form method="post" action="{% url 'order-delivery-confirm' order.order_number %}#order-delivery" data-code-card="order-delivery" novalidate>{% csrf_token %}
-<label class="field__label" for="delivery-code">کدی که برایتان فرستادیم</label>
+{% if delivery_sent %}
+{% if delivery_sent.used_up %}{% if not delivery_error %}{% include 'storefront/notice.html' with tone='error' body=delivery_sent.used_up css='form-feedback' only %}{% endif %}{% else %}<form method="post" action="{% url 'order-delivery-confirm' order.order_number %}#order-delivery" data-code-card="order-delivery" novalidate>{% csrf_token %}
+<label class="field__label" for="delivery-code">کد ۶ رقمی را وارد کنید</label>
+<p class="order-code__to">{% if delivery_sent.channel == 'sms' %}کد به شماره‌ی <bdi dir="ltr">{{ delivery_phone }}</bdi> پیامک می‌شود.{% else %}به ایمیل <bdi dir="ltr">{{ delivery_email }}</bdi> فرستاده شده است. پوشه‌ی Spam را هم ببینید.{% endif %}</p>
 <input class="field__input" id="delivery-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" data-format="digits" required>
 {% include "accounts/_code_cells.html" %}
 <p class="field__error" id="delivery-code-error" role="alert" hidden></p>
-<button type="submit" class="btn btn--primary">تأیید کد</button></form></li>
-</ol>
-{% else %}<p data-delivery-recovery>{% include "storefront/icon.html" with name="lock" %}<span>برای این سفارش ایمیلی ثبت نشده است. برای دیدن اطلاعات تحویل، به <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">پشتیبانی</a> پیام بدهید.</span></p>
-{% endif %}</div>
+<button type="submit" class="btn btn--primary">تأیید کد</button></form>{% endif %}
+<form class="order-code__again" data-in-place data-ahead="delivery-ahead" method="post" action="{% url 'order-delivery-code' order.order_number %}#order-delivery">{% csrf_token %}
+<button type="submit" class="btn btn--secondary" name="channel" value="{{ delivery_sent.channel }}" data-wait="{{ delivery_sent.wait }}">ارسال دوباره</button>
+{% if delivery_sent.channel == 'sms' and delivery_email %}<button type="submit" class="btn btn--ghost" name="channel" value="email" data-wait="{{ delivery_sent.wait }}">فرستادن به ایمیل</button>{% elif delivery_sent.channel == 'email' and delivery_phone %}<button type="submit" class="btn btn--ghost" name="channel" value="sms" data-wait="{{ delivery_sent.wait }}">فرستادن با پیامک</button>{% endif %}</form>
+{% else %}
+<div id="code-late" hidden>{% include 'storefront/notice.html' with tone='error' body="این کد اینجا کار نمی‌کند: یا مهلتش تمام شده یا آن را در مرورگر دیگری گرفته‌اید. کد جدید بگیرید." css='form-feedback' live=True only %}</div>
+<p class="order-code__lead">{% include "storefront/icon.html" with name="lock" %}<span>برای اینکه فقط خودتان اطلاعات تحویل را ببینید، کدی برایتان می‌فرستیم.</span></p>
+<form data-in-place data-ahead="delivery-ahead" method="post" action="{% url 'order-delivery-code' order.order_number %}#order-delivery">{% csrf_token %}
+<div class="delivery-send">{% if delivery_phone %}<button type="submit" class="btn btn--secondary" name="channel" value="sms">{% include "storefront/icon.html" with name="chat" %}<span>فرستادن کد با پیامک</span> <bdi dir="ltr">{{ delivery_phone }}</bdi></button>{% endif %}{% if delivery_email %}<button type="submit" class="btn btn--secondary" name="channel" value="email">{% include "storefront/icon.html" with name="mail" %}<span>فرستادن کد به ایمیل</span> <bdi dir="ltr">{{ delivery_email }}</bdi></button>{% endif %}</div>
+{% if not delivery_email %}<p class="field__hint">برای این سفارش ایمیلی ثبت نشده است.</p>{% endif %}
+</form>
+{% endif %}
+</div>
+{% else %}<p class="order-code__lead" data-delivery-recovery>{% include "storefront/icon.html" with name="lock" %}<span>برای این سفارش ایمیلی ثبت نشده است. برای دیدن اطلاعات تحویل، به <a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">پشتیبانی</a> پیام بدهید.</span></p>
+{% endif %}
+{% elif delivery_until %}
+<!--said-->{% for message in messages %}{% if "order-delivery" in message.tags %}{% include 'storefront/notice.html' with tone=message.level_tag body=message css='form-feedback' live=True only %}{% endif %}{% endfor %}<!--/said-->
+<p class="order-code__open">{% include "storefront/icon.html" with name="check" %}<span>تا ساعت {{ delivery_until|date:"H:i"|fa_digits }} می‌توانید اطلاعات تحویل را ببینید.</span></p>
 {% endif %}
 {% for row in delivery_rows %}
-<div class="order-input-item" data-delivery-item="{{ row.item.pk }}" id="delivery-item-{{ row.item.pk }}">
-<h3><bdi>{{ row.item.product_snapshot.name }}</bdi>، <bdi>{{ row.item.product_snapshot.plan_title }}</bdi>{% if row.unit %}، {{ row.unit }}{% endif %}</h3>
+<article class="order-unit" data-delivery-item="{{ row.item.pk }}" id="delivery-item-{{ row.item.pk }}" aria-labelledby="delivery-name-{{ row.item.pk }}">
+{% if delivery_rows|length > 1 or lines|length > 1 %}<header class="order-unit__head">{% include "orders/_art.html" with product=row.item.plan.product only %}<h3 id="delivery-name-{{ row.item.pk }}"><bdi>{{ row.item.product_snapshot.name }}</bdi>، <bdi>{{ row.item.product_snapshot.plan_title }}</bdi>{% if row.unit %}، {{ row.unit }}{% endif %}</h3></header>{% else %}<h3 class="sr-only" id="delivery-name-{{ row.item.pk }}"><bdi>{{ row.item.product_snapshot.name }}</bdi></h3>{% endif %}
 {% if not row.available %}<p data-delivery-unavailable>این خرید لغو شده است و اطلاعات تحویلش دیگر نمایش داده نمی‌شود.</p>
 {% elif not row.delivery %}<p data-delivery-deleted>مهلت نگهداری اطلاعات تحویل تمام شده و آن را حذف کرده‌ایم.</p>
-{% else %}
-<dl class="order-totals" data-delivery-masked>{% for field in row.delivery.fields.all %}<div><dt><bdi>{{ field.title }}</bdi></dt><dd aria-label="پنهان">••••••</dd></div>{% endfor %}</dl>
+{% elif row.opened.content %}
+{% with content=row.opened.content %}<dl class="order-values" data-customer-delivery>{% for line in content.lines %}<div><dt><bdi>{{ line.title }}</bdi></dt><dd><bdi dir="ltr" translate="no" id="value-{{ row.item.pk }}-{{ forloop.counter }}">{{ line.value }}</bdi><button type="button" class="btn btn--secondary" data-copy-select="value-{{ row.item.pk }}-{{ forloop.counter }}" data-copy-note="value-note-{{ row.item.pk }}" data-copy-failed="کپی نشد. متن را خودتان کپی کنید." hidden>{% include "storefront/icon.html" with name="copy" %}<span data-copy-label>کپی</span><span class="sr-only"> {{ line.title }}</span></button></dd></div>{% endfor %}</dl>
+<p class="field__hint" aria-live="polite" aria-atomic="true" id="value-note-{{ row.item.pk }}"></p>
+{% if content.note %}<div class="order-said"><b>یادداشت فروشگاه</b><div class="prose" data-delivery-note>{{ content.note|markdown:"4" }}</div></div>{% endif %}{% endwith %}
 {% include "orders/_kept_until.html" with day=row.kept_until only %}
-{% if delivery_confirmed %}<form method="post" action="{% url 'order-delivery-reveal' order.order_number row.item.pk %}">{% csrf_token %}<button class="btn btn--primary" type="submit">نمایش اطلاعات تحویل</button></form>{% endif %}
+{% else %}
+{% if row.opened.unreadable %}<p data-delivery-unreadable>نتوانستیم اطلاعات تحویل را نشان دهیم. در تلگرام به پشتیبانی پیام بدهید.</p>{% endif %}
+<dl class="order-values order-values--shut" data-delivery-masked>{% for field in row.delivery.fields.all %}<div><dt><bdi>{{ field.title }}</bdi></dt><dd aria-label="پنهان">••••••</dd></div>{% endfor %}</dl>
+{% if delivery_until %}<form data-in-place data-reveal method="post" action="{% url 'order-delivery-reveal' order.order_number row.item.pk %}#order-delivery">{% csrf_token %}<button class="btn btn--primary" type="submit">نمایش اطلاعات تحویل</button></form>{% endif %}
+{% include "orders/_kept_until.html" with day=row.kept_until only %}
 {% endif %}
-{% include "orders/_claim.html" %}
-</div>
+{% if not card.uniform or lines|length > 1 %}{% if row.ends or row.warranty_end %}<dl class="order-facts">{% if row.ends %}<div><dt>پایان اشتراک</dt><dd>{{ row.ends|jalali }}</dd></div>{% endif %}{% if row.warranty_end %}<div><dt>پایان گارانتی</dt><dd>{{ row.warranty_end|jalali }}</dd></div>{% endif %}</dl>{% endif %}{% endif %}
+{% if row.request_open %}<p class="order-unit__foot"><a href="#request-item-{{ row.item.pk }}">درخواست تعویض این محصول در حال بررسی است</a></p>
+{% elif row.claim_choices %}<p class="order-unit__foot"><a href="#request-item-{{ row.item.pk }}">کار نمی‌کند؟ درخواست تعویض بدهید</a></p>{% endif %}
+</article>
 {% endfor %}
+{% include "orders/_reviews.html" %}
 </section>
-{% endif %}

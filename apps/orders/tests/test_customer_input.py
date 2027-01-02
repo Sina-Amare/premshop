@@ -167,7 +167,9 @@ def test_one_submission_per_episode_ignores_repeats_and_rejects_an_old_episode(
     submit(item, buyer, expected_event_id=request)
     item.refresh_from_db()
     due = item.due_at
-    submit(item, buyer, "different@example.test", expected_event_id=request)
+    submit(item, buyer, expected_event_id=request)
+    with pytest.raises(ValidationError, match="متن تازه ذخیره نشد"):
+        submit(item, buyer, "different@example.test", expected_event_id=request)
     item.refresh_from_db()
     assert (item.customer_input, item.due_at, item.events.count()) == (NEW, due, 4)
     act(services.request_input, item, operator)
@@ -204,7 +206,7 @@ def test_a_staff_buyer_is_a_customer_on_the_form_and_an_operator_in_the_panel(pl
     act(services.request_input, item, operator)
     request = event_id(item)
     submit(item, operator, expected_event_id=request)
-    submit(item, operator, "different@example.test", expected_event_id=request)
+    submit(item, operator, expected_event_id=request)
     item.refresh_from_db()
     event = item.events.latest("pk")
     assert (event.actor, event.actor_user_id) == ("customer", operator.pk)

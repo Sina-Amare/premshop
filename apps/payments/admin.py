@@ -179,17 +179,15 @@ class PaymentOrderAdmin(OrderAdmin):
         if not self.has_view_permission(request, order):
             raise PermissionDenied
         refusal = payment_refusal(order)
-        payable = refusal is None
-        late = payable and order.cancelled_at is not None
-        units = (
-            list(order.items.select_related("plan__product").defer("customer_input"))
-            if payable
-            else []
-        )
-        short = supply.short_since_released(order, units)
-        form = ManualPaymentForm(request.POST if request.method == "POST" else None)
+        if request.method == "GET":
+            # Said before a form is filled in for nothing.
+            if refusal is not None:
+                self._say_it_is_unmatched(request, order, refusal)
+                return self._to_order(request, order.pk)
+            return self._order_page(request, order, opened="payment")
+        form = ManualPaymentForm(request.POST)
         cautions: dict[str, Any] = {}
-        if form.is_bound and form.is_valid():
+        if form.is_valid():
             typed = form.cleaned_data["bank_ref"]
             cautions = self.reference_caution(request, typed, order.pk)
             for row in listed_with(typed):
@@ -198,6 +196,7 @@ class PaymentOrderAdmin(OrderAdmin):
                         "پولی با همین شماره‌ی پیگیری در فهرست پول‌های بلاتکلیف بود و در %(day)s به"
                         " فرستنده‌اش برگردانده شده است."
                     ) % {"day": panel_jalali(cast(date, row.returned_on))}
+            short = supply.short_since_released(order, self._units(order) if not refusal else [])
             record = partial(
                 record_manual_payment,
                 order_id=order.pk,
@@ -212,34 +211,145 @@ class PaymentOrderAdmin(OrderAdmin):
                     self.message_user(request, note, messages.WARNING)
                 self._say_it_is_still_listed(request, order, form.cleaned_data["bank_ref"])
                 return self._to_order(request, order.pk)
-        return render(
+        return self._order_page(
             request,
-            "admin/orders/manual_payment.html",
-            {
-                **self.admin_site.each_context(request),
-                **self._ways(request, order.pk),
-                "title": _("ثبت پرداخت خارج از درگاه"),
-                "opts": self.opts,
-                "order": order,
-                "form": form,
-                "cautions": cautions,
-                "late": late,
-                "by_customer": any(
-                    unit.cancel_reason == OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT
-                    for unit in units
-                ),
-                "moved": [
-                    *(self._newer_order(request, order) if late else []),
-                    *short,
-                    *(supply.old_terms(order, units) if late else []),
-                    *supply.moved_since_ordered(units),
-                ],
-                "amount": order.total_amount,
-                # The service's own refusal, before a form is filled in for nothing.
-                "closed": "" if form.is_bound or payable else refusal,
-            },
-            status=400 if form.is_bound else 200,
+            self._read_again(request, order.pk),
+            status=400,
+            opened="payment",
+            payment_form=form,
+            cautions=cautions,
         )
+
+    @staticmethod
+    def _units(order: Order) -> list[OrderItem]:
+        return list(order.items.select_related("plan__product").defer("customer_input"))
+
+    def _say_it_is_unmatched(self, request: HttpRequest, order: Order, refusal: Any) -> None:
+        """Money for an order that takes none is the shop's debt, and has a list of its own."""
+        here = panel_steps.order_url(order.pk, read_return_to(request))
+        page = with_return_to(
+            f"{reverse('admin:orders_order_unmatched')}?order={order.order_number}", here
+        )
+        self.message_user(
+            request,
+            format_html(
+                '{} {} <a href="{}#unmatched-add-title">{}</a>',
+                refusal,
+                _("اگر پولی برای این سفارش به حساب رسیده است، آن را در پول‌های بلاتکلیف ثبت کنید."),
+                page,
+                _("ثبت پول بلاتکلیف"),
+            ),
+            messages.WARNING,
+        )
+
+    def can_pay(self, request: HttpRequest, order: Order) -> bool:
+        # Asked of the database only where the products leave it open.
+        waiting = {OrderItem.Status.PENDING_PAYMENT, OrderItem.Status.CANCELLED}
+        return (
+            self.can_record_payment(request)
+            and {item.status for item in order.items.all()} <= waiting
+            and can_pay_order(order)
+        )
+
+    def _payment_part(
+        self, request: HttpRequest, order: Order, form: ManualPaymentForm | None, cautions: Any
+    ) -> dict[str, Any]:
+        """The form a payment is recorded with, and what to know before its money is taken."""
+        units = self._units(order)
+        late = order.cancelled_at is not None
+        return {
+            "payment_form": form or ManualPaymentForm(),
+            "cautions": cautions,
+            "late": late,
+            "by_customer": any(
+                unit.cancel_reason == OrderItem.CancelReason.CUSTOMER_BEFORE_PAYMENT
+                for unit in units
+            ),
+            "moved": [
+                *(self._newer_order(request, order) if late else []),
+                *supply.short_since_released(order, units),
+                *(supply.old_terms(order, units) if late else []),
+                *supply.moved_since_ordered(units),
+            ],
+        }
+
+    def _money_parts(
+        self,
+        request: HttpRequest,
+        order: Order,
+        job: panel_steps.Job | None,
+        *,
+        can_pay: bool,
+        typed: dict[str, Any],
+    ) -> dict[str, Any]:
+        back, user = read_return_to(request), cast(User, request.user)
+        parts: dict[str, Any] = {"can_record_payment": can_pay}
+        kind = job.kind if job is not None else ""
+        payment_form, refund_form = typed.get("payment_form"), typed.get("refund_form")
+        if can_pay:
+            parts["payment_href"] = with_return_to(
+                reverse("admin:orders_order_record_manual_payment", args=[order.pk]), back
+            )
+            # A closed order takes money that came late, and only when its page is asked for it.
+            if kind == "unpaid" or typed.get("opened") == "payment":
+                parts |= self._payment_part(
+                    request, order, payment_form, typed.get("cautions") or {}
+                )
+        elif payment_form is not None:
+            parts["money_error"] = _all_errors(payment_form)
+        if job is not None and kind == "refund" and self.can_execute_refunds(request):
+            parts["refund_form"] = refund_form or RefundTransferForm(
+                refunds=[line.item.refund for line in job.lines]
+            )
+            parts["cautions"] = typed.get("cautions") or {}
+        elif refund_form is not None:
+            parts["money_error"] = _all_errors(refund_form)
+        if user.has_perm("payments.view_refund"):
+            sent = list(
+                Refund.objects.filter(
+                    order_item__order=order, status=Refund.Status.EXECUTED
+                ).select_related("executed_by")
+            )
+            # One control for a transfer, after the last product it paid back.
+            parts["refund_history"] = [
+                (
+                    row,
+                    (
+                        panel_steps.return_transfer_action(order.pk, row.pk, back)
+                        if user.is_superuser and sent_together(row, sent)[-1] == row
+                        else None
+                    ),
+                )
+                for row in sent
+            ]
+            parts["returned_transfers"] = _returned(order).select_related(
+                "refund", "executed_by", "created_by"
+            )
+        if user.has_perm("payments.view_payment"):
+            payments = list(order.payments.select_related("matched_by", "undone_by"))
+            parts["payment_history"] = payments
+            parts["unmatched_money"] = (
+                UnmatchedMoney.objects.exclude(status=UnmatchedMoney.Status.MISTAKE)
+                .filter(Q(order=order) | Q(payment__order=order))
+                .select_related("created_by", "payment")
+            )
+            parts["closes_money"] = self.can_record_payment(request)
+            verified = next(
+                (
+                    row
+                    for row in payments
+                    if row.method == Payment.Method.MANUAL and row.status == Payment.Status.VERIFIED
+                ),
+                None,
+            )
+            # Drawn only while it can be done. Its own page says why when it is too late.
+            if (
+                user.is_superuser
+                and verified is not None
+                and not undo_payment_refusal(order.items.all())
+            ):
+                parts["undo_action"] = panel_steps.undo_payment_action(order.pk, verified.pk, back)
+        return parts
 
     def undo_payment_view(
         self, request: HttpRequest, order_id: int, payment_id: int
@@ -259,7 +369,7 @@ class PaymentOrderAdmin(OrderAdmin):
         after = (
             _("سفارش دوباره بسته می‌شود، چون پیش از ثبت این پرداخت لغو شده بود.")
             if reopened_by_payment(order)
-            else _("سفارش از لحظه‌ی لغو تا ۲۴ ساعت منتظر پرداخت می‌ماند.")
+            else _("سفارش از لحظه‌ی لغو تا ۲۴ ساعت در انتظار پرداخت می‌ماند.")
         )
         effects: list[object] = [after, told]
         done: list[object] = [
@@ -380,13 +490,16 @@ class PaymentOrderAdmin(OrderAdmin):
             .select_related("order_item")
             .defer("order_item__customer_input")
         )
-        owed = sum(row.amount for row in refunds if row.status == Refund.Status.OWED)
-        form = RefundTransferForm(
-            request.POST if request.method == "POST" else None, refunds=refunds
-        )
+        owed = next((row for row in refunds if row.status == Refund.Status.OWED), None)
+        if request.method == "GET":
+            if owed is None:
+                self.message_user(request, _("بازپرداختی در انتظار واریز نیست."), messages.INFO)
+                return self._to_order(request, order.pk)
+            return self._order_page(request, order, item_id=owed.order_item_id)
+        form = RefundTransferForm(request.POST, refunds=refunds)
         cautions: dict[str, Any] = {}
         early = None
-        if form.is_bound and form.is_valid():
+        if form.is_valid():
             typed = form.cleaned_data["bank_ref"]
             cautions = self.reference_caution(request, typed, order.pk)
             if came_in := _number_of_money_in(typed):
@@ -422,22 +535,13 @@ class PaymentOrderAdmin(OrderAdmin):
             if _recorded(request, form, cautions, record):
                 self.message_user(request, _("واریز بازپرداخت ثبت شد."), messages.SUCCESS)
                 return self._to_order(request, order.pk)
-        return render(
+        return self._order_page(
             request,
-            "admin/orders/manual_payment.html",
-            {
-                **self.admin_site.each_context(request),
-                **self._ways(request, order.pk),
-                "opts": self.opts,
-                "order": order,
-                "title": _("ثبت واریز بازپرداخت"),
-                "form": form,
-                "cautions": cautions,
-                "refund_transfer": True,
-                "amount": owed,
-                "closed": "" if form.is_bound or owed else _("بازپرداختی در انتظار واریز نیست."),
-            },
-            status=400 if form.is_bound else 200,
+            self._read_again(request, order.pk),
+            item_id=owed.order_item_id if owed is not None else None,
+            status=400,
+            refund_form=form,
+            cautions=cautions,
         )
 
     @method_decorator(sensitive_variables())
@@ -714,57 +818,10 @@ class PaymentOrderAdmin(OrderAdmin):
             status=400 if form.errors else 200,
         )
 
-    def render_change_form(
-        self,
-        request: HttpRequest,
-        context: dict[str, Any],
-        add: bool = False,
-        change: bool = False,
-        form_url: str = "",
-        obj: Order | None = None,
-    ) -> Any:
-        if obj:
-            if request.user.has_perm("payments.view_refund"):
-                sent = list(
-                    Refund.objects.filter(
-                        order_item__order=obj, status=Refund.Status.EXECUTED
-                    ).select_related("executed_by")
-                )
-                # One control for a transfer, after the last product it paid back.
-                context["refund_history"] = [
-                    (
-                        row,
-                        (
-                            panel_steps.return_transfer_action(
-                                obj.pk, row.pk, read_return_to(request)
-                            )
-                            if request.user.is_superuser and sent_together(row, sent)[-1] == row
-                            else None
-                        ),
-                    )
-                    for row in sent
-                ]
-                context["returned_transfers"] = _returned(obj).select_related(
-                    "refund", "executed_by", "created_by"
-                )
-            context["can_record_payment"] = self.can_record_payment(request) and can_pay_order(obj)
-            if request.user.has_perm("payments.view_payment"):
-                context["payment_history"] = obj.payments.select_related("matched_by", "undone_by")
-                context["unmatched_money"] = (
-                    UnmatchedMoney.objects.exclude(status=UnmatchedMoney.Status.MISTAKE)
-                    .filter(Q(order=obj) | Q(payment__order=obj))
-                    .select_related("created_by", "payment")
-                )
-                context["closes_money"] = self.can_record_payment(request)
-            verified = obj.payments.filter(
-                method=Payment.Method.MANUAL, status=Payment.Status.VERIFIED
-            ).first()
-            # Offered even where it is too late, since its page says why.
-            if request.user.is_superuser and verified is not None:
-                context["undo_action"] = panel_steps.undo_payment_action(
-                    obj.pk, verified.pk, read_return_to(request)
-                )
-        return super().render_change_form(request, context, add, change, form_url, obj)
+
+def _all_errors(form: Form) -> str:
+    """What the order page says at its top when it no longer draws the form that was sent."""
+    return " ".join(str(said) for said in dict.fromkeys(sum(form.errors.values(), [])))
 
 
 def _box_of(error: ValidationError) -> str | None:

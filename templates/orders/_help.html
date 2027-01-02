@@ -1,0 +1,12 @@
+{% load fa %}
+<section class="order-help" id="order-help" aria-labelledby="order-help-title">
+<h2 id="order-help-title">پشتیبانی</h2>
+{% if not contact %}{% if support_identifier %}<p>اگر سؤالی دارید، شماره‌ی سفارش و شناسه‌ی پشتیبانی را در تلگرام بفرستید.</p>{% endif %}
+{% include "orders/_support_identifier.html" with id_suffix="-help" %}{% if support_identifier %}<p class="field__hint">شناسه را فقط برای پشتیبانی بفرستید.</p>{% endif %}{% endif %}
+<ul class="order-help__ways"><li><a href="{{ support.telegram_url }}" target="_blank" rel="noopener noreferrer">{% include 'storefront/icon.html' with name='telegram' %}<span><span>تلگرام</span><bdi dir="ltr">{{ support.telegram }}</bdi></span></a></li><li><a href="mailto:{{ support.email }}">{% include 'storefront/icon.html' with name='mail' %}<span><span>ایمیل</span><bdi dir="ltr">{{ support.email }}</bdi></span></a></li></ul>
+<p class="order-help__hours">{% include 'storefront/icon.html' with name='clock' %}{{ support.hours }}</p>
+{% if support_identifier %}<details class="order-fold" id="order-support-replace"><summary>شناسه را به کسی داده‌اید؟</summary>
+<p>با ساخت شناسه‌ی جدید، شناسه‌ی قبلی باطل می‌شود.</p>
+<form data-in-place method="post" action="{% url 'order-support-replace' order.order_number %}">{% csrf_token %}<input type="hidden" name="expected_support_token" value="{{ support_identifier.support_token }}"><button type="submit" class="btn btn--secondary" name="confirm" value="yes">ساخت شناسه‌ی جدید</button></form>
+</details>{% endif %}
+</section>

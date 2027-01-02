@@ -24,17 +24,22 @@
 
   function spoken(root) {
     return Array.prototype.find.call(root.querySelectorAll(SAID), function (el) {
-      return !el.hidden && el.textContent.trim();
+      return !el.closest('[hidden]') && el.textContent.trim();
     });
   }
 
   function grow(part, from) {
     var to = part.offsetHeight;
     if (Math.abs(to - from) < 2 || still.matches || !part.animate) return;
+    // While the height moves, the browser would hold on to what stands below the part and pull the
+    // whole page along.
+    var root = document.documentElement;
+    function free() { root.style.overflowAnchor = ''; }
+    root.style.overflowAnchor = 'none';
     part.animate(
       [{ height: from + 'px', overflow: 'clip' }, { height: to + 'px', overflow: 'clip' }],
       { duration: 220, easing: 'cubic-bezier(.2, .7, .3, 1)' }
-    );
+    ).finished.then(free, free);
   }
 
   // Shows what the answer will open. Returns what puts the form back, for a lost connection.
@@ -77,7 +82,9 @@
     boxes.forEach(function (box, place) { if (box.open && (box.id || same)) open.push(box.id || place); });
     var was = anchorId && document.getElementById(anchorId);
     var height = was ? was.offsetHeight : 0;
+    var section = current.querySelector('.order-panel[data-open]');
     var focused = quiet && current.contains(document.activeElement) && document.activeElement.id;
+    var typing = quiet && document.activeElement.classList.contains('otp__cell');
     current.replaceChildren.apply(current, Array.prototype.map.call(fresh.childNodes, function (node) {
       return document.importNode(node, true);
     }));
@@ -86,26 +93,30 @@
       var box = typeof key === 'number' ? boxes[key] : document.getElementById(key);
       if (box && box.tagName === 'DETAILS') box.open = true;
     });
+    // The section being read stays open too, before anything below is measured or focused.
+    if (section && window.openSection) window.openSection(section.id);
     if (next.title) document.title = next.title;
     current.setAttribute('data-stamp', fresh.getAttribute('data-stamp') || '');
     if (quiet) {
       var back = focused && document.getElementById(focused);
       if (back) back.focus({ preventScroll: true });
-      document.dispatchEvent(new CustomEvent('content:replaced', { detail: { root: current, quiet: true } }));
+      document.dispatchEvent(new CustomEvent('content:replaced', { detail: { root: current, quiet: true, typing: typing } }));
       return true;
     }
-    var anchor = (anchorId && document.getElementById(anchorId)) || current;
-    // The part the customer acted on stays where it was on the screen.
-    if (offset !== null) window.scrollBy(0, anchor.getBoundingClientRect().top - offset);
+    // What was acted on may be gone, as after a cancellation: an order's card then says so.
+    var kept = anchorId && document.getElementById(anchorId);
+    var news = kept ? null : document.getElementById('order-next-title');
+    var anchor = kept || news || current;
+    // The part the customer acted on stays where it was on the screen: at once, not in a glide,
+    // or what is measured next is where things no longer are.
+    if (offset !== null) window.scrollBy({ top: anchor.getBoundingClientRect().top - offset, behavior: 'instant' });
     // The answer is said beside the form or, for a refusal, at the top of the page.
     var said = spoken(anchor) || spoken(current);
     var target = said || anchor;
     if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
     target.focus({ preventScroll: true });
-    if (said) {
-      var box = said.getBoundingClientRect();
-      if (box.top < 0 || box.bottom > window.innerHeight) said.scrollIntoView({ block: 'nearest' });
-    }
+    // Does nothing while it is in view; its scroll margin keeps it clear of the fixed header.
+    if (said || news) target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     document.dispatchEvent(new CustomEvent('content:replaced', { detail: { root: current } }));
     if (was) grow(anchor, height);
     return true;

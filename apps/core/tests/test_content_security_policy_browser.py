@@ -114,10 +114,11 @@ def test_every_shop_page_works_under_the_policy(
             visit(page, live_server.url + path, 200, problems)
         if not javascript:
             # The browser posts the form itself; a form without its cookie is refused.
-            page.locator("summary").filter(has_text="لغو سفارش").click()
+            cancel = page.locator("#order-cancel")
+            cancel.locator("summary").click()
             customer.clear_cookies()
             with page.expect_navigation() as refused:
-                page.get_by_role("button", name="بله، لغو سفارش").click()
+                cancel.get_by_role("button", name="لغو سفارش").click()
             assert refused.value.status == 403
             assert refused.value.headers["content-security-policy"] == POLICY
             problems += page.evaluate(UNLOADED, device_fonts())

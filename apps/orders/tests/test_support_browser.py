@@ -34,9 +34,9 @@ def test_customer_support_copy_replacement_and_invoice_privacy(
     detail = reverse("order-detail", args=[order.order_number])
     try:
         page.goto(live_server.url + detail)
-        # Details awaited: what to send sits in the card; support's record stays closed.
-        expect(page.locator("#order-help > summary")).to_have_text("پشتیبانی این سفارش")
-        expect(page.locator("#order-help")).not_to_have_attribute("open", "")
+        # Details awaited: what to send sits in the card, and the help does not repeat it.
+        expect(page.locator("#order-help h2")).to_have_text("پشتیبانی")
+        expect(page.locator("#order-help [data-copy-support]")).to_have_count(0)
         expect(page.locator("#order-next #support-identifier")).to_be_visible()
         expect(page.locator("[data-support-instructions]")).to_have_count(1)
         expect(page.locator("[data-support-instructions]")).to_contain_text(
@@ -65,7 +65,6 @@ def test_customer_support_copy_replacement_and_invoice_privacy(
         )
         assert page.evaluate("getSelection().toString()") == order.support_identifier.grouped_token
         capture(page, "support-copy-refused", width, tmp_path)
-        page.locator("#order-help > summary").click()
         replace = page.get_by_text("شناسه را به کسی داده‌اید؟", exact=True)
         assert replace.bounding_box()["height"] >= 44
         replace.click()
@@ -177,8 +176,7 @@ def test_operator_matches_in_existing_panel_without_javascript(
             if state == "match":
                 page.get_by_role("link", name=back).click()
             else:
-                # Another identifier is one press away, with its field already open.
-                page.locator('a[href$="#support-token"]').click()
+                # Another identifier is typed right there, under the answer.
                 expect(page.get_by_label(label, exact=True)).to_be_visible()
     finally:
         context.close()

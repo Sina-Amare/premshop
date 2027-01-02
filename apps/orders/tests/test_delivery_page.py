@@ -1,4 +1,4 @@
-"""The delivery page: what to order and from whom, and an action that was refused."""
+"""The delivery in the order page: what to order and from whom, and an action that was refused."""
 
 import re
 from datetime import date, timedelta
@@ -23,7 +23,7 @@ from apps.catalog.models import (
     SupplierSnapshot,
 )
 from apps.catalog.tests.test_plan_matching import make_offer
-from apps.core.formatting import format_jalali
+from apps.core.formatting import format_jalali, panel_moment
 from apps.orders import services
 from apps.orders.tests.test_delivery import (
     BANK_REF,
@@ -40,6 +40,12 @@ from apps.orders.tests.test_replacement import claim, item_action_url
 from apps.payments.services import record_manual_payment
 
 pytestmark = pytest.mark.django_db(transaction=True)
+
+
+def work_url(item):
+    """Where a product's own work is open, whichever address led to it."""
+    return f'{reverse("admin:orders_order_change", args=[item.order_id])}?item={item.pk}'
+
 
 DELIVERERS = ("view_order", "change_order", "view_orderitem", "change_orderitem")
 
@@ -87,7 +93,7 @@ def test_the_owner_sees_which_offer_to_order_and_from_whom(client, buyer, plan, 
     assert f">{main.product_id}</code>" in box
     supplier = reverse("admin:catalog_product_supplier_detail", args=[main.supplier.key])
     link = urlsplit(unescape(re.search(rf'href="({re.escape(supplier)}[^"]*)"', box)[1]))
-    assert parse_qs(link.query)["return_to"] == [delivery_url(item)]
+    assert parse_qs(link.query)["return_to"] == [work_url(item)]
 
 
 def test_the_offer_the_plan_is_sold_from_comes_first_and_is_marked(client, buyer, plan, operator):
@@ -251,7 +257,8 @@ def test_a_plan_without_an_offer_leads_the_owner_to_the_offers_and_back(
     assert query["plan"] == [str(plan.pk)]
     # The way back is this page, which still knows the queue it was opened from.
     back = urlsplit(query["return_to"][0])
-    assert back.path == delivery_url(item) and parse_qs(back.query)["return_to"] == [came_from]
+    assert f"{back.path}?item={item.pk}" == work_url(item)
+    assert parse_qs(back.query)["return_to"] == [came_from]
 
 
 ASK_THE_OWNER = "محل خرید این محصول را از مدیر فروشگاه بپرسید."
@@ -286,7 +293,7 @@ def test_the_suppliers_address_reaches_only_the_owner_whatever_the_page_is_for(
         client.force_login(user)
         refused = {"expected_event_id": event_id(item), "note": ""}
         action = "claim" if item.status == "DELIVERED" else "cancel"
-        yield client.get(delivery_url(item))
+        yield client.get(delivery_url(item), follow=True)
         yield client.post(delivery_url(item), form_data(item, "preview"))
         yield client.post(item_action_url(item, action), refused)
 
@@ -299,8 +306,10 @@ def test_the_suppliers_address_reaches_only_the_owner_whatever_the_page_is_for(
             cancel(item, operator, "warranty_refund")
         item.refresh_from_db()
         assert item.status == state
+        # Where there is something to buy for, the owner reads where; anyone else never does.
+        buys = state in ("QUEUED", "REPLACEMENT_REQUESTED")
         for page in pages(operator):
-            assert address in page.content.decode(), state
+            assert (address in page.content.decode()) is buys, state
         for page in pages(deliverer):
             assert page.status_code in (200, 400)
             assert "supplier.example" not in page.content.decode(), state
@@ -332,8 +341,8 @@ def test_a_delivered_product_with_nothing_to_supply_has_no_supply_box(
         (
             "delay",
             {"hours": "90", "note": "تأمین‌کننده جواب نداد"},
-            {"hours": "به ساعت بنویسید، از ۱ تا ۷۲"},
-            'value="90"',
+            {"hours": "زمان تازه‌ی تحویل را انتخاب کنید."},
+            "",
         ),
         (
             "cancel",
@@ -341,8 +350,18 @@ def test_a_delivered_product_with_nothing_to_supply_has_no_supply_box(
             {"note": "توضیح لغو را بنویسید."},
             "",
         ),
-        ("delay", {"hours": "5", "note": ""}, {"note": "دلیل تأخیر را بنویسید."}, 'value="5"'),
-        ("reject", {"note": ""}, {"note": "دلیل رد درخواست را بنویسید."}, ""),
+        (
+            "delay",
+            {"hours": "6", "note": ""},
+            {"note": "دلیل تأخیر را بنویسید."},
+            'value="6" selected',
+        ),
+        (
+            "reject",
+            {"answer": "", "note": "حساب را خودم باز کردم"},
+            {"answer": "برای مشتری بنویسید چرا درخواست را رد می‌کنید."},
+            "حساب را خودم باز کردم</textarea>",
+        ),
         (
             "claim",
             {"reason": "", "note": "رمز کار نمی‌کند"},
@@ -371,21 +390,26 @@ def test_a_refused_action_returns_its_form_open_with_what_was_typed(
     )
     body = response.content.decode()
     assert response.status_code == 400
-    # The whole page of the product, not a page with one sentence and a way back.
-    assert "delivery.html" in str([template.name for template in response.templates])
+    # The whole page of the order, not a page with one sentence and a way back.
+    assert "orders/order/change_form.html" in str([row.name for row in response.templates])
+    name = f"claim-{item.pk}" if action == "claim" else action
     form = body.split(f'action="{item_action_url(item, action)}"', 1)[1].split("</form>", 1)[0]
     # Each wrong box says what is wrong with it, under itself; the first one has the focus.
     for box, message in said.items():
-        error = f"{action}-{box}-error"
+        error = f"{name}-{box}-error"
         assert message in form.split(f'<ul class="errorlist" id="{error}">')[1].split("</ul>")[0]
         assert f'aria-invalid="true" aria-describedby="{error}"' in form
     assert form.count('aria-invalid="true"') == len(said)
     assert form.count("autofocus data-focus-on-load") == 1
     assert kept in form and data["note"] in form
-    if action != "claim":
-        assert body.count("<details open>") == 1
+    # It stands open: a fold of its own, or the answer that was chosen.
+    if action == "reject":
+        assert re.search(r'id="answer-reject"[^>]* checked', body)
+    else:
+        assert len(re.findall(r"<details[^>]* open", body)) == 1
     # Coming back to it opens the page itself, not an address that takes no visit.
-    assert f'data-posted="{delivery_url(item)}"' in body
+    posted = unescape(re.search(r'data-posted="([^"]+)"', body)[1])
+    assert posted in (work_url(item), work_url(item).split("?")[0])
 
 
 def test_every_mistake_of_a_delivery_is_told_at_once_at_its_own_box(client, buyer, plan, operator):
@@ -451,11 +475,11 @@ def test_the_preview_always_says_when_the_subscription_ends(client, buyer, plan,
     client.force_login(operator)
     dated = client.post(delivery_url(item), form_data(item, "preview", expires_on="1405-10-30"))
     assert dated.context["preview"].expires_at == date(2027, 1, 20)
-    assert "پایان اشتراک: ۳۰ دی ۱۴۰۵" in dated.content.decode()
+    assert "<dt>پایان اشتراک</dt><dd>۳۰ دی ۱۴۰۵</dd>" in dated.content.decode()
     open_ended = client.post(delivery_url(item), form_data(item, "preview", expires_on=""))
     body = open_ended.content.decode()
     card = body.split("data-delivery-card", 1)[1].split("</section>", 1)[0]
-    assert "پایان اشتراک: ندارد" in card
+    assert "<dt>پایان اشتراک</dt><dd>ندارد</dd>" in card
     # The real cost is the shop's own, so it stands outside the card the customer will see.
     assert "قیمت تأمین واقعی" not in card and "فقط در پنل، قیمت تأمین واقعی:" in body
 
@@ -524,10 +548,10 @@ def test_a_recorded_action_is_reported_as_done(client, buyer, plan, operator):
         return message.level_tag, str(message)
 
     delay = {"expected_event_id": event_id(item), "hours": "۳", "note": "دیر می‌رسد"}
-    assert notice(client.post(item_action_url(item, "delay"), delay, follow=True)) == (
-        "success",
-        "تأخیر ثبت شد و مهلت تحویل عقب رفت.",
-    )
+    said = notice(client.post(item_action_url(item, "delay"), delay, follow=True))
+    item.refresh_from_db()
+    due = panel_moment(item.due_at)
+    assert said == ("success", f"تأخیر ثبت شد. مهلت جدید تحویل: {due}")
     done = client.post(delivery_url(item), form_data(item, "confirm"), follow=True)
     assert notice(done) == ("success", "تحویل ثبت شد.")
     asked = {

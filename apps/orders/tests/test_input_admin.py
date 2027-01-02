@@ -31,7 +31,11 @@ def test_admin_controls_only_call_services_and_get_never_mutates(client, buyer, 
     item.refresh_from_db()
     assert item.status == "QUEUED" and item.due_at is not None
     assert (
-        client.post(url(item, "request"), {"expected_event_id": event_id(item)}).status_code == 302
+        client.post(
+            url(item, "request"),
+            {"expected_event_id": event_id(item), "question": "این جیمیل پیدا نشد."},
+        ).status_code
+        == 302
     )
     item.refresh_from_db()
     assert item.status == "AWAITING_INPUT" and item.sla_paused_at is not None

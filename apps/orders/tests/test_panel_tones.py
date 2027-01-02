@@ -35,8 +35,8 @@ def row_control(body):
     return kind, word.strip()
 
 
-# A pill shows the operator's own word for the item, so its colour follows that word: an item
-# cancelled with a refund owed reads «لغو شده» in red, and the refund is the amber text beside it.
+# A pill shows the operator's own word for the item, so its colour follows that word. Of an item
+# cancelled with a refund owed the list says what waits, in amber, and its sum beside it.
 @pytest.mark.parametrize(
     "state, tone, kind, word",
     [
@@ -44,7 +44,7 @@ def row_control(body):
         ("unpaid", "attention", "order-row-action", "پیگیری پرداخت"),
         ("waiting", "attention", "order-row-action", "پیگیری اطلاعات"),
         ("claimed", "progress", "order-row-action", "رسیدگی به تعویض"),
-        ("owed", "problem", "order-row-action", "ثبت واریز"),
+        ("owed", "attention", "order-row-action", "ثبت واریز"),
         ("delivered", "done", "order-row-view", "مشاهده"),
         ("cancelled", "problem", "order-row-view", "مشاهده"),
         ("overdue", "closed", "order-row-view", "مشاهده"),
@@ -56,12 +56,13 @@ def test_the_queue_gives_each_item_its_tone_and_each_order_its_next_step(
     order = order_for_state(buyer, plan, operator, state)
     item = order.items.get()
     body = queue(client, operator)
-    pill = f'data-tone="{tone}" data-state="{item.status}">{item.get_status_display()}</span>'
+    said = "بازپرداخت در انتظار واریز" if state == "owed" else item.get_status_display()
+    pill = f'data-tone="{tone}" data-state="{item.status}">{said}</span>'
     # Once per row: the state was a pill and a second sentence under it.
     assert body.count(f'<span class="order-status" {pill}') == 1
     assert row_control(body) == (kind, word)
     if state == "owed":
-        assert 'data-clock="soon">بازپرداخت ۲۰۰,۰۰۰ تومان در انتظار واریز</span>' in body
+        assert '<span class="order-queue-needs"><span>۲۰۰,۰۰۰ تومان</span>' in body
 
 
 def test_a_late_item_is_a_problem_and_the_first_thing_to_do(client, buyer, plan, operator):
@@ -77,7 +78,7 @@ def test_a_tab_shows_its_own_items_and_its_button_is_about_them(client, buyer, p
     order_for_state(buyer, plan, operator, "mixed")  # one unit awaits details, one is queued
     body = queue(client, operator, "waiting")
     assert f'data-state="{OrderItem.Status.QUEUED.value}"' not in body
-    assert "محصول دیگر این سفارش" in body
+    assert "همراه با ۱ محصول دیگر (" in body
     # It said «تحویل», of a product the row does not show.
     assert row_control(body) == ("order-row-action", "پیگیری اطلاعات")
     assert row_control(queue(client, operator)) == ("order-row-action", "تحویل")
@@ -100,13 +101,17 @@ def test_the_order_page_shows_each_items_status_in_its_tone(client, buyer, plan,
     order = order_for_state(buyer, plan, operator, "owed")
     client.force_login(operator)
     body = client.get(reverse("admin:orders_order_change", args=[order.pk])).content.decode()
-    assert '<span class="order-status" data-tone="attention">' in body
-    assert "واریز بازپرداخت ۲۰۰,۰۰۰ تومان" in body and "ثبت واریز بازپرداخت</a>" in body
+    # What waits leads, and behind it that the purchase is cancelled, which is red with its cross,
+    # here as on the customer's page (owner, 2026-11-11).
+    waits = body.index('data-tone="attention" data-state="CANCELLED">بازپرداخت در انتظار واریز<')
+    cancelled = '<span class="order-status" data-tone="problem" data-state="CANCELLED">لغوشده<'
+    assert waits < body.index(cancelled)
+    assert "واریز بازپرداخت ۲۰۰,۰۰۰ تومان" in body and "ثبت واریز بازپرداخت</button>" in body
     # The payment's history reads in its tone, and each move in the order's history carries
     # the tone of the status it reached.
     assert '<span class="order-status" data-tone="done">تأییدشده</span>' in body
-    # A cancellation is red with its cross, here as on the customer's page (owner, 2026-11-11).
-    assert '<span class="order-status" data-tone="problem" data-state="CANCELLED">' in body
+    moves = body.split('class="order-moments"', 1)[1]
+    assert re.search(r'<li data-tone="problem">\s*<p[^>]*><strong>لغو شد</strong>', moves)
 
 
 def test_a_sent_refund_reads_as_done_beside_the_payment(client, buyer, plan, operator):

@@ -31,10 +31,10 @@ def test_operator_delivers_with_the_keyboard_alone(
 
     try:
         page.goto(live_server.url + detail)
-        page.get_by_role("link", name="تحویل", exact=True).focus()
-        page.keyboard.press("Enter")
-        expect(page.get_by_role("heading", name="تحویل محصول: ")).to_be_visible()
-        assert page.url.endswith(deliver)
+        # The delivery stands open on the order's own page, whose old address leads to it too.
+        expect(page.get_by_role("heading", name="اطلاعات تحویل", exact=True)).to_be_visible()
+        page.goto(live_server.url + deliver)
+        expect(page.get_by_role("heading", name="اطلاعات تحویل", exact=True)).to_be_visible()
         fits()
         page.get_by_label("عنوان ۱", exact=True).focus()
         page.keyboard.type("رمز عبور")
@@ -81,17 +81,18 @@ def test_back_and_reload_after_a_refused_form_open_the_page_not_a_resend_questio
     try:
         page.goto(deliver)
         page.get_by_text("محصول دیرتر از مهلت می‌رسد", exact=True).click()
-        page.locator("#delay-hours").fill("۹۰")
         page.locator("#delay-note").fill("تأمین‌کننده جواب نداد")
         page.get_by_role("button", name="ثبت تأخیر در تحویل", exact=True).click()
         expect(page.locator("#delay-hours-error")).to_be_visible()
         expect(page.locator("#delay-hours")).to_be_focused()
         expect(page.locator("#delay-note")).to_have_value("تأمین‌کننده جواب نداد")
         assert page.url == deliver
-        page.locator(".order-page__ways a").click()
-        page.wait_for_url(f"**{reverse('admin:orders_order_change', args=[item.order_id])}")
+        # What is typed would be lost, so leaving asks first.
+        page.on("dialog", lambda dialog: dialog.accept())
+        page.locator(".order-page__ways a").first.click()
+        page.wait_for_url(f"**{reverse('admin:orders_order_changelist')}**")
         page.go_back()
-        expect(page.get_by_role("heading", name="تحویل محصول: ")).to_be_visible()
+        expect(page.get_by_role("heading", name="اطلاعات تحویل", exact=True)).to_be_visible()
         response = page.reload()
         assert response is not None and response.status == 200
         assert response.request.method == "GET"
@@ -142,6 +143,12 @@ def test_a_mistake_and_the_preview_are_in_sight_and_typed_details_are_not_lost_u
         page.get_by_role("button", name="پیش‌نمایش", exact=True).click()
         page.get_by_role("button", name="ثبت تحویل", exact=True).click()
         page.wait_for_url(f"**{reverse('admin:orders_order_change', args=[item.order_id])}**")
+        expect(page.get_by_text("تحویل ثبت شد")).to_be_visible()
+        # The page that held the form was replaced, so Back never opens a form that is used.
+        page.goto(deliver)
+        page.wait_for_url(f"**{reverse('admin:orders_order_change', args=[item.order_id])}**")
+        expect(page.get_by_text("این محصول تحویل داده شده است.")).to_be_visible()
+        expect(preview).to_have_count(0)
     finally:
         context.close()
     assert Delivery.objects.get().order_item_id == item.pk

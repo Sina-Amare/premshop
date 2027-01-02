@@ -13,6 +13,7 @@ from apps.accounts import telegram
 from apps.accounts.forms import CodeForm, PhoneForm
 from apps.accounts.models import User
 from apps.accounts.services import signed_in_lately
+from apps.accounts.views import shop_marks
 from apps.cart.services import cart_summary, get_cart
 from apps.core.formatting import format_toman
 from apps.orders import holiday
@@ -89,11 +90,14 @@ def _page(
         for line in purchase.lines:
             key = f"customer_input_{line.plan.pk}"
             initial[key] = request.POST.get(key, "")[:2000]
+    summary = cart_summary(get_cart(request))
+    renewed = {line.plan_id: line.renews_order for line in summary.lines if line.renews_order}
     form = CheckoutForm(
         initial=initial,
         purchase=purchase,
         account=account,
         save_email=signed_in_lately(request),
+        renewed=renewed,
     )
     if (
         request.method == "POST"
@@ -112,7 +116,6 @@ def _page(
     # Said beside its field; at the top only when no field on this page shows it.
     if input_error is not None and not any(bound.errors for _, bound in form.input_fields):
         error = " ".join(input_error.messages)
-    summary = cart_summary(get_cart(request))
     if order_limit or existing or (request.user.is_authenticated and not summary.lines):
         error = ""  # What the page shows in place of the form says it.
     return render(
@@ -121,6 +124,9 @@ def _page(
         {
             "quote": quote,
             "purchase": purchase,
+            "lines": (
+                [(line, renewed.get(line.plan.pk)) for line in purchase.lines] if purchase else []
+            ),
             "existing": existing,
             "order_limit": order_limit,
             "error": error,
@@ -129,6 +135,7 @@ def _page(
             "phone_form": PhoneForm(),
             "telegram_bot_url": telegram.bot_url(),
             "code_form": CodeForm(),
+            "shop_marks": [] if request.user.is_authenticated else shop_marks(),
         },
         status=status,
     )

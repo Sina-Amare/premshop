@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.catalog.models import Plan, PlanWatchState
-from apps.core.formatting import panel_toman, to_persian_digits
+from apps.core.formatting import panel_moment, panel_toman, to_persian_digits
 from apps.core.middleware import PANEL_CSRF_COOKIE
 from apps.orders.models import DiscountCode, Order
 from apps.orders.services import (
@@ -134,7 +134,9 @@ def test_payment_action_and_service_share_eligibility(client, order, operator, s
     client.force_login(operator)
     detail = client.get(reverse("admin:orders_order_change", args=[order.pk]))
     action_url = url(order)
-    assert (f'href="{action_url}"' in detail.content.decode()) is allowed
+    # The form itself where the payment is what waits, and for a closed order the way to it.
+    body = detail.content.decode()
+    assert (f'href="{action_url}"' in body or f'action="{action_url}"' in body) is allowed
     before = list(order.items.values_list("status", "paid_at", "due_at"))
     if allowed:
         assert (
@@ -160,7 +162,7 @@ def test_the_payment_page_of_an_order_that_cannot_be_paid_says_so_instead_of_a_f
     else:
         cancel_unpaid_order(order_id=order.pk, actor=operator, note="لغو آزمایشی")
     client.force_login(operator)
-    body = client.get(url(order)).content.decode()
+    body = client.get(url(order), follow=True).content.decode()
     assert "دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید." in body
     assert 'name="bank_ref"' not in body and 'name="amount"' not in body
 
@@ -178,7 +180,7 @@ def test_the_payment_page_explains_when_deleted_details_block_a_late_payment(
     assert delete_expired_details(timezone.localdate() + timedelta(days=30)) == 1
     client.force_login(operator)
 
-    body = client.get(url(order)).content.decode()
+    body = client.get(url(order), follow=True).content.decode()
     assert "۳۰ روز" in body and "حذف شده" in body and "سفارش جدید" in body
     assert 'name="bank_ref"' not in body and 'name="amount"' not in body
 
@@ -187,7 +189,7 @@ def test_the_payment_page_explains_when_deleted_details_block_a_late_payment(
     assert "۳۰ روز" in post.content.decode() and "سفارش جدید" in post.content.decode()
 
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
-    en_body = client.get(url(order)).content.decode()
+    en_body = client.get(url(order), follow=True).content.decode()
     assert "30 days" in en_body and "new order" in en_body
 
 
@@ -244,13 +246,16 @@ def test_the_payment_page_says_what_an_old_order_is_still_sold_for(client, buyer
     order = place_order(user=buyer, lines=[OrderLine(plan, 1)], discount_code="ONCE")
     client.force_login(operator)
     price, cost, discount = "با قیمت امروز", "قیمت تأمین", "این مشتری دیگر نمی‌تواند از کد تخفیف"
-    placed = "زمان ثبت"
-    body = client.get(url(order)).content.decode()
-    assert not any(note in body for note in (price, cost, discount, placed))
+
+    def notes():
+        body = client.get(url(order)).content.decode()
+        assert f"<dt>زمان ثبت</dt><dd>{panel_moment(order.created_at)}" in body
+        return body.split('id="due-title"', 1)[1].split('<dl class="order-facts"', 1)[0]
+
+    assert not any(note in notes() for note in (price, cost, discount))
 
     cancel_unpaid_order(order_id=order.pk, actor=buyer)
-    body = client.get(url(order)).content.decode()
-    assert placed in body and not any(note in body for note in (price, cost, discount))
+    assert not any(note in notes() for note in (price, cost, discount))
 
     # Dearer since, for the customer and for the shop, and the code went to somebody else.
     other = User.objects.create_user("other@example.test")
@@ -258,7 +263,7 @@ def test_the_payment_page_says_what_an_old_order_is_still_sold_for(client, buyer
     Plan.objects.filter(pk=plan.pk).update(
         sale_price=order.subtotal * 3, cost_price=order.subtotal * 2
     )
-    body = client.get(url(order)).content.decode()
+    body = notes()
     assert all(note in body for note in (price, cost, discount))
     assert panel_toman(order.subtotal * 3) in body and code.code in body
 
@@ -394,7 +399,7 @@ def test_payment_form_and_mismatch_follow_panel_language(client, order, operator
     assert "Bank reference" in response.content.decode()
     response = client.post(url(order), {"amount": "1", "bank_ref": "ref"})
     assert response.status_code == 400
-    assert "The amount received must match the order total." in response.content.decode()
+    assert "The amount received must equal the order's final amount." in response.content.decode()
 
 
 def test_a_refused_payment_form_says_so_in_persian_at_the_top(client, order, operator):

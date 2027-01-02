@@ -183,7 +183,8 @@ def test_checkout_terms_stay_in_summary_outside_phone_bar(
                 link.scroll_into_view_if_needed()
                 expect(link).to_be_in_viewport()
                 assert link.bounding_box()["height"] >= 44
-                assert link.evaluate("el => getComputedStyle(el).color") == (
+                words = link.get_by_text("قوانین خرید")
+                assert words.evaluate("el => getComputedStyle(el).color") == (
                     summary.get_by_role("link", name="ویرایش سبد خرید").evaluate(
                         "el => getComputedStyle(el).color"
                     )
@@ -469,8 +470,10 @@ def test_long_checkout_without_consent_and_empty_cart_remain_readable(
         assert card["x"] < tile["x"] and tile["x"] + tile["width"] < card["x"] + card["width"]
         assert card["y"] < tile["y"] and tile["y"] + tile["height"] < card["y"] + card["height"]
         button = page.get_by_role("button", name="ثبت سفارش", exact=True).bounding_box()
-        deadline = page.get_by_text("پس از ثبت سفارش، تا ۲۴ ساعت").bounding_box()
-        assert deadline["y"] - (button["y"] + button["height"]) >= 12
+        # When the money is due is read before the button, and clear of it.
+        deadline = page.locator(".checkout-pay").bounding_box()
+        expect(page.locator(".checkout-pay")).to_contain_text("تا ۲۴ ساعت")
+        assert button["y"] - (deadline["y"] + deadline["height"]) >= 12
         screenshot(page, "long-review", width, tmp_path)
         cart.items.all().delete()
         page.reload()

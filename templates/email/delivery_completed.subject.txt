@@ -1,1 +1,1 @@
-{% load fa %}سفارش {{ order_number|fa_digits }}: {{ product_name }} تحویل شد
+{% load fa %}سفارش {{ order_number|fa_digits }}: {% if replacement %}تعویض {{ product_name }} انجام شد{% else %}{{ product_name }} تحویل شد{% endif %}

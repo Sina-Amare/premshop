@@ -1,0 +1,6 @@
+{% load i18n %}{% comment %}The details came by chat: their receipt, and for an email or a username also the value, which the customer and the delivery then read.{% endcomment %}
+<section class="panel-section" aria-labelledby="order-work-title">
+  <h3 id="order-work-title">{% translate "ثبت دریافت اطلاعات" %}</h3>
+  {% if work.receive == "resume" %}{% include "admin/orders/_receive_form.html" with said=refused.resume action="resume" %}{% else %}{% include "admin/orders/_receive_form.html" with said=refused.receive action="receive" %}{% endif %}
+</section>
+{% include "admin/orders/_turns.html" %}

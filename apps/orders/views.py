@@ -36,8 +36,9 @@ from apps.orders.models import (
     Review,
 )
 from apps.orders.selectors import (
-    claim_answer,
+    ANSWER_LEADS,
     customer_orders,
+    customer_requests,
     customer_summary,
     customer_timeline,
     order_for_tracking,
@@ -62,8 +63,11 @@ ORDERS_PER_PAGE = 20
 _TRACKING_IP = ratelimit.Limit("tracking:ip", times=30, seconds=60)
 _TRACKING_TOKEN = ratelimit.Limit("tracking:token", times=60, seconds=60)
 INVOICE_NOTICE = "این فاکتور رسید پرداخت نیست."
-# The code steps redirect back to the delivery card, so their notices are shown there.
+# The code steps redirect back to the delivery section and a new replacement request to its own,
+# so their notices are shown there.
 DELIVERY_NOTICE = "order-delivery"
+REQUEST_NOTICE = "order-requests"
+ALL_ORDERS = "all"
 DELIVERY_SENT = {
     "email": "کد را به ایمیل {target} فرستادیم. اگر پیدایش نکردید، پوشه‌ی Spam را هم ببینید.",
     "sms": "کد را به شماره‌ی {target} پیامک کردیم.",
@@ -80,13 +84,22 @@ def _masked_email(email: str) -> str:
 @require_GET
 def order_list(request: HttpRequest) -> HttpResponse:
     now = timezone.now()
+    orders = list(customer_orders(cast(User, request.user)))
+    leads = {order.pk: order_lead(order, now) for order in orders}
+    # What waits for the customer or is on its way stands first, by the one ranking of the
+    # states; what is finished or closed follows by date. The sort keeps newest first in each.
+    orders.sort(key=lambda order: order.pk, reverse=True)
+    open_rank = {state: place for place, state in enumerate(order_status.RANK)}
+    closed = open_rank["delivered"]
+    orders.sort(key=lambda order: min(open_rank[leads[order.pk]], closed))
     groups: dict[str, list[Any]] = {key: [] for key in order_status.TABS}
-    for order in customer_orders(cast(User, request.user)):
-        groups[order_status.tab_of(order_lead(order, now))].append(order)
+    for order in orders:
+        groups[order_status.tab_of(leads[order.pk])].append(order)
     tab = request.GET.get("tab", "")
     if tab not in groups:
-        tab = next((key for key, orders in groups.items() if orders), "current")
-    page = Paginator(groups[tab], ORDERS_PER_PAGE).get_page(request.GET.get("page"))
+        tab = ALL_ORDERS
+    listed = orders if tab == ALL_ORDERS else groups[tab]
+    page = Paginator(listed, ORDERS_PER_PAGE).get_page(request.GET.get("page"))
     return render(
         request,
         "orders/list.html",
@@ -94,12 +107,17 @@ def order_list(request: HttpRequest) -> HttpResponse:
             "page": page,
             "summaries": [customer_summary(order) for order in page],
             "tab": tab,
+            # Groups narrow a list that holds more than one kind; an empty one is no choice.
             "tabs": [
-                {"key": key, "label": label, "count": len(groups[key])}
-                for key, (label, _) in order_status.TABS.items()
+                {"key": ALL_ORDERS, "label": "همه", "count": len(orders)},
+                *(
+                    {"key": key, "label": label, "count": len(groups[key])}
+                    for key, (label, _) in order_status.TABS.items()
+                    if groups[key] or key == tab
+                ),
             ],
-            "empty": order_status.TABS[tab][1],
-            "has_orders": any(groups.values()),
+            "empty": order_status.TABS[tab][1] if tab in groups else "",
+            "has_orders": bool(orders),
             "section": "orders",
         },
     )
@@ -155,12 +173,16 @@ def _render_detail(
     summary: dict[str, Any],
     *,
     error: str = "",
+    section: str = "",
     delivery_error: str = "",
     status: int = 200,
     review_error: tuple[int, str, Any] | None = None,
     claim_error: tuple[int, str, dict[str, str]] | None = None,
     input_error: tuple[int, str] | None = None,
+    opened: dict[int, dict[str, Any]] | None = None,
 ) -> HttpResponse:
+    """The order page. `section` is the part a refused form belongs to, and `opened` what the
+    logged reveal just read for one item: it exists in this one answer and nowhere else."""
     try:
         support_identifier = OrderSupportIdentifier.objects.filter(order=summary["order"]).first()
     except ImproperlyConfigured:
@@ -172,6 +194,8 @@ def _render_detail(
         item.status == OrderItem.Status.QUEUED and item.sla_paused_at for item in items
     )
     units = _units(summary["order"])
+    for line in summary["lines"]:
+        line["unit"] = units.get(line["item"].pk, "") if line["quantity"] == 1 else ""
     input_requests = [
         {
             "item": item,
@@ -186,7 +210,11 @@ def _render_detail(
     on_site = summary["card"]["state"] == "awaiting_input" and all(
         row["can_submit"] for row in input_requests
     )
-    delivery = _delivery_context(request, summary["order"])
+    delivery = _delivery_context(request, summary["order"], opened or {})
+    if delivery_error or review_error or opened:
+        section = "delivery"
+    elif claim_error:
+        section = "requests"
     error = (
         error
         or _claim_refusal(delivery, claim_error)
@@ -198,10 +226,14 @@ def _render_detail(
         {
             **summary,
             **delivery,
+            "open_section": section or _first_section(delivery["delivery_rows"]),
             "timeline": customer_timeline(summary["order"]),
             "section": "orders",
             "error": error,
-            "contact": summary["card"]["contact"] and not on_site,
+            # A delivered order has its request form for this; support stays in its own block.
+            "contact": summary["card"]["contact"]
+            and not on_site
+            and summary["card"]["state"] != "delivered",
             "delivery_error": delivery_error,
             "input_requests": input_requests,
             "review_items": _review_items(summary["order"], review_error),
@@ -219,12 +251,12 @@ def _render_detail(
             "renewal_over": RENEWAL_OVER,
             "has_site_input": any(row["can_submit"] for row in input_requests),
             "is_holiday": is_holiday,
-            "holiday_delivery": (
-                "زمان تعطیلی جزو مهلت تحویل حساب نمی‌شود." if holiday_delivery else ""
-            ),
+            "holiday_delivery": holiday_delivery,
             "support_identifier": support_identifier,
             "again_url": _again_url(summary),
             "telegram_available": bool(settings.TELEGRAM_BOT_TOKEN),
+            "several_products": len({item.product_snapshot["name"] for item in items}) > 1,
+            "can_claim": any(row["claim_choices"] for row in delivery["delivery_rows"]),
             # Order news goes by email or Telegram; with neither, this page is the news.
             "reachable": bool(
                 summary["order"].placement_email
@@ -239,7 +271,17 @@ def _render_detail(
     return response
 
 
+def _first_section(rows: list[dict[str, Any]]) -> str:
+    """What the page opens on: a request that waits or was just refused, else what was
+    delivered, else what was bought."""
+    if any(row["request_leads"] for row in rows):
+        return "requests"
+    return "delivery" if rows else "purchase"
+
+
 def _review_items(order: Order, error: tuple[int, str, Any] | None) -> list[dict[str, Any]]:
+    """A review is asked for what the buyer has in hand, not while it is being replaced; one
+    already written stays."""
     items = [item for item in order.items.all() if item.delivered_at is not None]
     reviews = {
         review.order_item_id: review
@@ -249,25 +291,26 @@ def _review_items(order: Order, error: tuple[int, str, Any] | None) -> list[dict
     return [
         {
             "item": item,
-            "unit": units.get(item.pk, ""),
             "review": reviews.get(item.pk),
+            "unit": units.get(item.pk, ""),
             "error": error[1] if error and error[0] == item.pk else "",
             "submitted": error[2] if error and error[0] == item.pk else {},
         }
         for item in items
+        if item.status == OrderItem.Status.DELIVERED or item.pk in reviews
     ]
 
 
 def _claim_refusal(
     delivery: dict[str, Any], claim_error: tuple[int, str, dict[str, str]] | None
 ) -> str:
-    """Put a refused request back in its box with what the buyer chose and wrote; what no box
-    shows any more is the page's to say."""
+    """Put a refused request back beside its product with what the buyer chose and wrote, also
+    where no form takes it any more; for an item without a delivery the page says it."""
     if claim_error is None:
         return ""
     item_id, message, submitted = claim_error
     for row in delivery["delivery_rows"]:
-        if row["item"].pk == item_id and row["claim_choices"]:
+        if row["item"].pk == item_id:
             row["claim_refusal"] = message
             row["claim_submitted"] = submitted
             return ""
@@ -289,7 +332,30 @@ def _input_refusal(
     return message
 
 
-def _delivery_context(request: HttpRequest, order: Any) -> dict[str, Any]:
+def _claim_choices(item: OrderItem, delivered: Any, values: list[str]) -> list[dict[str, Any]]:
+    """Each reason with the end of its own time: 48 hours for what arrived wrong, the warranty
+    for what stopped, and the later of the two for anything else."""
+    reasons = OrderItemEvent.ClaimReason
+    hours = delivered + timedelta(hours=48) if reasons.DETAILS in values else None
+    warranty = order_status.warranty_last_day(item) if reasons.STOPPED in values else None
+    ends = {
+        reasons.DETAILS: {"at": hours},
+        reasons.SUBSCRIPTION: {"at": hours},
+        reasons.STOPPED: {"day": warranty},
+        reasons.OTHER: (
+            {"day": warranty}
+            if warranty and (hours is None or timezone.localdate(hours) <= warranty)
+            else {"at": hours}
+        ),
+    }
+    return [
+        {"value": value, "label": reasons(value).label, **ends[reasons(value)]} for value in values
+    ]
+
+
+def _delivery_context(
+    request: HttpRequest, order: Order, opened: dict[int, dict[str, Any]]
+) -> dict[str, Any]:
     sets = {
         delivery.order_item_id: delivery
         for delivery in Delivery.objects.filter(order_item__order=order)
@@ -303,62 +369,74 @@ def _delivery_context(request: HttpRequest, order: Any) -> dict[str, Any]:
         )
     }
     units = _units(order)
-    rows = [
+    rows: list[dict[str, Any]] = [
         {
             "item": item,
             "unit": units.get(item.pk, ""),
             "delivery": sets.get(item.pk),
             "available": item.status
             in (OrderItem.Status.DELIVERED, OrderItem.Status.REPLACEMENT_REQUESTED),
+            "opened": opened.get(item.pk),
         }
         for item in order.items.all()
         if item.delivered_at
     ]
+    asked = customer_requests(order) if rows else {}
+    recent = timezone.now() - ANSWER_LEADS
     for row in rows:
         item, delivery = row["item"], row["delivery"]
         row["kept_until"] = kept_until(item, delivery.created_at) if delivery else None
-        available = available_claim_reasons(
-            item, current_delivery_at=delivery.created_at if delivery else None
+        row["ends"] = item.expires_at
+        row["warranty_end"] = order_status.warranty_last_day(item)
+        row["claim_choices"] = _claim_choices(
+            item,
+            delivery.created_at if delivery else None,
+            available_claim_reasons(
+                item, current_delivery_at=delivery.created_at if delivery else None
+            ),
         )
-        row["claim_choices"] = [
-            (value, OrderItemEvent.ClaimReason(value).label) for value in available
-        ]
-        row["claim_deadline"] = (
-            delivery.created_at + timedelta(hours=48)
-            if delivery
-            and any(
-                value
-                in (OrderItemEvent.ClaimReason.DETAILS, OrderItemEvent.ClaimReason.SUBSCRIPTION)
-                for value in available
-            )
-            else None
+        row["requests"] = asked.get(item.pk, [])
+        last = row["requests"][0] if row["requests"] else None
+        row["request_open"] = bool(last and last["state"] == "open")
+        row["request_leads"] = row["request_open"] or bool(
+            last and last["state"] == "rejected" and last["answered_at"] > recent
         )
-        row["warranty_end"] = (
-            order_status.warranty_last_day(item)
-            if OrderItemEvent.ClaimReason.STOPPED in available
-            else None
-        )
-        row["claim_reason"] = (
-            OrderItemEvent.ClaimReason(item.claim_reason).label if item.claim_reason else ""
-        )
-        outcome = (
-            "open" if item.status == OrderItem.Status.REPLACEMENT_REQUESTED else claim_answer(item)
-        )
-        row["claim_pill"] = order_status.claim_pill(outcome) if outcome else None
-    email, _ = proof.email_for(order) if rows else ("", 0)
+    email, generation = proof.email_for(order) if rows else ("", 0)
     phone = proof.phone_for(order) if rows else ""
+    contact = (email, generation, phone)
+    session = request.session.session_key or ""
     try:
-        confirmed = bool(rows) and proof.is_confirmed(
-            order=order, session_key=request.session.session_key or ""
+        until = (
+            proof.confirmed_until(order=order, session_key=session, contact=contact)
+            if rows
+            else None
+        )
+        sent = (
+            None
+            if until or not rows
+            else proof.sent(order=order, session_key=session, contact=contact)
         )
     except RedisError:  # only the proof lives there, so the page opens with the content shut
-        confirmed = False
+        until = sent = None
     return {
         "delivery_rows": rows,
         "delivery_ready": any(row["available"] and row["delivery"] for row in rows),
         "delivery_email": _masked_email(email),
         "delivery_phone": mask_phone(phone),
-        "delivery_confirmed": confirmed,
+        "delivery_until": until,
+        "delivery_sent": sent,
+        # The mark on the requests' tab is for news, not for a request that still waits.
+        "requests_answered": any(row["request_leads"] and not row["request_open"] for row in rows),
+        "new_delivery_ready": any(
+            row["requests"]
+            and row["requests"][0]["state"] == "replaced"
+            and row["available"]
+            and row["delivery"]
+            for row in rows
+        ),
+        "answer_ready": any(row["request_leads"] and row["requests"][0]["answer"] for row in rows),
+        # One product to ask about and nothing asked yet: its form stands open.
+        "request_form_open": len(rows) == 1 and not rows[0]["requests"],
     }
 
 
@@ -405,7 +483,10 @@ def delivery_code(
         if wants_json:
             return JsonResponse({"ok": False, "error": " ".join(invalid.messages)}, status=400)
         return _render_detail(
-            request, summary, delivery_error=" ".join(invalid.messages), status=400
+            request,
+            _owned_summary(request, order_number),
+            delivery_error=" ".join(invalid.messages),
+            status=400,
         )
     card = reverse("order-detail", args=[order_number]) + "#order-delivery"
     return JsonResponse({"ok": True, "next": card}) if wants_json else redirect(card)
@@ -422,7 +503,6 @@ def delivery_reveal(request: HttpRequest, order_number: int, item_id: int) -> Ht
     item = next((row for row in summary["order"].items.all() if row.pk == item_id), None)
     if item is None:
         raise Http404
-    state = "unavailable"
     try:
         content = reveal_delivery(
             order_id=summary["order"].pk,
@@ -436,28 +516,11 @@ def delivery_reveal(request: HttpRequest, order_number: int, item_id: int) -> Ht
         messages.error(request, proof.LAPSED, DELIVERY_NOTICE)
         return redirect(reverse("order-detail", args=[order_number]) + "#order-delivery")
     except ImproperlyConfigured:
-        content, state = None, "unreadable"
+        opened: dict[str, Any] = {"unreadable": True}
     else:
-        item.refresh_from_db(fields=["status"])
-        if content is None and item.status in (
-            OrderItem.Status.DELIVERED,
-            OrderItem.Status.REPLACEMENT_REQUESTED,
-        ):
-            state = "deleted"
-    response = render(
-        request,
-        "orders/delivery.html",
-        {
-            "order": summary["order"],
-            "item": item,
-            "content": content,
-            "kept_until": kept_until(item) if content else None,
-            "state": state,
-            "section": "orders",
-        },
-    )
-    response["Content-Encoding"] = "identity"
-    return response
+        # Without content it was cancelled or deleted meanwhile, which the fresh page says itself.
+        opened = {"content": content}
+    return _render_detail(request, _owned_summary(request, order_number), opened={item_id: opened})
 
 
 @sensitive_post_parameters("review_text")
@@ -465,13 +528,21 @@ def delivery_reveal(request: HttpRequest, order_number: int, item_id: int) -> Ht
 @login_required
 @require_POST
 def submit_review(request: HttpRequest, order_number: int, item_id: int) -> HttpResponse:
-    get_object_or_404(
-        OrderItem.objects.only("id"),
+    item = get_object_or_404(
+        OrderItem.objects.only("id", "status"),
         pk=item_id,
         order__order_number=order_number,
         order__user=request.user,
         delivered_at__isnull=False,
     )
+    if item.status != OrderItem.Status.DELIVERED:
+        return _render_detail(
+            request,
+            _owned_summary(request, order_number),
+            error="وضعیت این خرید تغییر کرده است و فعلاً نمی‌توانید برایش نظر بنویسید.",
+            section="delivery",
+            status=409,
+        )
     form = ReviewForm(request.POST)
     if not form.is_valid():
         return _render_detail(
@@ -526,6 +597,7 @@ def provide_input(request: HttpRequest, order_number: int, item_id: int) -> Http
             status=400,
             input_error=(item_id, " ".join(invalid.messages)),
         )
+    messages.success(request, "اطلاعات فعال‌سازی را دریافت کردیم.")
     return redirect("order-detail", order_number=order.order_number)
 
 
@@ -559,7 +631,8 @@ def file_claim(request: HttpRequest, order_number: int, item_id: int) -> HttpRes
             status=400,
             claim_error=(item_id, " ".join(invalid.messages), submitted),
         )
-    return redirect("order-detail", order_number=order_number)
+    messages.success(request, "درخواست تعویض ثبت شد.", REQUEST_NOTICE)
+    return redirect(reverse("order-detail", args=[order_number]) + "#order-requests")
 
 
 @sensitive_post_parameters("expected_support_token")
@@ -583,10 +656,16 @@ def replace_support(request: HttpRequest, order_number: int) -> HttpResponse:
             expected_support_token=request.POST.get("expected_support_token", ""),
         )
     except ValidationError as invalid:
-        return _render_detail(request, summary, error=" ".join(invalid.messages), status=400)
+        return _render_detail(
+            request,
+            _owned_summary(request, order_number),
+            error=" ".join(invalid.messages),
+            status=400,
+        )
     except ImproperlyConfigured, OrderSupportIdentifier.DoesNotExist:
         return _render_detail(request, summary, error="شناسه‌ی پشتیبانی در دسترس نیست.", status=503)
-    messages.success(request, "شناسه‌ی پشتیبانی جدید آماده است.")
+    # Said in the support box, beside the new identifier.
+    messages.success(request, "شناسه‌ی پشتیبانی جدید آماده است.", "order-help")
     return redirect("order-detail", order_number=order.order_number)
 
 
@@ -596,7 +675,7 @@ def replace_support(request: HttpRequest, order_number: int) -> HttpResponse:
 def cancel(request: HttpRequest, order_number: int) -> HttpResponse:
     summary = _owned_summary(request, order_number)
     order = summary["order"]
-    error = "برای تأیید، دکمه‌ی «بله، لغو سفارش» را بزنید."
+    error = "برای تأیید، دکمه‌ی «لغو سفارش» را بزنید."
     if request.POST.get("confirm") == "yes":
         try:
             cancel_unpaid_order(order_id=order.pk, actor=cast(User, request.user))
@@ -605,7 +684,13 @@ def cancel(request: HttpRequest, order_number: int) -> HttpResponse:
         else:
             # The page itself now says it was cancelled; a flash above it would say it twice.
             return redirect("order-detail", order_number=order.order_number)
-    return _render_detail(request, summary, error=error, status=400)
+    return _render_detail(
+        request,
+        _owned_summary(request, order_number),
+        error=error,
+        section="purchase",
+        status=400,
+    )
 
 
 @never_cache

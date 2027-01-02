@@ -166,7 +166,7 @@ def test_match_form_is_scoped_private_and_never_echoes_either_identifier(
     assert client.get(url).status_code == 405
     detail_body = client.get(detail).content.decode()
     assert order.support_identifier.support_token not in detail_body
-    assert "تا ببینید برای همین سفارش است یا نه" in detail_body
+    assert "شناسه یا کل پیام مشتری را بچسبانید." in detail_body
     csrf = Client(enforce_csrf_checks=True)
     csrf.force_login(operator)
     assert (

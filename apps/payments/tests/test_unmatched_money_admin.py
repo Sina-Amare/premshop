@@ -179,7 +179,7 @@ def test_recording_a_payment_points_to_the_same_money_on_the_list(buyer, plan, c
     assert f"{closing(row, 'used')}&order={order.order_number}" in page
     use(row, clerk, order)
     # A paid order takes no second payment: the page leads to the list instead.
-    page = words(client.get(record))
+    page = words(client.get(record, follow=True))
     assert "پول‌های بلاتکلیف ثبت کنید" in page
     [to_list] = re.findall(rf'href="({LIST}\?order={order.order_number}[^"]*)"', page)
     change = reverse("admin:orders_order_change", args=[order.pk])

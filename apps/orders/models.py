@@ -157,7 +157,7 @@ class Order(models.Model):
     subtotal = MoneyField(verbose_name=_("جمع محصولات"))
     discount_code = models.ForeignKey(DiscountCode, on_delete=models.PROTECT, null=True, blank=True)
     discount_amount = MoneyField(verbose_name=_("تخفیف"), default=0)
-    total_amount = MoneyField(verbose_name=_("جمع نهایی"))
+    total_amount = MoneyField(verbose_name=_("مبلغ نهایی"))
     channel = models.CharField(
         _("مسیر ثبت"), max_length=8, choices=Channel.choices, default=Channel.WEB
     )
@@ -201,10 +201,10 @@ class OrderSupportIdentifier(models.Model):
 
 class OrderItem(models.Model):
     class Status(models.TextChoices):
-        PENDING_PAYMENT = "PENDING_PAYMENT", _("منتظر پرداخت")
+        PENDING_PAYMENT = "PENDING_PAYMENT", _("در انتظار پرداخت")
         QUEUED = "QUEUED", _("در صف تحویل")
         AWAITING_INPUT = "AWAITING_INPUT", _("منتظر اطلاعات مشتری")
-        DELIVERED = "DELIVERED", _("تحویل‌داده‌شده")
+        DELIVERED = "DELIVERED", _("تحویل‌شده")
         REPLACEMENT_REQUESTED = "REPLACEMENT_REQUESTED", _("درخواست تعویض")
         CANCELLED = "CANCELLED", _("لغوشده")
         REFUNDED = "REFUNDED", _("بازپرداخت‌شده")
@@ -250,6 +250,16 @@ class OrderItem(models.Model):
     )
     sla_paused_at = models.DateTimeField(
         _("زمان توقف مهلت تحویل"), null=True, blank=True, editable=False
+    )
+    # What was wrong with the details the customer gave, in words the customer reads. It lives
+    # as long as the question: the receipt of new details, or retention, clears it.
+    input_question = models.CharField(
+        _("پیام به مشتری درباره‌ی اطلاعات"),
+        max_length=300,
+        blank=True,
+        default="",
+        db_default="",
+        editable=False,
     )
     # The last notice of the input-timeout ladder in the current waiting episode (ADR-0009).
     input_notice = models.PositiveSmallIntegerField(
@@ -562,12 +572,14 @@ class OrderItemEvent(models.Model):
 
 
 class ClaimDetail(models.Model):
-    """What a buyer adds to a replacement request: their words and a Telegram handle.
+    """What is written on a replacement request: the buyer's words and Telegram handle, and the
+    shop's answer when it says no.
 
     The words may hold account details, so they are encrypted and live in a row no history,
     timeline or panel page loads by the way: only the logged reveal reads them, and retention
     deletes the row with the item's other details (ADR-0007). The handle is how support reaches
-    the buyer, so the panel shows it as it is.
+    the buyer, so the panel shows it as it is. The answer is written for the buyer, who reads it
+    on their signed-in order page; no email, SMS or bot message repeats it.
     """
 
     event = models.OneToOneField(
@@ -575,6 +587,7 @@ class ClaimDetail(models.Model):
     )
     text = EncryptedTextField(_("توضیح مشتری"), null=True, blank=True)
     telegram = models.CharField(_("نام کاربری تلگرام مشتری"), max_length=32, blank=True, default="")
+    answer = EncryptedTextField(_("پاسخ به مشتری"), null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self) -> str:

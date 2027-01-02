@@ -26,7 +26,7 @@ from apps.catalog.tests.test_supplier_watch import _make_plan
 from apps.core.admin_site import PASSWORD_BACKEND
 from apps.core.tests.test_panel_session import browser_cookies
 from apps.orders.models import OrderItem
-from apps.orders.panel_steps import deliver_url
+from apps.orders.panel_steps import order_url
 from apps.orders.services import OrderLine, place_order
 from apps.payments.services import record_manual_payment
 
@@ -149,7 +149,7 @@ def test_the_delivery_note_is_that_of_the_supplier_to_buy_this_order_from(
     )
     suppliers.read("second")
     assert PlanWatchState.objects.get(plan=plan).current_link_id == second.pk
-    url = deliver_url(order.items.get(), "")
+    url = order_url(order.pk, "", item=order.items.get().pk)
     helper = User.objects.create_user(phone="+989120000086", is_staff=True)
     helper.user_permissions.set(Permission.objects.filter(content_type__app_label="orders"))
     for reader in (owner, helper):

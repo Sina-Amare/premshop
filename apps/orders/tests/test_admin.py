@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 import pytest
@@ -37,8 +38,8 @@ def test_order_admin_is_read_only_searchable_and_never_discloses_input(
     assert "private-target@example.test" not in text and "customer_input" not in text
     assert "سرویس نمونه" in text and "تاریخچه‌ی سفارش" in text
     assert 'name="_save"' not in text
-    assert 'class="order-timeline"' in text
-    assert "محصولات سفارش" in text and "مبلغ و پرداخت" in text
+    assert 'class="order-moments"' in text and "سفارش ثبت شد" in text
+    assert "مبلغ و پرداخت" in text
     assert buyer.email in text
     assert client.post(detail, {"total_amount": 1}).status_code == 403
     assert client.get(reverse("admin:orders_order_add")).status_code == 403
@@ -192,7 +193,7 @@ def test_the_support_match_result_is_a_toned_box_under_a_header(client, buyer, t
 
     text = response.content.decode()
     assert '<h2 id="support-match-title">' in text
-    assert f'class="report-result" role="status" data-tone="{tone}"' in text
+    assert re.search(rf'class="report-result" role="status"[^>]* data-tone="{tone}"', text)
 
 
 def test_a_discount_codes_usage_row_names_its_order_once_and_by_its_number(client, buyer, plan):

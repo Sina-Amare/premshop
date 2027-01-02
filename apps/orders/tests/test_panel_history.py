@@ -18,7 +18,7 @@ from apps.orders.services import OrderLine, place_order
 pytestmark = pytest.mark.django_db
 
 PERSIAN_LABELS = (
-    "شرایط زمان خرید",
+    "شرایط هنگام خرید",
     "روش تحویل:",
     "گارانتی:",
     "تحویل تا ۱۲ ساعت پس از تأیید پرداخت",
@@ -117,35 +117,51 @@ def test_the_customers_copy_of_the_conditions_is_persian_whatever_language_is_ac
     assert "تحویل تا ۱۲ ساعت پس از تأیید پرداخت" in page.content.decode()
 
 
-def section(body, start):
-    """The `<section>` that opens at `start` and runs to its closing tag."""
-    return body[body.index(start) :].split("</section>", 1)[0]
-
-
 def test_both_histories_name_the_product_and_plan_and_never_the_input(client, buyer, plan):
     Plan.objects.filter(pk=plan.pk).update(
         input_type="email", requires_customer_input=True, max_quantity=1
+    )
+    other = Plan.objects.create(
+        product=plan.product,
+        title="سه ماهه",
+        cost_price=1,
+        sale_price=200000,
+        max_quantity=1,
+        input_type=Plan.InputType.NONE,
+        telegram_required=False,
     )
     target = "private-target@example.test"
     # A decoy order first, so the item's database id is not its place in its order.
     decoy = User.objects.create_user("decoy@example.test")
     place_order(user=decoy, lines=[OrderLine(plan, 1, "decoy-input@example.test")])
-    order = place_order(user=buyer, lines=[OrderLine(plan, 1, target)])
-    item = order.items.get()
+    order = place_order(user=buyer, lines=[OrderLine(other, 1), OrderLine(plan, 1, target)])
+    item = order.items.get(plan=plan)
     operator = User.objects.create_superuser("operator@example.test")
     CredentialAccessLog.objects.create(order_item=item, user=operator, target="customer_input")
     client.force_login(operator)
 
     body = panel_page(client, order, "fa")
 
-    timeline = section(body, 'aria-labelledby="order-history-title"')
-    access = section(body, 'id="input-access-history"')
-    named = "<bdi>سرویس نمونه</bdi>، <bdi>یک ماهه</bdi>"
-    assert OrderItemEvent.objects.filter(order_item=item).exists()
-    assert named in timeline and named in access
-    number, database_id = "محصول ۱،", f"محصول {to_persian_digits(item.pk)}،"
-    assert item.pk != 1, "positive control: the id differs from the place"
-    assert number in timeline and number in access
+    timeline, access = body.split('id="order-history-title"', 1)[1].split(
+        'id="input-access-history"', 1
+    )
+    access = access.split("</details>", 1)[0]
+    place = list(order.items.order_by("pk")).index(item) + 1
+    named = f"محصول {to_persian_digits(place)}، \u2068سرویس نمونه\u2069، \u2068یک ماهه\u2069"
+    assert item.pk != place, "positive control: the id differs from the place"
+    assert named in access
+    # An event of every product is one line that says so; one product's own names it.
+    assert "هر ۲ محصول" in timeline and "سفارش ثبت شد" in timeline
+    OrderItemEvent.objects.create(
+        order_item=item,
+        from_status=item.status,
+        to_status=item.status,
+        actor=OrderItemEvent.Actor.SYSTEM,
+        note="یادداشت همین محصول",
+    )
+    timeline = panel_page(client, order, "fa").split('id="order-history-title"', 1)[1]
+    assert named in timeline.split('id="input-access-history"', 1)[0]
+    database_id = f"محصول {to_persian_digits(item.pk)}،"
     assert database_id not in timeline and database_id not in access
     # Stored, so its absence from the page is the page's doing and not a lost input.
     assert item.customer_input == target
@@ -197,8 +213,8 @@ def test_the_order_page_query_count_is_the_same_for_two_items_and_six(
     small, large = order_of(2, 0, buyer), order_of(6, 2, other)
 
     few, response = queries_for(reverse("admin:orders_order_change", args=[small.pk]))
-    assert len(response.context["input_access_log"]) == 2
+    assert len(response.context["openings"]) == 2
     many, response = queries_for(reverse("admin:orders_order_change", args=[large.pk]))
 
-    assert len(response.context["input_access_log"]) == 6
+    assert len(response.context["openings"]) == 6
     assert many == few

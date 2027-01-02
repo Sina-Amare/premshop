@@ -1,0 +1,5 @@
+{% load i18n fa %}{% comment %}The dates of a delivered product, as rows of a list of facts.{% endcomment %}
+{% with item=line.item %}{% if item.delivered_at %}<div><dt>{% translate "زمان تحویل" %}</dt><dd>{{ item.delivered_at|panel_moment }}</dd></div>
+{% if product.replaced_at %}<div><dt>{% translate "آخرین تعویض" %}</dt><dd>{{ product.replaced_at|panel_moment }}</dd></div>{% endif %}
+<div><dt>{% translate "پایان اشتراک" %}</dt><dd>{% if item.expires_at %}{{ item.expires_at|panel_jalali }}{% else %}{% translate "بدون پایان" %}{% endif %}</dd></div>
+{% if product.warranty_end %}<div><dt>{% translate "پایان گارانتی" %}</dt><dd>{{ product.warranty_end|panel_jalali }}</dd></div>{% endif %}{% endif %}{% endwith %}

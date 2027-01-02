@@ -1,0 +1,11 @@
+{% load i18n %}{% comment %}A problem the customer told by chat, or a delivery that was wrong. Recorded as a replacement request, and the page then opens where the new details are written.{% endcomment %}
+{% with key=item.pk|stringformat:"d" %}{% with name="claim-"|add:key %}
+<form method="post" action="{% url 'admin:orders_order_item_action' order.pk item.pk 'claim' %}" class="order-payment-form" data-part="{{ name }}" data-swap="{{ name }}" data-done="{% url 'admin:orders_order_change' order.pk %}?item={{ item.pk }}&amp;answer=new{% if return_to %}&amp;return_to={{ return_to|urlencode:'' }}{% endif %}"{% if said %} data-holds-typed{% endif %} autocomplete="off" novalidate>
+  {% csrf_token %}{% include "admin/orders/_back.html" %}<input type="hidden" name="expected_event_id" value="{{ product.event_id }}">
+  <div><label for="{{ name }}-reason" data-required>{% translate "دلیل درخواست تعویض" %}</label><select id="{{ name }}-reason" name="reason" required{% if said.focus == "reason" %} autofocus data-focus-on-load{% endif %}{% if said.wrong.reason %} aria-invalid="true" aria-describedby="{{ name }}-reason-error"{% elif said.focus == "reason" %} aria-describedby="{{ name }}-refused"{% endif %}><option value="">{% translate "انتخاب دلیل" %}</option>{% for reason, label in product.reasons %}<option value="{{ reason }}"{% if said.reason == reason %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>{% if said.wrong.reason %}<ul class="errorlist" id="{{ name }}-reason-error"><li>{{ said.wrong.reason }}</li></ul>{% endif %}</div>
+  {% translate "یادداشت" as label %}{% translate "فقط در تاریخچه‌ی سفارش می‌ماند. اطلاعات ورود را اینجا ننویسید." as help %}
+  {% include "admin/orders/_note_box.html" with action=name typed=said.note wrong=said.wrong.note %}
+  <p class="delivery-help">{% translate "بعد از ثبت، فرم محصول جدید همین‌جا باز می‌شود و مشتری هم این درخواست را در سفارشش می‌بیند." %} {% translate "مبلغ برگشتی از روی همین دلیل حساب می‌شود و بعداً نمی‌توانید عوضش کنید." %}</p>
+  {% include "admin/orders/_refused.html" with action=name %}
+  <button type="submit" class="order-input-action">{% translate "ثبت درخواست تعویض" %}</button>
+</form>{% endwith %}{% endwith %}

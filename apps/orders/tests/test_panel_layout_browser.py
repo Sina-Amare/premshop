@@ -44,8 +44,11 @@ def shop(buyer, plan, operator):
     claimed_item.refresh_from_db()
     claim(claimed_item, operator)
     make_order(buyer, plan, due_at=now - timedelta(hours=1))
-    make_order(buyer, plan, "AWAITING_INPUT", input_requested_at=now)
+    asked = make_order(buyer, plan, "AWAITING_INPUT", input_requested_at=now)
+    closed, closed_item = queued(buyer, plan, operator)
+    deliver(closed_item, operator)
     review_for(buyer, plan, text="همه‌چیز خوب بود و زود تحویل گرفتم. " * 12)
+    unpaid = make_order(buyer, plan, "PENDING_PAYMENT")
     code = DiscountCode.objects.create(code="NOROOZ", kind="percent", value=10, max_uses=20)
     orders, items = reverse("admin:orders_order_changelist"), "admin:orders_order_deliver"
     return [
@@ -55,6 +58,18 @@ def shop(buyer, plan, operator):
         reverse("admin:orders_order_change", args=[waiting.pk]),
         reverse("admin:orders_order_change", args=[owed.pk]),
         reverse("admin:orders_order_change", args=[claimed.pk]),
+        # Each answer to a request, and each record under the work.
+        *(
+            reverse("admin:orders_order_change", args=[claimed.pk]) + tail
+            for tail in (
+                "?answer=new",
+                "?answer=reject",
+                "?answer=cancel",
+                "#order-money",
+                "#order-history",
+            )
+        ),
+        *(reverse("admin:orders_order_change", args=[one.pk]) for one in (asked, unpaid, closed)),
         reverse(items, args=[waiting.pk, item.pk]),
         reverse(items, args=[claimed.pk, claimed_item.pk]),
         reverse("admin:orders_order_support_lookup"),

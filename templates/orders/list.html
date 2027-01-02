@@ -1,15 +1,18 @@
 {% extends "accounts/_account_base.html" %}{% load fa static %}
-{% block title %}سفارش‌ها{% endblock %}{% block heading %}سفارش‌ها{% endblock %}
+{% block title %}سفارش‌ها{% endblock %}
 {% block head_extra %}<link rel="stylesheet" href="{% static 'css/orders.css' %}">{% endblock %}
 {% block crumbs %}<a href="{% url 'account' %}">حساب کاربری</a><span class="crumbs__sep">/</span><span aria-current="page">سفارش‌ها</span>{% endblock %}
+{% block acct_kind %} acct--orders{% endblock %}
+{% block hero %}<header class="order-head"><h1>سفارش‌ها</h1></header>{% endblock %}
 {% block section %}
-{% if has_orders %}<nav class="order-tabs" aria-label="گروه‌های سفارش">{% for group in tabs %}<a href="?tab={{ group.key }}"{% if group.key == tab %} aria-current="page"{% endif %}>{{ group.label }}<span class="order-tabs__count">{{ group.count|fa_digits }}</span></a>{% endfor %}</nav>{% endif %}
-{% for summary in summaries %}<article class="card order-card order-card--summary">
-<header class="order-heading"><h2>سفارش {{ summary.order.order_number|fa_digits }}</h2><span class="badge badge--{{ summary.lead.badge }}">{% include 'storefront/icon.html' with name=summary.lead.icon %}{{ summary.lead.label }}</span></header>
-<p class="small">ثبت در {{ summary.order.created_at|jalali }}</p>
-{% include "orders/_groups.html" with groups=summary.groups compact=True mixed_status=summary.mixed_status %}
-<footer class="order-card__foot"><p class="order-total" data-order-total>مبلغ سفارش: {{ summary.order.total_amount|price_html }}</p>
-<a href="{% url 'order-detail' summary.order.order_number %}" aria-label="مشاهده‌ی سفارش {{ summary.order.order_number|fa_digits }}">مشاهده‌ی سفارش</a></footer>
-</article>{% empty %}{% if has_orders %}<div class="card order-card"><p>{{ empty }}</p></div>{% else %}<div class="card order-card"><p>هنوز سفارشی ثبت نکرده‌اید.</p><a class="btn btn--primary" href="{% url 'home' %}">دیدن سرویس‌ها</a></div>{% endif %}{% endfor %}
-{% if page.has_other_pages %}<nav class="order-actions" aria-label="صفحه‌های سفارش‌ها">{% if page.has_previous %}<a href="?tab={{ tab }}&amp;page={{ page.previous_page_number }}" rel="prev">صفحه‌ی قبل</a>{% endif %}<span>صفحه‌ی {{ page.number|fa_digits }} از {{ page.paginator.num_pages|fa_digits }}</span>{% if page.has_next %}<a href="?tab={{ tab }}&amp;page={{ page.next_page_number }}" rel="next">صفحه‌ی بعد</a>{% endif %}</nav>{% endif %}
+{% if tabs|length > 2 %}<nav class="order-tabs" aria-label="گروه‌های سفارش">{% for group in tabs %}<a href="?tab={{ group.key }}"{% if group.key == tab %} aria-current="page"{% endif %}>{{ group.label }}<span class="order-tabs__count">{{ group.count|fa_digits }}</span></a>{% endfor %}</nav>{% endif %}
+{% if summaries %}<ul class="order-list">{% for summary in summaries %}{% with card=summary.card products=summary.products %}<li><a class="order-link" href="{% url 'order-detail' summary.order.order_number %}" data-tone="{{ card.tone }}"{% if card.tone == 'attention' or card.state == 'late' %} data-waits{% endif %}>
+<span class="order-link__arts">{% for bought in products|slice:":3" %}{% include "orders/_art.html" with product=bought.product only %}{% endfor %}</span>
+<span class="order-link__what"><b>{% for bought in products %}<bdi>{{ bought.name }}</bdi>{% if bought.count > 1 %} <span>({{ bought.count|fa_digits }} عدد)</span>{% endif %}{% if not forloop.last %}، {% endif %}{% empty %}سفارش {{ summary.order.order_number|fa_digits }}{% endfor %}</b><small>سفارش {{ summary.order.order_number|fa_digits }}، {{ summary.order.created_at|jalali }}</small></span>
+<span class="order-link__state"><span class="badge badge--{{ card.badge }}">{% include 'storefront/icon.html' with name=card.icon only %}{{ card.label }}</span><small>{% include "orders/_next.html" with card=card only %}</small></span>
+<span class="order-link__sum" data-order-total><span class="sr-only">مبلغ سفارش: </span>{{ summary.order.total_amount|price_html }}</span>
+{% include 'storefront/icon.html' with name='chevron' only %}</a></li>{% endwith %}{% endfor %}</ul>
+{% elif has_orders %}<div class="order-none"><p>{{ empty }}</p><a class="btn btn--secondary" href="{% url 'order-list' %}">دیدن همه‌ی سفارش‌ها</a></div>
+{% else %}<div class="order-none">{% include 'storefront/icon.html' with name='cart' only %}<h2>هنوز سفارشی ثبت نکرده‌اید</h2><p>پس از ثبت سفارش، پرداخت، تحویل و پشتیبانی آن را اینجا می‌بینید.</p><a class="btn btn--primary" href="{% url 'home' %}">دیدن سرویس‌ها</a></div>{% endif %}
+{% if page.has_other_pages %}<nav class="order-pages" aria-label="صفحه‌های سفارش‌ها">{% if page.has_previous %}<a class="btn btn--secondary" href="?tab={{ tab }}&amp;page={{ page.previous_page_number }}" rel="prev">{% include 'storefront/icon.html' with name='chevron' only %}صفحه‌ی قبل</a>{% endif %}<span>صفحه‌ی {{ page.number|fa_digits }} از {{ page.paginator.num_pages|fa_digits }}</span>{% if page.has_next %}<a class="btn btn--secondary" href="?tab={{ tab }}&amp;page={{ page.next_page_number }}" rel="next">صفحه‌ی بعد{% include 'storefront/icon.html' with name='chevron' only %}</a>{% endif %}</nav>{% endif %}
 {% endblock %}

@@ -25,13 +25,12 @@ def test_operator_cancels_a_queued_item_and_sees_the_owed_refund_with_the_keyboa
 
     try:
         page.goto(detail)
-        # The order's rarer work waits closed; its link lands on the opened form.
-        page.locator("summary", has_text="کارهای دیگر این محصول").focus()
+        # The product's rarer work waits closed under its delivery.
+        page.locator("summary", has_text="محصول تأمین نمی‌شود").focus()
         page.keyboard.press("Enter")
-        page.get_by_role("link", name="لغو و بازپرداخت", exact=True).focus()
-        page.keyboard.press("Enter")
-        expect(page.get_by_role("heading", name="لغو و بازپرداخت")).to_be_visible()
-        expect(page.get_by_text(f"مبلغ بازپرداخت: {format_toman(200000)}")).to_be_visible()
+        expect(page.get_by_role("heading", name="لغو سرویس نمونه")).to_be_visible()
+        cancel = f"لغو و ثبت بازپرداخت {format_toman(200000)}"
+        expect(page.get_by_role("button", name=cancel, exact=True)).to_be_visible()
         fits()
         page.get_by_label("توضیح لغو", exact=True).focus()
         page.keyboard.type(REASON)
@@ -40,7 +39,7 @@ def test_operator_cancels_a_queued_item_and_sees_the_owed_refund_with_the_keyboa
         expect(
             page.get_by_role("heading", name=f"واریز بازپرداخت {format_toman(200000)}")
         ).to_be_visible()
-        assert page.url == detail
+        assert page.url == f"{detail}?item={item.pk}"
         fits()
         assert Refund.objects.get().order_item_id == item.pk
     finally:

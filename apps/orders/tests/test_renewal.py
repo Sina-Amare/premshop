@@ -283,7 +283,7 @@ def test_delivering_a_renewal_continues_from_the_old_end_date(client, operator, 
 def renewal_note(client, operator, item):
     client.force_login(operator)
     page = client.get(reverse("admin:orders_order_deliver", args=[item.order_id, item.pk]))
-    found = re.search(r"<p[^>]* data-renews>.*?</p>", page.content.decode(), re.S)
+    found = re.search(r"<section[^>]* data-renews>.*?</section>", page.content.decode(), re.S)
     return found[0] if found else ""
 
 
@@ -336,7 +336,7 @@ def test_a_renewal_of_a_cancelled_purchase_starts_today(client, operator, renewa
     end = timezone.localdate() + timedelta(days=30)
     assert expiry_offered(client, operator, renewal) == format_jalali(end, with_month_name=False)
     page = client.get(reverse("admin:orders_order_change", args=[renewal.order_id]))
-    line = page.content.decode().split("<div data-renews>", 1)[1].split("</div>", 1)[0]
+    line = page.content.decode().split(" data-renews>", 1)[1].split("</section>", 1)[0]
     assert str(OrderItem.Status.CANCELLED.label) in line
 
 
@@ -403,8 +403,9 @@ def test_a_renewal_delivered_early_has_its_warranty_in_the_month_it_bought(
         now = timezone.make_aware(datetime.combine(day, time(12)))
         assert (STOPPED in services.available_claim_reasons(renewal, now=now)) is offered
     page = detail(client, renewal).content.decode()
-    assert f"گارانتی: تا پایان {format_jalali(last)}" in page
-    assert f"مهلت گزارش قطع اشتراک: {format_jalali(last)}" in page
+    assert f"<dt>پایان گارانتی</dt><dd>{format_jalali(last)}</dd>" in page
+    choice = page.split(f'name="reason" value="{STOPPED}"', 1)[1].split("</label>", 1)[0]
+    assert f"تا پایان {format_jalali(last)}" in choice
 
 
 def test_the_renewed_purchase_keeps_its_own_warranty(operator, week, delivered, renewal):

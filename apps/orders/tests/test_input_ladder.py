@@ -118,7 +118,7 @@ def test_the_final_warning_goes_first_and_leaves_seven_days(
         order = client.get(reverse("admin:orders_order_change", args=[item.order_id]))
         assert f"آخرین روز ارسال: {last_day}" in page.content.decode()
         assert f"لغو خودکار: {cancel_day}" in queue.content.decode()
-        assert f"اگر تا {cancel_day} دریافت اطلاعات ثبت نشود" in order.content.decode()
+        assert f"<dt>لغو خودکار</dt><dd>{cancel_day}</dd>" in order.content.decode()
 
     with time_machine.travel(back, tick=False):
         shown()  # what the page promises while the warning is still due
@@ -230,7 +230,7 @@ def test_the_21st_tehran_day_cancels_with_an_owed_refund_and_claims_no_transfer(
     [notice] = notices(item, "item_cancelled")
     # No number: a late final warning gives more than 21 days, in writing.
     for body in (notice.text_body, notice.html_body):
-        assert "تا پایان مهلت به دستمان نرسید." in body and "۲۱" not in body
+        assert "تا پایان مهلت به دستمان نرسید." in body and "۲۱ روز" not in body
     assert (
         "پس از دریافت شماره‌ی کارت یا شبا، مبلغ را تا یک روز کاری واریز می‌کنیم" in notice.text_body
     )

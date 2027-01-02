@@ -29,6 +29,13 @@ def capture(page, name, width, folder):
     page.screenshot(path=str(folder / f"{name}-{width}.png"), full_page=True)
 
 
+def open_section(page, name):
+    """Press one of the links above the order's sections; only its section shows then."""
+    page.locator(f'.order-nav a[href="#order-{name}"]').click()
+    expect(page.locator(f"#order-{name}")).to_be_visible()
+    expect(page.locator(".order-panel:visible")).to_have_count(1)
+
+
 @pytest.mark.parametrize("width", [390, 1440])
 def test_order_journey_invoice_png_tracking_and_whole_cancellation(
     browser, live_server, buyer, plan, width, tmp_path
@@ -42,11 +49,11 @@ def test_order_journey_invoice_png_tracking_and_whole_cancellation(
         page.goto(live_server.url + reverse("order-list"))
         expect(page.get_by_role("heading", name="سفارش‌ها", exact=True)).to_be_visible()
         capture(page, "list", width, tmp_path)
-        page.get_by_role("link", name="مشاهده‌ی سفارش", exact=False).click()
+        page.locator(".order-link").click()
         expect(page).to_have_url(
             live_server.url + reverse("order-detail", args=[order.order_number])
         )
-        expect(page.locator("main")).to_contain_text("تعداد: ۲")
+        expect(page.locator("main")).to_contain_text("۲ عدد")
         capture(page, "detail", width, tmp_path)
         page.get_by_role("link", name="مشاهده‌ی فاکتور").click()
         expect(page.get_by_role("heading", name="فاکتور سفارش", exact=True)).to_be_visible()
@@ -69,15 +76,16 @@ def test_order_journey_invoice_png_tracking_and_whole_cancellation(
         assert status.aria_snapshot().count("موفق") == 1
         capture(page, "invoice-success", width, tmp_path)
         page.get_by_role("link", name="بازگشت به سفارش").click()
-        page.locator("summary").filter(has_text="لغو سفارش").click()
-        page.get_by_role("button", name="بله، لغو سفارش").click()
+        page.locator("#order-cancel > summary").click()
+        page.get_by_role("button", name="لغو سفارش", exact=True).click()
         # The card says it, so no flash repeats it above the card.
         expect(page.locator("#order-next-title")).to_contain_text("لغو کردید")
         expect(page.locator(".acct__main [role=status]")).to_have_count(0)
         capture(page, "cancelled", width, tmp_path)
-        page.locator("#order-tracking > summary").click()
-        page.get_by_role("link", name="لینک پیگیری سفارش").click()
-        expect(page.get_by_role("heading", name="پیگیری سفارش", exact=True)).to_be_visible()
+        open_section(page, "tracking")
+        page.locator("#order-share > summary").click()
+        page.get_by_role("link", name="باز کردن لینک").click()
+        expect(page.get_by_role("heading", name="وضعیت سفارش", exact=True)).to_be_visible()
         expect(page.locator("main")).to_contain_text("لغوشده")
         assert buyer.email not in page.content() and order.tracking_token not in page.content()
         capture(page, "tracking", width, tmp_path)

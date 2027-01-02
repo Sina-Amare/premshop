@@ -1,0 +1,10 @@
+{% load i18n %}
+<form method="post" action="{% url 'admin:orders_order_item_action' order.pk work.item.pk 'reject' %}" class="order-payment-form" data-part="reject" data-swap="reject" data-done="{{ here }}"{% if said %} data-holds-typed{% endif %} autocomplete="off" novalidate>
+  {% csrf_token %}{% include "admin/orders/_back.html" %}<input type="hidden" name="expected_event_id" value="{{ work.event_id }}">
+  {% translate "پاسخ به مشتری" as label %}{% translate "مشتری همین متن را در صفحه‌ی سفارشش می‌بیند. اطلاعات ورود را اینجا ننویسید." as help %}
+  {% include "admin/orders/_note_box.html" with action="reject" box="answer" limit=1000 typed=said.answer wrong=said.wrong.answer %}
+  {% translate "یادداشت داخلی (اختیاری)" as label %}{% translate "فقط در تاریخچه‌ی سفارش می‌ماند." as help %}
+  {% include "admin/orders/_note_box.html" with action="reject" optional=True typed=said.note wrong=said.wrong.note %}
+  {% include "admin/orders/_refused.html" with action="reject" %}
+  <div class="order-bar"><button data-danger type="submit" class="order-input-action">{% translate "رد درخواست تعویض" %}</button></div>
+</form>
