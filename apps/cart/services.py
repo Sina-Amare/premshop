@@ -294,6 +294,8 @@ class CartLine:
     max_quantity: int
     renewal: bool = False
     renewal_refusal: str = ""
+    # The order a renewal extends, for the buyer to recognise it by.
+    renews_order: int | None = None
 
     @property
     def purchasable(self) -> bool:
@@ -387,7 +389,7 @@ def cart_summary(cart: Cart | None) -> CartSummary:
     if cart is None:
         return CartSummary([], Decimal(0))
     items = list(
-        cart.items.select_related("renews__plan__product")
+        cart.items.select_related("renews__plan__product", "renews__order")
         .defer("renews__customer_input")
         .order_by("added_at", "pk")
     )
@@ -424,6 +426,7 @@ def cart_summary(cart: Cart | None) -> CartSummary:
                 capacity,
                 item.renews_id is not None,
                 refusal,
+                item.renews.order.order_number if item.renews else None,
             )
         )
     return CartSummary(lines, total)

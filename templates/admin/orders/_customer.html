@@ -1,0 +1,10 @@
+{% load i18n fa %}{% comment %}Who the order is for and how to reach them. Contacts beside the account's name are for whoever may see accounts.{% endcomment %}
+<div class="order-customer-facts">
+  <dl class="order-facts">
+    <div><dt>{% translate "مشتری" %}</dt><dd class="order-copyline">{% if account_href %}<a href="{{ account_href }}"><bdi dir="ltr" data-copy-text>{{ order.user|panel_name }}</bdi></a>{% else %}<bdi dir="ltr" data-copy-text>{{ order.user|panel_name }}</bdi>{% endif %}{% include "admin/orders/_copy.html" %}</dd></div>
+    {% if sees_account and order.user.phone and order.user.email %}<div><dt>{% translate "ایمیل" %}</dt><dd class="order-copyline"><bdi dir="ltr" data-copy-text>{{ order.user.email }}</bdi>{% include "admin/orders/_copy.html" %}</dd></div>{% endif %}
+    {% if sees_account and order.user.telegram_username %}<div><dt>{% translate "تلگرام" %}</dt><dd><a href="https://t.me/{{ order.user.telegram_username }}" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">@{{ order.user.telegram_username }}</bdi></a></dd></div>{% endif %}
+    <div><dt>{% translate "زمان ثبت" %}</dt><dd>{{ order.created_at|panel_moment }}{% translate "،" %} {{ order.get_channel_display }}</dd></div>
+  </dl>
+  {% if not refund_form %}<details class="order-fold" id="order-support"><summary>{% translate "بررسی شناسه‌ی پشتیبانی" %}</summary>{% include "admin/orders/_identifier.html" %}</details>{% endif %}
+</div>

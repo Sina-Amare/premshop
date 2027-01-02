@@ -195,6 +195,12 @@ def jalali(value: datetime | date | None) -> str:
     return formatting.format_jalali(value)
 
 
+@register.filter(name="moment")
+def moment(value: datetime | None) -> str:
+    """A date with its Tehran time: «۱۲ دی ۱۴۰۵، ساعت ۱۸:۰۵»."""
+    return formatting.format_moment(value) if value else ""
+
+
 @register.filter(name="jalali_numeric")
 def jalali_numeric(value: datetime | date | None) -> str:
     return formatting.format_jalali(value, with_month_name=False)

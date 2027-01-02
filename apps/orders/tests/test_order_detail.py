@@ -14,6 +14,7 @@ from apps.catalog.models import Category, Plan, Product
 from apps.core import support
 from apps.core.formatting import format_jalali, format_toman, to_persian_digits
 from apps.orders import holiday, selectors, services, telegram_panel
+from apps.orders import status as order_status
 from apps.orders.models import DiscountCode, Order, OrderItem, OrderSupportIdentifier
 from apps.orders.tests.test_customer_claim import delivered
 from apps.orders.tests.test_customer_input import waiting
@@ -32,22 +33,22 @@ pytestmark = pytest.mark.django_db(transaction=True)
 # The research note's state table: pill, badge, a fragment of the heading, and whether
 # writing to support is the card's action (2026-11-11-status-clarity.md).
 CASES = [
-    ("unpaid", "در انتظار پرداخت", "time", "پرداخت تا", True),
+    ("unpaid", "در انتظار پرداخت", "time", "فرصت پرداخت دارید", True),
     ("overdue", "پایان مهلت پرداخت", "neutral", "پرداختی برای این سفارش ثبت نشد", False),
     ("queued", "در حال آماده‌سازی", "progress", "تحویل", False),
-    ("late", "تأخیر در تحویل", "danger", "گذشت", True),
-    ("paused", "در حال آماده‌سازی", "progress", "مهلت تحویل فعلاً متوقف است", False),
+    ("late", "تأخیر در تحویل", "danger", "دیر شده است", True),
+    ("paused", "در حال آماده‌سازی", "progress", "زمان تحویل پس از پایان تعطیلی مشخص می‌شود", False),
     ("waiting", "در انتظار اطلاعات شما", "time", "به اطلاعات شما نیاز داریم", True),
-    ("delivered", "تحویل‌شده", "ok", "تحویل شد", True),
+    ("delivered", "تحویل‌شده", "ok", "تحویل شد", False),
     ("claimed", "بررسی درخواست تعویض", "progress", "درخواست تعویض", False),
-    ("rejected", "تحویل‌شده", "ok", "درخواست تعویض در", True),
+    ("rejected", "تحویل‌شده", "ok", "را رد کردیم", False),
     ("cancelled", "لغوشده", "danger", "لغو کردید", False),
     ("operator_cancelled", "لغوشده", "danger", "پشتیبانی این سفارش را", True),
     ("expired", "پایان مهلت پرداخت", "neutral", "پرداختی برای این سفارش ثبت نشد", False),
-    ("owed", "در انتظار بازگشت وجه", "time", "به شما برمی‌گردانیم", True),
-    ("refunded", "بازگشت وجه انجام شد", "neutral", "به حسابتان واریز شد", False),
+    ("owed", "در انتظار بازگشت وجه", "time", "به شماره‌ی کارت یا شبای شما", True),
+    ("refunded", "بازگشت وجه انجام شد", "neutral", "به حسابتان برگشت", False),
     ("mixed", "در انتظار اطلاعات شما", "time", "به اطلاعات شما نیاز داریم", True),
-    ("mixed_refund", "در انتظار بازگشت وجه", "time", "به شما برمی‌گردانیم", True),
+    ("mixed_refund", "در انتظار بازگشت وجه", "time", "به شماره‌ی کارت یا شبای شما", True),
     ("empty", "لغوشده", "danger", "موردی در این سفارش نیست", False),
 ]
 
@@ -108,7 +109,23 @@ def when(moment):
 
 
 def purchase_of(body):
-    return body.split('id="order-purchase"', 1)[1].split('class="order-records"', 1)[0]
+    return section_of(body, "order-purchase")
+
+
+def section_of(body, name):
+    """One section of the order page, as the links above it name it."""
+    return body.split(f'id="{name}"', 1)[1].split("</section>", 1)[0]
+
+
+def rows_of(body):
+    """The lines of an order with several, under its lead."""
+    found = re.search(r'<ul class="order-rows">(.*?)</ul>', card_of(body), re.S)
+    return [text(row) for row in re.findall(r"<li>(.*?)</li>", found[1], re.S)] if found else []
+
+
+def said_of(body):
+    """The lead's own words, without the lines under it."""
+    return text(card_of(body).split('<ul class="order-rows">', 1)[0])
 
 
 def page(client, buyer, order):
@@ -157,7 +174,7 @@ def test_a_card_asks_once_for_what_to_send_in_telegram(client, buyer, plan, oper
     card = card_of(page(client, buyer, order_for_state(buyer, plan, operator, state)))
     # The button and the safety line name Telegram but ask for nothing.
     said = re.sub(
-        r'<a class="btn[^"]*"[^>]*>.*?</a>|<p class="small">.*?</p>', "", card, flags=re.S
+        r'<a class="btn[^"]*"[^>]*>.*?</a>|<p class="field__hint">.*?</p>', "", card, flags=re.S
     )
     sentences = re.findall(r"[^.؟]+[.؟]", text(said))
     asks = [one for one in sentences if "تلگرام" in one and re.search("بفرستید|پیام بدهید", one)]
@@ -211,7 +228,7 @@ def test_each_state_shows_its_pill_its_fact_and_only_its_own_action(
     assert body.count('id="support-identifier"') <= 1
     assert "تماس بگیرید" not in body
     # A lapsed order is past cancelling, sweep or no sweep.
-    assert ("بله، لغو سفارش" in body) is (state == "unpaid")
+    assert ('name="confirm" value="yes">لغو سفارش<' in body) is (state == "unpaid")
     assert ("فعلاً نیازی نیست کاری انجام دهید." in card) is (
         state in ("queued", "paused", "claimed")
     )
@@ -224,7 +241,7 @@ def test_each_state_shows_its_pill_its_fact_and_only_its_own_action(
     assert 'name="customer_input"' not in body
     for form in re.findall(r"<form\b.*?</form>", body, re.S):
         if "expected_event_id" in form:
-            assert re.search(r'action="/account/orders/\d+/items/\d+/claim/"', form)
+            assert re.search(r'action="/account/orders/\d+/items/\d+/claim/#order-requests"', form)
 
 
 @pytest.mark.parametrize("state,pill,badge,fragment,contact", CASES)
@@ -237,8 +254,25 @@ def test_page_headings_match_status_delivery_and_purchase_sections(
     titles = headings(body, 2)
     assert fragment in titles[0]
     delivered = any(item.delivered_at for item in order.items.all())
-    delivery, review = (["اطلاعات تحویل"], ["نظر شما"]) if delivered else ([], [])
-    assert titles[1:] == [*delivery, "جزئیات و مبلغ سفارش", *review]
+    # A review is asked for what the buyer has in hand, not while it is being replaced.
+    review = ["نظر شما"] if state not in ("claimed",) else []
+    own = ["اطلاعات تحویل", *review, "درخواست تعویض"] if delivered else []
+    assert titles[1:] == [*own, "جزئیات و مبلغ خرید", "پیگیری سفارش", "پشتیبانی"]
+    # Each section has its link, and the page says which one it opens with.
+    nav = body.split('<nav class="order-nav"', 1)[1].split("</nav>", 1)[0]
+    links = re.findall(r'<a href="#(order-[a-z]+)"( aria-current="true")?', nav)
+    assert [name for name, _ in links] == [
+        *(["order-delivery", "order-requests"] if own else []),
+        "order-purchase",
+        "order-tracking",
+    ]
+    first = "order-purchase" if not own else "order-delivery"
+    if state in ("claimed", "rejected"):
+        first = "order-requests"
+    assert [name for name, current in links if current] == [first]
+    assert re.findall(r'<section class="order-panel" id="([a-z-]+)"[^>]* data-open>', body) == [
+        first
+    ]
 
 
 def test_a_cancelled_unpaid_order_says_where_to_turn_with_money_already_sent(
@@ -253,7 +287,7 @@ def test_a_cancelled_unpaid_order_says_where_to_turn_with_money_already_sent(
 def test_cancelling_warns_a_customer_who_has_already_sent_the_money(client, buyer, plan, operator):
     body = page(client, buyer, order_for_state(buyer, plan, operator, "unpaid"))
     box = body[body.index('id="order-cancel"') :]
-    assert "اگر مبلغ سفارش را واریز کرده‌اید، آن را لغو نکنید" in box[: box.index("</details>")]
+    assert "اگر پول را واریز کرده‌اید، سفارش را لغو نکنید" in box[: box.index("</details>")]
 
 
 def test_an_overdue_order_offers_a_new_order_and_no_payment(client, buyer, plan, operator):
@@ -325,7 +359,7 @@ def test_cancelling_a_fully_discounted_item_keeps_the_other_purchase_in_preparat
     assert not Refund.objects.filter(order_item__order=order).exists()
     body = page(client, buyer, order)
     assert "در حال آماده‌سازی" in card_of(body)
-    rows = re.findall(r'<article class="order-line">(.*?)</article>', purchase_of(body), re.S)
+    rows = rows_of(body)
     assert len(rows) == 2
     for product, label in (
         (plan.product.name, "لغوشده"),
@@ -343,7 +377,7 @@ def test_a_queued_item_past_its_delivery_time_reads_as_late_and_points_to_suppor
     order.items.update(due_at=timezone.now() - timedelta(minutes=5))
     card = card_of(page(client, buyer, order))
     assert '<span class="badge badge--danger"' in card and "تأخیر در تحویل" in card
-    assert "گذشت" in card and support.details()["telegram_url"] in card
+    assert "دیر شده است" in card and support.details()["telegram_url"] in card
 
 
 def test_a_paused_item_reads_in_preparation_on_every_surface(client, buyer, plan, operator):
@@ -353,8 +387,8 @@ def test_a_paused_item_reads_in_preparation_on_every_surface(client, buyer, plan
     badge = re.search(r'<span class="badge[^"]*"[^>]*>(.*?)</span>', card, re.S)
     assert badge and text(badge[1]) == ready and late not in card
     listed = client.get(reverse("order-list")).content.decode()
-    header = re.search(r'<header class="order-heading">(.*?)</header>', listed, re.S)
-    assert header and ready in text(header[1]) and late not in listed
+    row = re.search(r'<a class="order-link"(.*?)</a>', listed, re.S)
+    assert row and ready in text(row[1]) and late not in listed
     account = client.get(reverse("account")).content.decode()
     current = account.split('id="current-order-title"', 1)[1].split("</section>", 1)[0]
     assert ready in current and late not in current
@@ -377,9 +411,9 @@ def test_a_paused_item_shows_no_frozen_date_apology_or_hours(
         frozen = now + timedelta(minutes=minutes)
         pause(items[0], due=frozen, at=now - timedelta(hours=1))
         card = text(card_of(page(client, buyer, order)))
-    for false in ("گذشت", "تحویل می‌دهیم", "پس از تأیید پرداخت", when(frozen)):
+    for false in ("دیر شده", "تحویل می‌دهیم", "پس از تأیید پرداخت", when(frozen)):
         assert false not in card, false
-    assert "مهلت تحویل فعلاً متوقف است" in card
+    assert "زمان تحویل پس از پایان تعطیلی مشخص می‌شود" in card
     assert support.details()["telegram_url"] not in card_of(page(client, buyer, order))
 
 
@@ -420,15 +454,19 @@ def test_a_paused_unit_and_running_units_of_one_plan_each_keep_their_own_line(
         listed = client.get(reverse("order-list")).content.decode()
         screen, _ = telegram_panel.render(buyer, f"o:{order.order_number}")
         invoice = client.get(reverse("order-invoice", args=[order.order_number]))
-    card = text(card_of(body))
-    assert "تحویل می‌دهیم" not in card and "مهلت تحویل بخشی از خریدها متوقف است" in card
-    assert "مهلت تحویل بخشی از خریدها متوقف است. فعلاً نیازی نیست کاری انجام دهید." in screen
-    purchase = text(purchase_of(body))
-    assert purchase_of(body).count('class="order-line__facts"') == 3
-    assert purchase.count("تحویل تا") == 2
-    assert when(second) in purchase and when(third) in purchase and when(frozen) not in purchase
+    card = said_of(body)
+    assert "تحویل می‌دهیم" not in card
+    assert "زمان تحویل بخشی از خریدها پس از پایان تعطیلی مشخص می‌شود" in card
+    assert (
+        "زمان تحویل بخشی از خریدها پس از پایان تعطیلی مشخص می‌شود. فعلاً نیازی نیست کاری انجام دهید."
+        in screen
+    )
+    rows = rows_of(body)
+    assert len(rows) == 3 and sum("تحویل تا" in row for row in rows) == 2
+    assert when(second) in card_of(body) and when(third) in card_of(body)
+    assert when(frozen) not in body
     # Where no line prints a date, the three units stay one row.
-    assert listed.count('class="order-line__facts"') == 1 and "تعداد: ۳" in listed
+    assert listed.count('class="order-link"') == 1 and "(۳ عدد)" in listed
     assert screen.count("سرویس</th>") == 1 and "تعداد: ۳" in screen
     lines = invoice.context["invoice_data"]["lines"]
     assert len(lines) == 1 and lines[0]["quantity"] == "۳"
@@ -452,18 +490,13 @@ def test_an_input_wait_beside_paused_and_running_units_keeps_its_hours_and_their
         OrderItem.objects.filter(pk=running.pk).update(due_at=due)
         body = page(client, buyer, order)
     left = ceil((waiting.due_at - waiting.sla_paused_at).total_seconds() / 3600)
-    card = text(card_of(body))
+    card = said_of(body)
     assert "برای فعال‌سازی سرویس دوم به اطلاعات شما نیاز داریم" in card
     assert f"پس از دریافت اطلاعات، تا {to_persian_digits(max(1, left))} ساعت" in card
-    purchase = purchase_of(body)
-    rows = [
-        text(row)
-        for row in re.findall(r'class="order-line__facts">(.*?)</div>', purchase, re.S)
-        if "سرویس نمونه" in row
-    ]
+    rows = [row for row in rows_of(body) if "سرویس نمونه" in row]
     assert len(rows) == 2, rows
-    assert purchase.count("تحویل تا") == 1
-    assert when(due) in text(purchase) and when(frozen) not in text(purchase)
+    assert [when(due) in row for row in rows if "تحویل تا" in row] == [True]
+    assert when(frozen) not in body
 
 
 def test_a_late_item_beside_a_paused_one_apologises_only_for_its_own_time(
@@ -477,13 +510,12 @@ def test_a_late_item_beside_a_paused_one_apologises_only_for_its_own_time(
         pause(items[1], due=frozen, at=now - timedelta(hours=4))
         body = page(client, buyer, items[0].order)
     card = card_of(body)
-    said = text(card)
+    said = said_of(body)
     assert '<span class="badge badge--danger"' in card and "تأخیر در تحویل" in said
-    assert "زمان تحویل سرویس نمونه گذشته است" in said
+    assert "تحویل سرویس نمونه دیر شده است" in said
     assert f"قرار بود تا {when(overdue)} تحویل بدهیم" in said
     assert "سرویس دوم" not in said and when(frozen) not in said
-    # The card already names the late time, so its line does not repeat it.
-    assert "قرار بود تا" not in text(purchase_of(body))
+    assert when(frozen) not in body
 
 
 def late_pair(buyer, plan, operator, first, second):
@@ -501,14 +533,13 @@ def test_late_items_promised_at_different_times_each_keep_their_own_time(
     with time_machine.travel(now, tick=False):
         earlier, later = now - timedelta(hours=3), now - timedelta(minutes=5)
         body = page(client, buyer, late_pair(buyer, plan, operator, earlier, later))
-    said = text(card_of(body))
-    assert "تأخیر در تحویل" in said and "زمان تحویل سرویس نمونه، سرویس دوم گذشته است" in said
-    assert "زمان تحویل هر مورد را در بخش «جزئیات و مبلغ سفارش» ببینید." in said
+    said = said_of(body)
+    assert "تأخیر در تحویل" in said and "تحویل سرویس نمونه، سرویس دوم دیر شده است" in said
+    assert "زمان تحویل هر مورد را کنار نامش ببینید." in said
     # One date would promise the later product the earlier time.
     assert when(earlier) not in said and when(later) not in said
-    purchase = text(purchase_of(body))
-    for due in (earlier, later):
-        assert f"قرار بود تا {when(due)} تحویل شود" in purchase
+    for row, due in zip(rows_of(body), (earlier, later), strict=True):
+        assert f"قرار بود تا {when(due)}" in row
 
 
 def test_late_units_of_one_plan_promised_at_different_times_get_a_line_each(
@@ -521,15 +552,13 @@ def test_late_units_of_one_plan_promised_at_different_times_get_a_line_each(
         for item, due in zip(items, (earlier, later), strict=True):
             OrderItem.objects.filter(pk=item.pk).update(due_at=due)
         body = page(client, buyer, order)
-    said = text(card_of(body))
+    said = said_of(body)
     assert when(earlier) not in said
     # One product name, two purchases: the sentence must not say "each of them" of one name.
-    assert "زمان تحویل سرویس نمونه گذشته است" in said
+    assert "تحویل سرویس نمونه دیر شده است" in said
     assert "بابت تأخیر عذرخواهی می‌کنیم. زمان تحویل هر مورد" in said
-    purchase = purchase_of(body)
-    assert purchase.count('class="order-line__facts"') == 2
-    for due in (earlier, later):
-        assert f"قرار بود تا {when(due)} تحویل شود" in text(purchase)
+    for row, due in zip(rows_of(body), (earlier, later), strict=True):
+        assert f"قرار بود تا {when(due)}" in row
 
 
 def test_late_items_promised_at_the_same_time_keep_the_dated_apology(client, buyer, plan, operator):
@@ -539,8 +568,8 @@ def test_late_items_promised_at_the_same_time_keep_the_dated_apology(client, buy
         # Seconds apart, one printed minute: still one time.
         order = late_pair(buyer, plan, operator, due, due + timedelta(seconds=30))
         body = page(client, buyer, order)
-    said = text(card_of(body))
-    assert "زمان تحویل سرویس نمونه، سرویس دوم گذشته است" in said
+    said = said_of(body)
+    assert "تحویل سرویس نمونه، سرویس دوم دیر شده است" in said
     assert f"قرار بود تا {when(due)} تحویل بدهیم." in said
     assert "زمان تحویل هر مورد" not in said
 
@@ -552,8 +581,9 @@ def test_the_website_form_is_the_only_primary_action_while_every_awaited_item_ta
     body = page(client, buyer, order)
     card = card_of(body)
     assert "data-support-contact" not in card and card.count("btn--primary") == 1
-    # Support's identifier still has its one place, in the order's support record below.
-    assert body.count('id="support-identifier"') == 1 and 'id="support-identifier"' not in card
+    # Support's identifier still has its one place, in the help beside the order.
+    assert body.count("data-copy-support") == 1 and "data-copy-support" not in card
+    assert "data-copy-support" in section_of(body, "order-help")
 
 
 def test_an_order_without_an_identifier_asks_for_its_number_once_in_the_support_block(
@@ -562,9 +592,9 @@ def test_an_order_without_an_identifier_asks_for_its_number_once_in_the_support_
     order, _ = delivered(buyer, plan, operator)
     OrderSupportIdentifier.objects.filter(order=order).delete()
     body = page(client, buyer, order)
-    said = text(card_of(body))
-    assert said.count("شماره‌ی سفارش را در تلگرام بفرستید.") == 1
-    assert "اگر شناسه را نمی‌بینید" not in body
+    said = text(section_of(body, "order-help"))
+    assert said.count("شماره‌ی سفارش را برای پشتیبانی بفرستید.") == 1
+    assert "شناسه" not in said.replace("اگر شناسه را نمی‌بینید", "")
 
 
 def test_purchases_of_one_plan_are_numbered_where_each_has_a_box_of_its_own(
@@ -574,8 +604,8 @@ def test_purchases_of_one_plan_are_numbered_where_each_has_a_box_of_its_own(
     for item in items:
         deliver(item, operator)
     body = page(client, buyer, order)
-    # The delivery box and the review box each print the pair once per purchase.
-    assert body.count("، مورد ۱ از ۲") == 2 and body.count("، مورد ۲ از ۲") == 2
+    # Its delivery, its request and its review each print the pair once per purchase.
+    assert body.count("مورد ۱ از ۲") == 3 and body.count("مورد ۲ از ۲") == 3
     single = page(client, buyer, paid_order(buyer, operator, [services.OrderLine(plan, 1)])[0])
     assert "مورد ۱ از" not in single
 
@@ -584,8 +614,8 @@ def test_a_claim_reason_is_labelled_as_the_buyers_own_report(client, buyer, plan
     order, (item, _) = paid_order(buyer, operator, [services.OrderLine(plan, 2)])
     deliver(item, operator)
     claim(item, operator)
-    reason = re.search(r"<p data-claim-reason>(.*?)</p>", page(client, buyer, order), re.S)
-    assert reason is not None and reason[1].startswith("علت گزارش: ")
+    asked = section_of(page(client, buyer, order), "order-requests")
+    assert re.search(r"<b>درخواست شما</b><span data-claim-reason>[^<]+</span>", asked)
 
 
 def test_a_paid_purchase_cancelled_with_no_refund_says_so_on_the_page_and_in_the_bot(
@@ -614,7 +644,7 @@ def test_each_product_name_in_a_sentence_is_an_isolate_of_its_own(client, buyer,
     names = "<bdi>Claude Pro</bdi>، <bdi>Apple Gift Card</bdi>"
     overdue = timezone.now() - timedelta(minutes=5)
     OrderItem.objects.filter(order=order).update(due_at=overdue)
-    assert f"زمان تحویل {names} گذشته است" in card_of(page(client, buyer, order))
+    assert f"تحویل {names} دیر شده است" in card_of(page(client, buyer, order))
     for item in items:
         cancel(item, operator)
     assert f"خرید {names} را لغو کردیم" in card_of(page(client, buyer, order))
@@ -630,10 +660,9 @@ def test_a_late_line_keeps_its_time_when_the_order_leads_with_something_else(
         OrderItem.objects.filter(pk=items[0].pk).update(due_at=overdue)
         act(services.request_input, items[1], operator)
         body = page(client, buyer, items[0].order)
-    assert "در انتظار اطلاعات شما" in text(card_of(body)) and when(overdue) not in text(
-        card_of(body)
-    )
-    assert f"قرار بود تا {when(overdue)} تحویل شود" in text(purchase_of(body))
+    assert "در انتظار اطلاعات شما" in said_of(body) and when(overdue) not in said_of(body)
+    late = next(row for row in rows_of(body) if "سرویس نمونه" in row)
+    assert f"قرار بود تا {when(overdue)}" in late
 
 
 def test_a_delivered_item_names_its_subscription_and_warranty_ends(client, buyer, plan, operator):
@@ -641,35 +670,37 @@ def test_a_delivered_item_names_its_subscription_and_warranty_ends(client, buyer
     end = timezone.localdate() + timedelta(days=30)
     order.items.update(expires_at=end)
     card = card_of(page(client, buyer, order))
-    assert "اشتراک: تا" in card and "گارانتی: تا پایان" in card
-    # Inside the warranty, what to send waits behind one quiet question.
-    assert "<summary>مشکلی هست؟</summary>" in card and "data-support-contact" in card
+    warranty = format_jalali(order_status.warranty_last_day(order.items.get()))
+    assert f"<dt>پایان اشتراک</dt><dd>{format_jalali(end)}</dd>" in card
+    assert f"<dt>پایان گارانتی</dt><dd>{warranty}</dd>" in card
+    assert "data-support-contact" not in card
 
 
-def test_the_support_record_holds_the_identifier_while_the_card_folds_it_away(
-    client, buyer, plan, operator
-):
+def test_the_help_beside_the_order_holds_the_identifier_once(client, buyer, plan, operator):
     order = order_for_state(buyer, plan, operator, "delivered")
     order.items.update(expires_at=timezone.localdate() + timedelta(days=30))
     body = page(client, buyer, order)
-    record = body.split('id="order-help"', 1)[1].split("</details>", 1)[0]
-    token = re.search(r'id="support-identifier"[^>]*>([^<]+)<', body)[1]
+    record = section_of(body, "order-help")
+    token = order.support_identifier.grouped_token
     assert token in record and 'data-copy-select="support-identifier-help"' in record
     assert "شناسه‌ی پشتیبانی را در تلگرام بفرستید" in text(record)
-    # Each copy of the identifier keeps ids of its own, so either copy button works.
-    assert body.count('id="support-identifier"') == 1
-    assert body.count('id="support-identifier-help"') == 1
+    assert body.count("data-copy-support") == 1
+    # Where writing to support is the action, the lead holds it and the help does not repeat it.
+    other = User.objects.create_user("late@example.test")
+    body = page(client, other, order_for_state(other, plan, operator, "late"))
+    assert "data-copy-support" in card_of(body) and body.count("data-copy-support") == 1
 
 
-def test_a_delivered_item_past_its_warranty_offers_no_support(client, buyer, plan, operator):
-    order = order_for_state(buyer, plan, operator, "delivered")
-    first = timezone.now() - timedelta(days=10)
-    order.items.update(
-        delivered_at=first, warranty_ends_on=timezone.localdate(first) + timedelta(days=7)
-    )
-    card = card_of(page(client, buyer, order))
-    assert "مشکلی هست؟" not in card and "data-support-contact" not in card
-    assert 'id="support-identifier"' in page(client, buyer, order)
+def test_a_delivered_item_past_its_warranty_says_its_requests_are_over(
+    client, buyer, plan, operator
+):
+    with time_machine.travel(timezone.now() - timedelta(days=10), tick=False):
+        order = order_for_state(buyer, plan, operator, "delivered")
+    assert order.items.get().warranty_ends_on < timezone.localdate()
+    body = page(client, buyer, order)
+    asked = section_of(body, "order-requests")
+    assert "مهلت درخواست تعویض گذشته است" in asked and "<form" not in asked
+    assert "data-copy-support" in section_of(body, "order-help")
 
 
 def two_products(buyer, plan, operator):
@@ -678,7 +709,9 @@ def two_products(buyer, plan, operator):
 
 
 def line_money(body):
-    return [text(found) for found in re.findall(r"<p data-line-money>(.*?)</p>", body, re.S)]
+    return [
+        text(found) for found in re.findall(r"<small data-line-money>(.*?)</small>", body, re.S)
+    ]
 
 
 def test_two_refunds_owed_name_each_product_with_its_own_reason_and_amount(
@@ -713,7 +746,7 @@ def test_refunds_sent_on_different_days_each_keep_their_own_day(client, buyer, p
         execute(items[0].order, [Refund.objects.get(order_item=items[0])], operator)
     execute(items[0].order, [Refund.objects.get(order_item=items[1])], operator)
     body = page(client, buyer, items[0].order)
-    card = text(card_of(body))
+    card = said_of(body)
     days = {200000: format_jalali(earlier), 300000: format_jalali(timezone.now())}
     assert not any(day in card for day in days.values())
     lines = line_money(body)
@@ -748,22 +781,24 @@ def test_products_delivered_weeks_apart_each_keep_their_own_dates(client, buyer,
         expires_at=timezone.localdate() + timedelta(days=90)
     )
     body = page(client, buyer, items[0].order)
-    card = card_of(body)
-    # One date cannot speak for both, and the second is still inside its warranty.
-    assert "تحویل در" not in text(card) and "<summary>مشکلی هست؟</summary>" in card
-    purchase = text(body.split('id="order-purchase"', 1)[1].split('class="order-records"', 1)[0])
-    for day in (weeks_ago, timezone.now()):
-        assert f"تحویل در {format_jalali(day)}" in purchase
+    # One date cannot speak for both.
+    assert not re.search("[۰-۹]", said_of(body))
+    for row, days in zip(rows_of(body), (10, 90), strict=True):
+        assert f"پایان اشتراک: {format_jalali(timezone.localdate() + timedelta(days))}" in row
+    OrderItem.objects.filter(order=items[0].order).update(expires_at=None)
+    rows = rows_of(page(client, buyer, items[0].order))
+    for row, day in zip(rows, (weeks_ago, timezone.now()), strict=True):
+        assert f"تحویل در {format_jalali(day)}" in row
 
 
 def test_a_replacement_request_and_its_rejection_carry_their_dates(client, buyer, plan, operator):
     order = order_for_state(buyer, plan, operator, "claimed")
     today = format_jalali(timezone.now())
-    assert f"در {today} ثبت شد" in text(card_of(page(client, buyer, order)))
+    asked = text(section_of(page(client, buyer, order), "order-requests"))
+    assert f"در حال بررسی{today}" in asked and "رد شد" not in asked
     reject(order.items.get(), operator)
-    card = text(card_of(page(client, buyer, order)))
-    assert f"درخواست تعویض در {today} رد شد" in card
-    assert "برای پرسیدن دلیل، شماره‌ی سفارش و شناسه‌ی پشتیبانی را در تلگرام بفرستید." in card
+    asked = text(section_of(page(client, buyer, order), "order-requests"))
+    assert f"رد شد{today}" in asked and "پاسخ پشتیبانی" in asked
 
 
 def test_tracking_and_the_order_page_agree_on_a_lapsed_payment_window(
@@ -788,7 +823,9 @@ def test_a_late_payment_reads_as_paid_and_in_hand_on_the_customers_pages(
     ):
         body = client.get(address).content.decode()
         assert "در حال آماده‌سازی" in body and "پایان مهلت پرداخت" not in body
-        assert body.index("لغو شد") < body.index("پرداخت تأیید شد")
+        # The newest first.
+        history = body.split('<ol class="order-track"', 1)[1].split("</ol>", 1)[0]
+        assert history.index("پرداخت تأیید شد") < history.index("لغو شد")
 
 
 def test_the_bot_says_where_to_send_a_card_number_and_warns_about_codes(buyer, plan, operator):
@@ -811,7 +848,7 @@ def test_tracking_shows_pills_but_never_money(client, buyer, plan, operator):
     body = client.get(reverse("order-tracking", args=[order.tracking_token])).content.decode()
     assert '<span class="badge badge--danger"' in body and "لغوشده" in body
     assert format_toman(refund.amount, with_unit=False) not in body
-    assert "به شما برمی‌گردانیم" not in body
+    assert "شبا" not in body
 
 
 @pytest.mark.parametrize("state", ["mixed_refund", "mixed", "owed", "queued", "paused"])
@@ -825,17 +862,15 @@ def test_the_page_the_list_the_account_card_and_the_bot_lead_with_the_same_state
     assert badge
     label = text(badge[1])
     listed = client.get(reverse("order-list")).content.decode()
-    header = re.search(r'<header class="order-heading">(.*?)</header>', listed, re.S)
-    assert header and label in text(header[1])
+    row = re.search(r'<a class="order-link"(.*?)</a>', listed, re.S)
+    assert row and label in text(row[1])
     account = client.get(reverse("account")).content.decode()
     assert label in account.split('id="current-order-title"', 1)[1].split("</section>", 1)[0]
     screen, _ = telegram_panel.render(buyer, f"o:{order.order_number}")
     assert f"وضعیت</th><td><mark><b>{label}</b></mark>" in screen
 
 
-def test_order_detail_keeps_purchase_and_quiet_records_in_reading_order(
-    client, buyer, plan, operator
-):
+def test_order_detail_keeps_its_sections_in_reading_order(client, buyer, plan, operator):
     order = order_for_state(buyer, plan, operator, "unpaid")
     Order.objects.filter(pk=order.pk).update(
         policy_snapshot={"terms": {"title": "قوانین فروشگاه", "body": "متن ثبت‌شده"}}
@@ -843,12 +878,16 @@ def test_order_detail_keeps_purchase_and_quiet_records_in_reading_order(
     body = page(client, buyer, order)
     positions = [
         body.index(marker)
-        for marker in ('id="order-next"', 'id="order-purchase"', 'class="order-records"')
+        for marker in (
+            'id="order-next"',
+            'id="order-purchase"',
+            'id="order-conditions"',
+            'id="order-tracking"',
+            'id="order-history"',
+            'id="order-help"',
+        )
     ]
     assert positions == sorted(positions)
-    records = body.split('class="order-records"', 1)[1]
-    for disclosure in ("order-help", "order-conditions", "order-tracking", "order-history"):
-        assert f'<details class="order-record" id="{disclosure}">' in records
     assert reverse("order-tracking", args=[order.tracking_token]) in body
     assert reverse("order-invoice", args=[order.order_number]) in body
     assert order.support_identifier.grouped_token in body
@@ -880,27 +919,27 @@ def test_product_terms_and_shop_pages_share_one_disclosure(client, buyer, plan, 
     assert body.count("<summary>شرایط هنگام خرید</summary>") == 1
     assert "شرایط زمان خرید" not in body and 'id="order-policies"' not in body
     outside, inside = body.split('id="order-conditions"', 1)
-    inside = inside.split("</details>\n<details", 1)[0]
+    inside = inside.split('id="order-cancel"', 1)[0]
     assert "گارانتی" not in outside and "گارانتی" in inside
     assert "قوانین فروشگاه" in inside and "متن ثبت‌شده" in inside
     assert plan.product.name in inside
 
 
-def test_category_names_show_only_for_several_categories_and_are_not_headings(
-    client, buyer, plan, operator
-):
-    single = page(client, buyer, order_for_state(buyer, plan, operator, "unpaid"))
-    assert "order-category__name" not in single
-    assert headings(single, 3) == [plan.product.name]
-    other = User.objects.create_user("other@example.test")  # one unpaid order per customer
+def test_the_purchase_lists_each_product_once_with_its_own_sum(client, buyer, plan, operator):
     order = services.place_order(
-        user=other, lines=[services.OrderLine(plan, 1), services.OrderLine(second_plan(), 1)]
+        user=buyer, lines=[services.OrderLine(plan, 2), services.OrderLine(second_plan(), 1)]
     )
-    body = page(client, other, order)
-    names = re.findall(r'<p class="order-category__name">(.*?)</p>', body)
-    assert names == ["نمونه", "دسته‌ی دوم"]
-    assert headings(body, 3) == ["سرویس نمونه", "سرویس دوم"]
-    assert not set(names) & set(headings(body, 2) + headings(body, 3))
+    found = re.findall(
+        r'<article class="order-bought">(.*?)</article>',
+        purchase_of(page(client, buyer, order)),
+        re.S,
+    )
+    bought = [text(one) for one in found]
+    assert len(bought) == 2
+    assert "سرویس نمونه" in bought[0] and "۲ عدد" in bought[0] and "قیمت واحد" in bought[0]
+    assert format_toman(plan.sale_price * 2, with_unit=False) in bought[0]
+    assert "سرویس دوم" in bought[1] and "عدد" not in bought[1]
+    assert format_toman(Decimal(300000), with_unit=False) in bought[1]
 
 
 def test_one_refund_is_stated_by_the_card_and_the_totals_not_again_on_its_line(
@@ -908,18 +947,18 @@ def test_one_refund_is_stated_by_the_card_and_the_totals_not_again_on_its_line(
 ):
     order = order_for_state(buyer, plan, operator, "mixed_refund")
     body = page(client, buyer, order)
-    purchase = body.split('id="order-purchase"', 1)[1].split('class="order-records"', 1)[0]
-    assert "data-line-money" not in purchase
-    assert 'data-money="owed"' in purchase and "به شما برمی‌گردانیم" in card_of(body)
+    purchase = purchase_of(body)
+    assert "data-line-money" not in purchase and len(line_money(body)) == 1
+    assert 'data-money="owed"' in purchase and "شبای شما" in said_of(body)
 
 
 def test_the_tracking_link_can_be_copied_whole(client, buyer, plan, operator, settings):
     order = order_for_state(buyer, plan, operator, "unpaid")
     link = settings.SITE_URL + reverse("order-tracking", args=[order.tracking_token])
 
-    tracking = page(client, buyer, order).split('id="order-tracking"', 1)[1].split("</details>")[0]
+    tracking = section_of(page(client, buyer, order), "order-tracking")
 
-    assert f'data-copy-text="{link}"' in tracking and ">کپی لینک</button>" in tracking
+    assert f'data-copy-text="{link}"' in tracking and ">کپی لینک</span></button>" in tracking
 
 
 def trail(body):

@@ -3,8 +3,8 @@ email or by SMS to the number it was placed with (ADR-0031, amended 2026-11-27).
 
 import logging
 import time
-from datetime import datetime
-from typing import cast
+from datetime import UTC, datetime
+from typing import Any, cast
 
 from django.conf import settings
 from django.core.cache import cache
@@ -32,9 +32,8 @@ NO_PHONE = "برای این سفارش نمی‌توانیم کد پیامک ک�
 CHANGED = "ایمیل یا شماره‌ی این سفارش همین حالا تغییر کرد. کد جدیدی بگیرید."
 LIMITED = "درخواست کد موقتاً محدود شده است. کمی بعد دوباره امتحان کنید."
 LAPSED = "مهلت دیدن اطلاعات تحویل تمام شد. برای دیدن دوباره، کد جدیدی بگیرید."
-DELIVERY_LIMITED = (
-    "همین الان برای این سفارش کد گرفتید. همان کد را وارد کنید یا یک دقیقه دیگر کد جدید بگیرید."
-)
+# True in every browser: where this one waits for that code, its box stands under the sentence.
+DELIVERY_LIMITED = "همین الان برای این سفارش کد گرفتید. یک دقیقه دیگر می‌توانید کد جدید بگیرید."
 USED_UP = "کد بعد از ۵ بار اشتباه باطل شد. کد جدید بگیرید."
 USED_UP_WAIT = "کد قبلی بعد از ۵ بار اشتباه باطل شد. تا یک دقیقه صبر کنید و کد جدید بگیرید."
 # Each delivery-code limit in its own words: the rule and its window, which is also when
@@ -102,9 +101,12 @@ def _sms_budget(phone: str, *, email: str) -> None:
         raise ValidationError(f"برای این شماره در ۲۴ ساعت فقط {daily} کد پیامک می‌کنیم. {then}")
 
 
-def _subject(order: Order, session_key: str) -> str:
-    email, generation = email_for(order)
-    phone = phone_for(order)
+# The order's email, its recovery and its phone, for a page that has looked them up already.
+Contact = tuple[str, int, str]
+
+
+def _subject(order: Order, session_key: str, contact: Contact | None = None) -> str:
+    email, generation, phone = contact or (*email_for(order), phone_for(order))
     if not session_key or not (email or phone):
         raise ValidationError("برای دیدن اطلاعات تحویل، به پشتیبانی پیام بدهید.")
     # A new order email or a new account number ends every proof made before it.
@@ -213,7 +215,27 @@ def request_code(
             # The code went out but is not stored, so it would not work: ask for a new one.
             raise ValidationError(CHANGED)
         otp._store(subject, code)
+        cache.set(f"{subject}:sent", (channel, int(time.time())), timeout=otp.CODE_TTL_SECONDS)
     return answered
+
+
+def sent(
+    *, order: Order, session_key: str, contact: Contact | None = None
+) -> dict[str, Any] | None:
+    """The code this session is waiting for: where it went, and the seconds until another one."""
+    try:
+        subject = _subject(order, session_key, contact)
+        found = cache.get(f"{subject}:sent")
+    except ValidationError:
+        return None
+    if found is None:
+        return None
+    channel, at = found
+    return {
+        "channel": channel,
+        "wait": max(0, at + 60 - int(time.time())),
+        "used_up": USED_UP if otp.used_up(subject) else "",
+    }
 
 
 def confirm_code(*, order_id: int, actor: User, session_key: str, code: str) -> bool:
@@ -225,15 +247,23 @@ def confirm_code(*, order_id: int, actor: User, session_key: str, code: str) -> 
                 raise ValidationError(USED_UP)
             return False
         cache.set(f"{subject}:proof", int(time.time()) + TTL, timeout=TTL)
+        cache.delete(f"{subject}:sent")
         return is_confirmed(order=order, session_key=session_key)
 
 
-def is_confirmed(*, order: Order, session_key: str) -> bool:
+def confirmed_until(
+    *, order: Order, session_key: str, contact: Contact | None = None
+) -> datetime | None:
+    """When this session's access ends. Reading it never moves it."""
     try:
-        ends = int(cache.get(f"{_subject(order, session_key)}:proof", 0))
-        return 0 < ends - time.time() <= TTL
+        ends = int(cache.get(f"{_subject(order, session_key, contact)}:proof", 0))
     except ValidationError:
-        return False
+        return None
+    return datetime.fromtimestamp(ends, UTC) if 0 < ends - time.time() <= TTL else None
+
+
+def is_confirmed(*, order: Order, session_key: str) -> bool:
+    return confirmed_until(order=order, session_key=session_key) is not None
 
 
 def _recovery_subject(order: Order, owner: User, actor: User, email: str) -> str:

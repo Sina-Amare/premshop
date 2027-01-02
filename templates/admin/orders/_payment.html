@@ -1,0 +1,7 @@
+{% load i18n fa %}{% comment %}Money that came in outside the gateway, typed as the bank's receipt says it.{% endcomment %}
+<section class="panel-section" aria-labelledby="order-work-title">
+  <h3 id="order-work-title">{% translate "ثبت پرداخت" %}</h3>
+  {% url "admin:orders_order_record_manual_payment" order.pk as address %}
+  {% translate "اول مطمئن شوید مبلغ به حساب بانکی رسیده است. تصویر رسید کافی نیست." as lead %}{% translate "وقتی ثبت کنید، پرداخت این سفارش تأیید می‌شود. ثبت اشتباه را فقط مدیر فروشگاه می‌تواند لغو کند، آن هم پیش از تحویل. اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم." as effects %}{% translate "ثبت پرداخت" as button %}
+  {% include "admin/orders/_money_form.html" with form=payment_form swap="payment" expected=order.total_amount differs=payment_form.amount.help_text %}
+</section>

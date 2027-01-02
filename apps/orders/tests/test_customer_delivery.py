@@ -285,7 +285,7 @@ def test_a_limited_delivery_code_can_only_be_reused_in_the_same_browser_session(
 ):
     order, _ = delivered(buyer, plan, operator)
     code = request_code(order, buyer)
-    with pytest.raises(ValidationError, match="همان کد را وارد کنید"):
+    with pytest.raises(ValidationError, match="همین الان برای این سفارش کد گرفتید"):
         request_code(order, buyer, session="other-session")
     assert not confirm(order, buyer, code, session="other-session")
     assert confirm(order, buyer, code)
@@ -418,7 +418,7 @@ def test_the_buyer_reads_until_when_the_details_are_kept(buyer, plan, operator):
     page = reverse("order-detail", args=[order.order_number])
     request_url, confirm_url, reveal_url = urls(order, item)
     last = timezone.localdate() + timedelta(days=29)
-    said = f"تا پایان {format_jalali(last)} می‌توانید این اطلاعات را اینجا ببینید"
+    said = f"این اطلاعات تا پایان {format_jalali(last)} اینجا می‌ماند و بعد حذف می‌شود."
     assert said in client.get(page).content.decode()
     client.post(request_url)
     client.post(confirm_url, {"code": code_from_mail()})
@@ -428,13 +428,13 @@ def test_the_buyer_reads_until_when_the_details_are_kept(buyer, plan, operator):
     # An open request holds the details for as long as it takes, so no day is promised.
     claim(item, operator)
     for body in (client.get(page), client.post(reveal_url)):
-        assert "می‌توانید این اطلاعات را اینجا ببینید" not in body.content.decode()
+        assert "data-kept-until" not in body.content.decode()
     reject(item, operator)
     assert services.delete_expired_details(today=last + timedelta(days=1)) == 1
     assert said not in client.get(page).content.decode()
 
 
-def test_the_reveal_page_trail_reaches_back_to_the_order_it_belongs_to(buyer, plan, operator):
+def test_the_details_open_in_the_order_page_itself(buyer, plan, operator):
     order, item = delivered(buyer, plan, operator)
     client = Client()
     client.force_login(buyer)
@@ -449,9 +449,10 @@ def test_the_reveal_page_trail_reaches_back_to_the_order_it_belongs_to(buyer, pl
         "/",
         reverse("account"),
         reverse("order-list"),
-        reverse("order-detail", args=[order.order_number]),
     ]
-    assert re.findall(r'<span aria-current="page">(.*?)</span>', nav) == ["اطلاعات تحویل"]
+    section = body.split('id="order-delivery"', 1)[1].split("</section>", 1)[0]
+    assert section.startswith(' aria-labelledby="order-delivery-title" data-open>')
+    assert VALUE in section and body.count(VALUE) == 1
 
 
 @pytest.mark.parametrize("method", ["get", "put", "delete"])
@@ -716,7 +717,7 @@ def test_reveal_for_a_purchase_still_in_the_queue_does_not_call_it_cancelled(buy
     response = client.post(urls(order, item)[2])
     assert response.status_code == 200
     body = response.content.decode()
-    assert "هنوز اطلاعات تحویل این خرید آماده نیست." in body
+    assert "در حال آماده‌سازی" in body and VALUE not in body
     assert "این خرید لغو شده است" not in body
     assert not models.CredentialAccessLog.objects.exists()
 
@@ -811,7 +812,7 @@ def test_the_code_goes_to_the_order_email_or_the_account_phone_only(
     body = client.get(reverse("order-detail", args=[order.order_number])).content.decode()
 
     assert set(re.findall(r'name="channel" value="(\w+)"', body)) == offered
-    guidance = re.search(r"<p data-delivery-recovery>(.*?)</p>", body, re.S)
+    guidance = re.search(r"<p [^>]*data-delivery-recovery>(.*?)</p>", body, re.S)
     assert bool(guidance) == (not offered) and "Gmail" not in body.partition("order-delivery")[2]
     for channel in {"email", "sms"} - offered:
         with pytest.raises(ValidationError):
@@ -1079,6 +1080,9 @@ def test_a_code_taken_to_another_browser_says_to_get_a_new_one_there(
     assert "کد جدید بگیرید" in refused.json()["error"]
     # Within the first minute the answer must not send them back to the code that failed here.
     again = other.post(code)
-    assert again.status_code == 400 and "یک دقیقه دیگر کد جدید بگیرید" in again.content.decode()
+    assert (
+        again.status_code == 400
+        and "یک دقیقه دیگر می‌توانید کد جدید بگیرید" in again.content.decode()
+    )
     accepted = asked.post(check, {"code": code_from_mail()}, headers=json)
     assert accepted.status_code == 200

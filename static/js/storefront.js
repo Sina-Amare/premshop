@@ -214,7 +214,7 @@
 // places. Anything unexpected falls back to the ordinary page load, which still works alone.
 (() => {
   if (!window.fetch || !window.DOMParser || !history.pushState) return;
-  const LINKS = '.v-dept-page .sort__link, .acct__main .order-tabs a[href], .acct__main .order-actions a[href]';
+  const LINKS = '.v-dept-page .sort__link, .acct__main .order-tabs a[href], .acct__main .order-pages a[href]';
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const cardKey = card => card.querySelector('.pcard__link')?.getAttribute('href');
 
@@ -241,11 +241,11 @@
     };
   };
 
-  // The order list shows another set of orders: everything under the banner is replaced, and
+  // The order list shows another set of orders: everything under the title is replaced, and
   // its clocks are registered like a fresh page's.
   const swapOrders = next => {
-    const hero = document.querySelector('.acct__main > .acct-hero');
-    const nextHero = next.querySelector('.acct__main > .acct-hero');
+    const hero = document.querySelector('.acct--orders .order-head');
+    const nextHero = next.querySelector('.acct--orders .order-head');
     if (!hero || !nextHero) return null;
     return {
       name: () => {},
@@ -302,7 +302,7 @@
   });
   // Back and forward between these states change them in place too; a change of the #part alone is not one.
   addEventListener('popstate', () => {
-    if (location.search === shown || !document.querySelector('.v-dept-page .grid, .acct__main > .acct-hero')) return;
+    if (location.search === shown || !document.querySelector('.v-dept-page .grid, .acct--orders .order-head')) return;
     go(location.href, false, null);
   });
 })();

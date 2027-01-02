@@ -43,7 +43,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
 
     try:
         page.goto(live_server.url + listing)
-        check("empty", "در صف تحویل")
+        check("empty", "سفارشی در صف تحویل نیست")
         assert page.locator("#result_list tbody tr").count() == 0
         expect(page.get_by_role("heading", name="سفارشی در صف تحویل نیست")).to_be_visible()
         plan.title = "پلن یک ماهه با نام طولانی برای فعال‌سازی روی اکانت شخصی Example Pro"
@@ -64,9 +64,8 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         page.reload()
         check("queued", "از مهلت گذشته")
         assert page.locator("#result_list tbody tr").count() == 2
-        waiting = page.get_by_role("navigation", name="صف سفارش‌ها").get_by_role(
-            "link", name="منتظر اطلاعات مشتری"
-        )
+        queues = page.get_by_role("navigation", name="صف سفارش‌ها")
+        waiting = queues.get_by_role("link", name="اطلاعات ۲", exact=True)
         waiting.focus()
         page.keyboard.press("Enter")
         check("waiting", "پیگیری اطلاعات")
@@ -74,9 +73,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
             page.get_by_text("مهلت تحویل متوقف است، ۲ ساعت مانده", exact=False).first
         ).to_be_visible()
         assert page.locator('.order-queue-time[data-clock="overdue"]').count() == 0
-        unpaid = page.get_by_role("navigation", name="صف سفارش‌ها").get_by_role(
-            "link", name="منتظر پرداخت"
-        )
+        unpaid = queues.get_by_role("link", name="پرداخت ۱", exact=True)
         unpaid.focus()
         page.keyboard.press("Enter")
         page.wait_for_url("**tab=unpaid**")  # the page it leaves says «مانده» as well
@@ -84,7 +81,7 @@ def test_queue_tabs_keyboard_search_and_delivery_shell(
         page.locator("#searchbar").fill("پیدانمی‌شود")
         page.locator("#searchbar").press("Enter")
         expect(page.locator("#result_list tbody tr")).to_have_count(0)
-        check("no-results", "منتظر پرداخت")
+        check("no-results", "سفارشی پیدا نکردیم")
         assert "tab=unpaid" in page.url
         page.get_by_role("link", name="پاک کردن جستجو", exact=True).focus()
         page.keyboard.press("Enter")
@@ -300,12 +297,15 @@ def test_a_click_on_a_column_heading_sorts_by_it(browser, live_server, buyer, pl
             }""")
             assert covered[0] and not covered[1], (name, covered)
 
-        page.goto(live_server.url + reverse("admin:orders_order_changelist") + "?tab=all")
-        heading = page.locator("#result_list thead th a.panel-sort", has_text="جمع نهایی")
-        wanted = heading.get_attribute("href")
-        box = heading.bounding_box()
-        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        page.wait_for_url(f"**{wanted}")
-        assert "o=" in wanted
+        for name, words in (("orders_order", "شماره‌ی سفارش"), ("catalog_plan", "قیمت")):
+            page.goto(live_server.url + reverse(f"admin:{name}_changelist") + "?tab=all")
+            heading = page.locator(
+                "#result_list thead th a.panel-sort:visible", has_text=words
+            ).first
+            wanted = heading.get_attribute("href")
+            box = heading.bounding_box()
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.wait_for_url(f"**{wanted}")
+            assert "o=" in wanted
     finally:
         context.close()

@@ -34,7 +34,7 @@ def test_operator_input_cycle_and_customer_handoff(
     detail = reverse("admin:orders_order_change", args=[order.pk])
     receipt = "ثبت دریافت اطلاعات" if language == "fa" else "Record the details as received"
     request = "درخواست اطلاعات از مشتری" if language == "fa" else "Ask the customer for details"
-    products = "#order-products-title"
+    work = "#order-now-title"
 
     def shot(name, path, landmark):
         assert page.url.endswith(path)
@@ -49,24 +49,27 @@ def test_operator_input_cycle_and_customer_handoff(
         page.screenshot(path=str(tmp_path / f"{name}-{language}-{width}.png"), full_page=True)
 
     def open_more():
-        # Asking the customer stops the clock, so it waits closed under the product.
-        # The page before this one has the same menu without that button: wait for the new page.
-        page.locator(".order-more button", has_text=request).wait_for(state="attached")
-        page.locator(".order-more > summary").focus()
+        # Asking the customer stops the clock, so it waits closed under the delivery.
+        page.locator("summary", has_text=request).focus()
         page.keyboard.press("Enter")
         expect(page.get_by_role("button", name=request, exact=True)).to_be_visible()
 
+    def ask():
+        page.locator("#request-question").fill("این جیمیل پیدا نشد.")
+        page.get_by_role("button", name=request, exact=True).click()
+
     try:
         page.goto(live_server.url + detail)
-        shot("first-wait", detail, products)
+        shot("first-wait", detail, work)
         episode = event_id(item)
         page.get_by_role("button", name=receipt, exact=True).focus()
         page.keyboard.press("Enter")
         open_more()
-        shot("received", detail, products)
-        page.get_by_role("button", name=request, exact=True).click()
+        here = f"{detail}?item={item.pk}"
+        shot("received", here, work)
+        ask()
         expect(page.get_by_role("button", name=receipt, exact=True)).to_be_visible()
-        shot("paused", detail, products)
+        shot("paused", here, work)
         stale = reverse("admin:orders_order_input_action", args=[order.pk, item.pk, "receive"])
         response = page.request.post(
             live_server.url + stale,
@@ -80,15 +83,15 @@ def test_operator_input_cycle_and_customer_handoff(
         assert response.status == 400
         # Render the actual error response at its action URL.
         page.goto(live_server.url + detail)
-        page.locator('button[name="expected_event_id"]').evaluate(
-            "(el, data) => { el.value = data.id; el.setAttribute('formaction', data.url); }",
+        page.locator('input[name="expected_event_id"]').first.evaluate(
+            "(el, data) => { el.value = data.id; el.form.setAttribute('action', data.url); }",
             {"id": str(episode), "url": stale},
         )
         page.get_by_role("button", name=receipt, exact=True).click()
         error = (
-            "وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."
+            "وضعیت این محصول در همین فاصله عوض شد. آن را ببینید و اگر هنوز لازم است، دوباره ثبت کنید."
             if language == "fa"
-            else "The item's status has changed. Open the page again to see where it stands."
+            else "This product changed in the meantime. See where it stands now and, if it is still needed, record it again."
         )
         shot("stale", stale, error)
         page.goto(live_server.url + detail)
@@ -98,7 +101,8 @@ def test_operator_input_cycle_and_customer_handoff(
         assert item.status == "QUEUED" and item.sla_paused_at is None
 
         # A new waiting episode exercises the customer's handoff prompt.
-        page.get_by_role("button", name=request, exact=True).click()
+        ask()
+        expect(page.get_by_role("button", name=receipt, exact=True)).to_be_visible()
         client.force_login(buyer)
         context.add_cookies(browser_cookies(client, live_server.url))
         customer = reverse("order-detail", args=[order.order_number])

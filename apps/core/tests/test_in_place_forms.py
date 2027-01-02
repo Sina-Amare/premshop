@@ -1,9 +1,8 @@
 """Which customer forms answer in place, and which still load a page on purpose.
 
 A form that changes something on the page it sits on carries `data-in-place`, so
-`static/js/in-place.js` swaps in the server's answer instead of reloading. Showing
-delivery details opens a page of its own, which keeps credentials off the order page,
-and signing out leaves the account, so neither is marked.
+`static/js/in-place.js` swaps in the server's answer instead of reloading. Signing out leaves
+the account, so it is not marked.
 """
 
 import re
@@ -15,14 +14,15 @@ TEMPLATES = Path(__file__).resolve().parents[3] / "templates"
 FORM = re.compile(r"<form\b[^>]*>", re.S)
 
 IN_PLACE = {
-    "orders/_delivery.html": ["order-delivery-code"],
-    "orders/_claim.html": ["order-claim"],
+    "orders/_delivery.html": ["order-delivery-code", "order-delivery-reveal"],
+    "orders/_requests.html": ["order-claim"],
     "orders/_reviews.html": ["order-review"],
-    "orders/detail.html": ["order-cancel", "order-input-submit", "order-support-replace"],
+    "orders/_lead.html": ["order-input-submit"],
+    "orders/_purchase.html": ["order-cancel"],
+    "orders/_help.html": ["order-support-replace"],
     "accounts/account.html": ["account-telegram", None],
 }
 LOADS_A_PAGE = {
-    "orders/_delivery.html": ["order-delivery-reveal"],
     "accounts/_account_base.html": ["logout"],
 }
 
@@ -47,7 +47,7 @@ def test_a_form_that_changes_its_own_page_answers_in_place(template, route):
 @pytest.mark.parametrize(
     "template, route", [(t, r) for t, routes in LOADS_A_PAGE.items() for r in routes]
 )
-def test_reveal_and_sign_out_still_load_a_page(template, route):
+def test_sign_out_still_loads_a_page(template, route):
     found = forms(template, route)
     assert found, f"{template} has no form for {route}"
     assert not any("data-in-place" in tag for tag in found), found

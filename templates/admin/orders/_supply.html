@@ -1,7 +1,7 @@
 {% load i18n fa %}{% comment %}What to order for this product and from whom. The offers and the supplier's address are the owner's to see; every other account has the product's own notes, and is told whom to ask where there are none.{% endcomment %}
 <section class="panel-section" aria-labelledby="delivery-supply-title">
   <h3 id="delivery-supply-title">{% translate "خرید از تأمین‌کننده" %}</h3>
-  <div class="panel-box">
+  <div class="panel-box order-form">
   {% include "admin/orders/_moved.html" %}
   {% if sources %}<ul class="delivery-sources">{% for source in sources %}
     <li>
@@ -16,9 +16,11 @@
       </dl>
     </li>{% endfor %}</ul>
     {% if more_sources %}<p><a href="{{ sources_href }}">{% blocktranslate with shown=more_sources|panel_digits %}مشاهده‌ی {{ shown }} پیشنهاد دیگر این پلن{% endblocktranslate %}</a></p>{% endif %}
-  {% elif offers_href and not supplier_url %}<p>{% translate "برای این پلن هنوز تأمین‌کننده‌ای انتخاب نکرده‌اید." %}</p>
+  {% else %}<dl class="order-facts">{% if supplier_name %}<div><dt>{% translate "تأمین‌کننده" %}</dt><dd><bdi dir="ltr">{{ supplier_name }}</bdi></dd></div>{% endif %}
+    <div><dt>{% translate "قیمت تأمین هنگام خرید" %}</dt><dd>{{ cost|panel_toman }}</dd></div></dl>
+  {% if offers_href and not supplier_url %}<p>{% translate "برای این پلن هنوز تأمین‌کننده‌ای انتخاب نکرده‌اید." %}</p>
   <p><a class="order-input-action" href="{{ offers_href }}">{% translate "انتخاب تأمین‌کننده" %}</a></p>
-  {% elif not supplier_url and not delivery_template %}<p>{% translate "محل خرید این محصول را از مدیر فروشگاه بپرسید." %}</p>{% endif %}
+  {% elif not supplier_url and not delivery_template %}<p>{% translate "محل خرید این محصول را از مدیر فروشگاه بپرسید." %}</p>{% endif %}{% endif %}
   {% if supplier_url %}<p><a class="order-input-action" href="{{ supplier_url }}" rel="noopener noreferrer" target="_blank">{% translate "صفحه‌ی تأمین‌کننده" %}</a></p>{% endif %}
   {% if delivery_template %}<p class="delivery-template">{{ delivery_template }}</p>{% endif %}
   </div>

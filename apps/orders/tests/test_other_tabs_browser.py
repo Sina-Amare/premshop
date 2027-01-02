@@ -15,6 +15,7 @@ from apps.core.tests.test_accessibility_browser import context_for
 from apps.orders.models import OrderItem
 from apps.orders.services import OrderLine, place_order
 from apps.orders.tests.test_customer_delivery import code_from_mail, delivered
+from apps.orders.tests.test_customer_delivery_browser import still_confirmed
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.payments.tests.test_browser import guest_context
 
@@ -196,12 +197,39 @@ def test_an_order_is_up_to_date_when_the_customer_comes_back(tabs, buyer, plan):
     assert page.evaluate("window.stayed")
 
 
+def test_a_page_opened_before_an_update_of_the_shop_is_loaded_whole(tabs, buyer, plan, settings):
+    """The new content came into a page that still had the old styles and scripts: its sections
+    stood one under another, and its tabs did nothing."""
+    settings.GIT_COMMIT = "a" * 40
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    page = tabs(buyer)(reverse("order-detail", args=[order.order_number]))
+    settings.GIT_COMMIT = "b" * 40
+    page.wait_for_timeout(2100)
+    page.evaluate(RETURN)
+    # Nothing on it has changed, so there is nothing to bring up to date yet.
+    page.wait_for_timeout(500)
+    assert page.evaluate("window.stayed")
+    OrderItem.objects.filter(order=order).update(
+        status=OrderItem.Status.CANCELLED, cancel_reason=OrderItem.CancelReason.EXPIRED_UNPAID
+    )
+    page.wait_for_timeout(2100)
+    page.evaluate(RETURN)
+    expect(page.locator("body")).to_have_attribute("data-release", "b" * 12)
+    page.wait_for_load_state()
+    assert not page.evaluate("window.stayed")
+    # A form that was sent from such a page shows its result the same way.
+    settings.GIT_COMMIT = "c" * 40
+    page.evaluate("window.stayed = true; window.inPlace.refresh()")
+    expect(page.locator("body")).to_have_attribute("data-release", "c" * 12)
+    assert not page.evaluate("window.stayed")
+
+
 def test_the_delivery_stays_on_screen_while_the_customer_uses_it_elsewhere(
     tabs, buyer, plan, operator, monkeypatch
 ):
     """Copying a password means leaving the tab and coming back; the page answers a post."""
     order, _ = delivered(buyer, plan, operator)
-    monkeypatch.setattr("apps.orders.proof.is_confirmed", lambda **_: True)
+    still_confirmed(monkeypatch)
     page = tabs(buyer)(reverse("order-detail", args=[order.order_number]))
     page.get_by_role("button", name="نمایش اطلاعات تحویل", exact=True).click()
     expect(page.locator("[data-customer-delivery]")).to_contain_text("delivered-secret")
@@ -224,15 +252,37 @@ def test_a_delivery_code_says_it_is_on_its_way_and_reaches_the_other_tab(
     held = hold(first, reverse("order-delivery-code", args=[order.order_number]) + "*")
     send = first.get_by_role("button", name="فرستادن کد به ایمیل")
     send.click()
-    expect(first.locator("#delivery-said")).to_contain_text("در حال فرستادن کد…")
-    expect(send).to_be_disabled()
+    expect(first.locator("#delivery-step")).to_contain_text("در حال فرستادن کد…")
+    expect(first.locator("#delivery-step .otp__cell")).to_have_count(6)
     held[0].continue_()
-    expect(first.locator("#order-delivery > [role=status]")).to_be_visible()
+    expect(first.locator("#delivery-step [data-notice=success]")).to_be_visible()
     second.locator("#order-delivery .otp__cell").first.focus()
     second.keyboard.type(code_from_mail())
-    for page in (second, first):
-        expect(page.get_by_role("button", name="نمایش اطلاعات تحویل")).to_be_visible()
+    # It opens where the code was typed; the other tab waits for its own press.
+    expect(second.locator("[data-customer-delivery]")).to_be_visible()
+    expect(first.get_by_role("button", name="نمایش اطلاعات تحویل")).to_be_visible()
+    expect(first.locator("[data-customer-delivery]")).to_have_count(0)
     assert first.evaluate("window.stayed")
+
+
+def test_standing_in_an_empty_code_box_keeps_the_place_when_the_page_is_brought_up_to_date(
+    tabs, buyer, plan, operator, mailoutbox
+):
+    order, _ = delivered(buyer, plan, operator)
+    page = tabs(buyer)(reverse("order-detail", args=[order.order_number]))
+    page.get_by_role("button", name="فرستادن کد به ایمیل").click()
+    cell = page.locator("#order-delivery .otp__cell").first
+    expect(cell).to_be_focused()
+    page.wait_for_timeout(2100)
+    OrderItem.objects.filter(order=order).update(expires_at=timezone.now() + timedelta(days=3))
+    stamp = page.locator("main").get_attribute("data-stamp")
+    page.evaluate(RETURN)
+    page.wait_for_function(
+        "old => document.getElementById('main').dataset.stamp !== old", arg=stamp
+    )
+    expect(cell).to_be_focused()
+    page.keyboard.type(code_from_mail())
+    expect(page.locator("[data-customer-delivery]")).to_be_visible()
 
 
 @pytest.mark.parametrize("late", [False, True])

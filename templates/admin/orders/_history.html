@@ -1,0 +1,24 @@
+{% load i18n fa order_tones %}{% comment %}What happened, newest first, in words; then what is looked up now and then, closed.{% endcomment %}
+<h2 id="order-history-title">{% translate "تاریخچه‌ی سفارش" %}</h2>
+<div class="panel-box panel-box--rows">
+<ol class="order-moments">{% for row in order_history %}
+  <li data-tone="{{ row.tone }}">
+    <p class="order-moments__head"><strong>{{ row.words }}</strong> <time datetime="{{ row.at|date:'c' }}">{{ row.at|panel_moment }}</time></p>
+    <p class="order-moments__meta">{% if many %}{% if row.items|length == product_count %}{% blocktranslate with count=product_count|panel_digits %}هر {{ count }} محصول{% endblocktranslate %}{% else %}{% for item in row.items %}{{ item_names|item_place:item.pk }}{% if not forloop.last %}{% translate "،" %} {% endif %}{% endfor %}{% endif %}{% translate "،" %} {% endif %}<bdi{% if row.is_account %} dir="ltr"{% endif %}>{{ row.who }}</bdi></p>
+    {% for note in row.notes %}<p class="order-moments__note"><bdi>{{ note }}</bdi></p>{% endfor %}
+  </li>{% empty %}<li><p>{% translate "برای این سفارش هنوز چیزی ثبت نشده است." %}</p></li>{% endfor %}
+</ol>
+<details class="order-fold" id="input-access-history"><summary>{% translate "تاریخچه‌ی مشاهده‌ی اطلاعات مشتری و تحویل" %}</summary>
+  <ol class="order-moments">{% for seen in openings %}
+    <li><p class="order-moments__head"><strong>{{ seen.row.get_target_display }}</strong> <time datetime="{{ seen.row.created_at|date:'c' }}">{{ seen.when }}</time></p>
+      <p class="order-moments__meta">{% if many %}{{ item_names|item_place:seen.item.pk }}{% translate "،" %} {% endif %}{{ seen.row.get_source_display }}{% translate "،" %} <bdi dir="ltr">{{ seen.row.user|panel_name }}</bdi>{% if seen.row.ip %}{% translate "،" %} {% translate "نشانی شبکه" %} <bdi dir="ltr">{{ seen.row.ip }}</bdi>{% endif %}</p></li>
+    {% empty %}<li><p>{% translate "هنوز کسی این اطلاعات را ندیده است." %}</p></li>{% endfor %}</ol>
+</details>
+<details class="order-fold saved-conditions" id="saved-conditions"><summary>{% translate "شرایط هنگام خرید" %}</summary>
+  {% for group in purchase_groups %}{% for line in group.lines %}<article class="saved-purchase">
+    <h3><bdi>{{ line.facts.name }}</bdi>{% translate "،" %} <bdi>{{ line.facts.plan_title }}</bdi></h3>
+    {% include "orders/_product_conditions.html" with line=line only %}
+  </article>{% endfor %}{% endfor %}
+  {% if original.policy_snapshot %}{% include "orders/_saved_policies.html" with policies=original.policy_snapshot only %}{% endif %}
+</details>
+</div>

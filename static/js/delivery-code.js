@@ -7,7 +7,13 @@
   // wiped from the address, so it stays out of history and never fills a form asked for later.
   var handed = /^#code=(\d{6})$/.exec(location.hash);
   if (handed) history.replaceState(null, '', location.pathname + location.search);
-  function start() {
+  // The code was asked for one thing only: where the order holds one, it opens by the same button
+  // the customer would press next. With several, which one is theirs to choose.
+  function reveal() {
+    var shut = document.querySelectorAll('form[data-reveal]');
+    if (shut.length === 1) shut[0].querySelector('button[type=submit]').click();
+  }
+  function start(event) {
     var form = document.querySelector('form[data-code-card]');
     if (!form || !window.codeCells || form.hasAttribute('data-cells')) return;
     var card = form.getAttribute('data-code-card');
@@ -38,7 +44,7 @@
           row.confirm(function () {
             var samePage = new URL(data.next, location.href).pathname === location.pathname;
             if (samePage && window.inPlace) {
-              window.inPlace.refresh(data.next, card);
+              window.inPlace.refresh(data.next, card).then(reveal);
               return;
             }
             // The address differs only by its fragment, which would not reload.
@@ -57,13 +63,31 @@
       });
     }
     form.addEventListener('submit', function (e) { e.preventDefault(); submit(); });
+    // The code was just asked for, or the customer stood in its boxes as the page was brought up
+    // to date: its field is the next thing to do, and says where the code went.
+    if (event && (!event.detail.quiet || event.detail.typing)) {
+      var sent = document.getElementById(card).querySelector('[role=status]');
+      if (sent) {
+        sent.id = sent.id || 'code-sent';
+        row.cells[0].setAttribute('aria-describedby', sent.id);
+      }
+      row.cells[0].focus({ preventScroll: true });
+    }
     // Filled in, which sends it.
     if (handed) {
       history.replaceState(null, '', location.pathname + location.search + '#' + card);
+      if (window.openSection) window.openSection(card);
       row.fill(handed[1]);
     }
   }
   start();
+  // An old code, or one asked for in another browser: the page waits for none and says so where
+  // a new one is asked for.
+  var late = handed && !document.querySelector('form[data-code-card]') && document.getElementById('code-late');
+  if (late) {
+    if (window.openSection) window.openSection('order-delivery');
+    late.hidden = false;
+  }
   handed = null;
   document.addEventListener('content:replaced', start);
 })();

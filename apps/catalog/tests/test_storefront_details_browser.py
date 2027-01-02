@@ -576,7 +576,7 @@ def test_the_phone_category_drawer_keeps_its_scrollbar(browser, live_server, sho
         context.close()
 
 
-def test_the_order_status_tabs_are_a_two_by_two_grid_of_full_height_targets(
+def test_the_order_status_tabs_are_full_height_targets_inside_the_phone(
     browser, live_server, shop, settings
 ):
     settings.FIELD_ENCRYPTION_KEY = Fernet.generate_key().decode()
@@ -585,15 +585,18 @@ def test_the_order_status_tabs_are_a_two_by_two_grid_of_full_height_targets(
         "customer@example.test", phone="09121230001", is_verified=True
     )
     operator = User.objects.create_superuser("operator@example.test")
-    paid_order(customer, operator, [services.OrderLine(shop.plans.get(), 1)])
+    line = services.OrderLine(shop.plans.get(), 1)
+    paid_order(customer, operator, [line])
+    # One group of orders needs no tabs; an unpaid order makes a second.
+    services.place_order(user=customer, lines=[line])
     context, page = open_page(browser, live_server, 390, "/account/orders/", customer)
     try:
         tabs = page.locator(".order-tabs a")
-        assert tabs.count() == 4
-        boxes = [tabs.nth(i).bounding_box() for i in range(4)]
+        assert tabs.count() == 3
+        boxes = [tabs.nth(i).bounding_box() for i in range(3)]
         assert all(box["height"] >= 44 for box in boxes), boxes
-        assert len({round(box["y"]) for box in boxes}) == 2, "not two rows"
-        assert len({round(box["x"]) for box in boxes}) == 2, "not two columns"
+        assert all(box["x"] >= 0 and box["x"] + box["width"] <= 390 for box in boxes), boxes
+        assert all(tabs.nth(i).evaluate("e => e.scrollWidth <= e.clientWidth") for i in range(3))
     finally:
         context.close()
 

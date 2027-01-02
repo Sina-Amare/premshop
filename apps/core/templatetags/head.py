@@ -7,6 +7,7 @@ import unicodedata
 from html import unescape
 
 from django import template
+from django.conf import settings
 from django.template.base import NodeList, Parser, Token
 from django.template.context import Context
 from django.utils.crypto import salted_hmac
@@ -56,9 +57,10 @@ def shop_title(part: str) -> str:
     return f"{part}{mark} | {SHOP}"
 
 
-# New at every request, or said once: neither is a change of the page.
+# New at every request, counting down, or said once: none is a change of the page.
 _PASSING = re.compile(
-    r'name="csrfmiddlewaretoken" value="[^"]*"|<!--said-->.*?<!--/said-->', re.DOTALL
+    r'name="csrfmiddlewaretoken" value="[^"]*"|data-wait="\d*"|<!--said-->.*?<!--/said-->',
+    re.DOTALL,
 )
 
 
@@ -69,6 +71,13 @@ def stamp(part: object) -> str:
     Keyed, so the mark of an account does not give its number away.
     """
     return salted_hmac("stamp", _PASSING.sub("", str(part))).hexdigest()[:16]
+
+
+@register.simple_tag
+def release() -> str:
+    """Which release printed this page. One that stays open through an update has the old styles
+    and scripts, so static/js/in-place.js never puts the next release's <main> into it."""
+    return str(settings.GIT_COMMIT)[:12]
 
 
 class CaptureNode(template.Node):

@@ -28,6 +28,9 @@
 <section class="order-queue-empty">
   <h2>{% if cl.query %}{% translate "سفارشی پیدا نکردیم" %}{% else %}{{ queue_empty }}{% endif %}</h2>
   {% if cl.query %}<p>{% if perms.accounts.view_user %}{% translate "شماره‌ی سفارش، نام محصول، شماره‌ی موبایل، ایمیل یا شماره‌ی پیگیری را امتحان کنید." %}{% else %}{% translate "شماره‌ی سفارش یا نام محصول را امتحان کنید." %}{% endif %}</p>
+  {% if support_code %}<form method="post" action="{% url 'admin:orders_order_support_lookup' %}">{% csrf_token %}<input type="hidden" name="support_token" value="{{ support_code }}">
+    <p>{% translate "اگر این شناسه‌ی پشتیبانی مشتری است، آن را با این دکمه جستجو کنید." %}</p>
+    <button type="submit" class="order-input-action order-input-primary">{% translate "جستجو با شناسه‌ی پشتیبانی" %}</button></form>{% endif %}
   <a class="order-input-action" href="?tab={{ request.GET.tab|default:'queued'|urlencode }}" data-orders-clear-search>{% translate "پاک کردن جستجو" %}</a>
   {% elif queue_busy %}<p>{% if queue_tab == "queued" %}{% translate "هر سفارشی که پرداختش تأیید شود، به این فهرست می‌آید." %} {% endif %}{% translate "این فهرست‌ها الان سفارش دارند:" %}</p>
   <p class="order-queue-empty__links">{% for tab in queue_busy %}<a class="order-input-action" href="{{ tab.url }}">{{ tab.label }} ({{ tab.count|panel_digits }})</a>{% endfor %}</p>

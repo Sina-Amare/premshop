@@ -36,6 +36,12 @@ def test_owner_reviews_a_previously_delivered_item_once(client, buyer, plan, ope
     detail = reverse("order-detail", args=[order.order_number])
     path = review_path(order, item)
     client.force_login(buyer)
+    # While it is being replaced there is nothing in hand to judge; afterwards there is again.
+    assert path not in client.get(detail).content.decode()
+    refused = client.post(path, {"rating": 1})
+    assert refused.status_code == 409 and not reviews().objects.exists()
+    assert "فعلاً نمی‌توانید برایش نظر بنویسید" in refused.content.decode()
+    OrderItem.objects.filter(pk=item.pk).update(status=OrderItem.Status.DELIVERED)
     assert path in client.get(detail).content.decode()
     assert client.get(path).status_code == 405
     assert client.post(path, {"rating": 4}).status_code == 302

@@ -513,7 +513,7 @@ def test_nightly_report_runs_after_0005_tehran_and_matches_panel_across_all_edge
             item_id=i3.pk,
             actor=operator,
             expected_event_id=i3.events.latest("pk").pk,
-            note="اکانت سالم است",
+            answer="اکانت سالم است",
         )
 
         # 5) b4: paid, delivered, buyer opens claim, then cancelled & refunded AND returned on the SAME day!
@@ -642,7 +642,7 @@ def test_nightly_report_runs_after_0005_tehran_and_matches_panel_across_all_edge
     assert any(j.key == "unpaid" for j in jobs)
     assert unmatched is not None
     assert "همه‌ی صف‌ها خالی است." not in msg
-    assert "سفارش منتظر پرداخت" in msg
+    assert "سفارش در انتظار پرداخت" in msg
     assert "پول بلاتکلیف در حساب" in msg
     assert "اشتراک‌های رو به پایان در ۷ روز آینده: ۱ مورد" in msg
     assert "تمدیدهای ۷ روز آینده" not in msg

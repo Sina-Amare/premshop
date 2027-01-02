@@ -1,0 +1,39 @@
+{% load i18n fa %}{% comment %}What is given to the customer, then the same as the customer will see it, and only then the record. The address is the one both steps post to; what is typed is stored nowhere before it is recorded.{% endcomment %}
+{% with form=work.form item=work.item preview=work.preview %}
+<div class="panel-box order-form" data-part="delivery"{% if preview %} data-preview{% endif %}>
+  {% if preview %}
+    <h4 tabindex="-1" data-focus-on-load>{% translate "پیش‌نمایش" %}</h4>
+    <p class="delivery-help">{% if replaces %}{% translate "بعد از ثبت تعویض، مشتری همین را در صفحه‌ی سفارشش می‌بیند. هنوز چیزی ثبت نشده است." %}{% else %}{% translate "بعد از ثبت تحویل، مشتری همین را در صفحه‌ی سفارشش می‌بیند. هنوز چیزی ثبت نشده است." %}{% endif %}</p>
+    {% if work.usual_end %}<div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<p class="panel-notice__body" data-end-warning>{% if preview.expires_at %}{% blocktranslate with usual=work.usual_end|panel_jalali typed=preview.expires_at|panel_jalali %}طبق مدت این پلن، اشتراک باید تا {{ usual }} باشد، ولی شما {{ typed }} را نوشته‌اید.{% endblocktranslate %}{% else %}{% blocktranslate with usual=work.usual_end|panel_jalali %}طبق مدت این پلن، اشتراک باید تا {{ usual }} باشد، ولی شما پایان اشتراک را خالی گذاشته‌اید.{% endblocktranslate %}{% endif %} {% translate "بعد از ثبت تحویل، این تاریخ را فقط با ثبت درخواست تعویض می‌توانید اصلاح کنید و پایان گارانتی با آن عوض نمی‌شود." %}</p></div>{% endif %}
+    {% if form.cleaned_data.actual_cost > item.paid_amount %}<div class="order-final" data-panel-notice="warning">{% include "admin/notice_cue.html" with tone="warning" only %}<p class="panel-notice__body" data-cost-warning>{% blocktranslate with cost=form.cleaned_data.actual_cost|panel_toman paid=item.paid_amount|panel_toman %}قیمت تأمین را {{ cost }} نوشته‌اید، ولی مشتری {{ paid }} پرداخت کرده است.{% endblocktranslate %} {% translate "بعد از ثبت، نمی‌توانید این مبلغ را اصلاح کنید." %}</p></div>{% endif %}
+    {% include "admin/orders/_delivery_card.html" with content=preview only %}
+    <p class="delivery-private">{% translate "فقط در پنل" %}{% translate "،" %} {% if replaces %}{% translate "قیمت تأمین محصول جدید" %}{% else %}{% translate "قیمت تأمین واقعی" %}{% endif %}: {{ form.cleaned_data.actual_cost|panel_toman }}</p>
+    <form method="post" action="{% url 'admin:orders_order_deliver' order.pk item.pk %}" class="order-bar" data-swap="delivery" data-work="{{ job.kind }}" data-done="{{ order_href }}" data-holds-typed autocomplete="off">
+      {% csrf_token %}{% include "admin/orders/_back.html" %}
+      {% for field in form %}{{ field.as_hidden }}{% endfor %}
+      <button type="submit" name="step" value="confirm" class="order-input-action order-input-primary">{% if replaces %}{% translate "ثبت تعویض" %}{% else %}{% translate "ثبت تحویل" %}{% endif %}</button>
+      <button type="submit" name="step" value="edit" class="order-input-action">{% translate "ویرایش" %}</button>
+    </form>
+  {% else %}
+    {% if form.errors %}<div role="alert" class="delivery-error" tabindex="-1"{% if form.non_field_errors %} data-focus-on-load{% endif %}>{{ form.non_field_errors }}{% if not form.non_field_errors %}<p>{% translate "موارد مشخص‌شده در فرم را اصلاح کنید." %}</p>{% endif %}</div>{% endif %}
+    <form method="post" action="{% url 'admin:orders_order_deliver' order.pk item.pk %}" class="order-payment-form" data-swap="delivery" data-work="{{ job.kind }}" data-done="{{ order_href }}"{% if form.is_bound %} data-holds-typed{% endif %} autocomplete="off" novalidate>
+      {% csrf_token %}{% include "admin/orders/_back.html" %}
+      <input type="hidden" name="expected_event_id" value="{{ work.event_id }}">
+      <fieldset class="delivery-lines">
+        <legend class="sr-only">{% translate "اطلاعات تحویل" %}</legend>
+        <p class="delivery-help">{% translate "هر مورد را در یک سطر بنویسید. مثلاً در «عنوان» بنویسید «نام کاربری» و در «مقدار» خود آن را. سطرهای خالی ثبت نمی‌شود." %}</p>
+        <datalist id="delivery-titles">{% for title in work.line_titles %}<option value="{{ title }}"></option>{% endfor %}</datalist>
+        {% for title, value in work.typed_lines %}{% include "admin/orders/_delivery_line.html" %}{% endfor %}
+        {% if work.spare_lines %}<details class="delivery-more"><summary>{% translate "سطرهای بیشتر" %}</summary>
+          {% for title, value in work.spare_lines %}{% include "admin/orders/_delivery_line.html" %}{% endfor %}
+        </details>{% endif %}
+      </fieldset>
+      {% for field in form %}{% if field.name == "expires_on" or field.name == "actual_cost" %}<div class="order-half"><label for="{{ field.id_for_label }}"{% if field.field.required %} data-required{% endif %}>{{ field.label }}</label>{{ field }}{{ field.errors }}{% if field.help_text %}<p class="delivery-help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</p>{% endif %}</div>{% endif %}{% endfor %}
+      <details class="order-fold"{% if form.note.value or form.note.errors %} open{% endif %}><summary>{% translate "یادداشت برای مشتری (اختیاری)" %}</summary>
+        <label for="{{ form.note.id_for_label }}" class="sr-only">{{ form.note.label }}</label>{{ form.note }}{{ form.note.errors }}</details>
+      <div class="order-bar"><button type="submit" name="step" value="preview" class="order-input-action order-input-primary">{% translate "پیش‌نمایش" %}</button>
+      <p class="delivery-help">{% translate "در قدم بعد همان چیزی را می‌بینید که مشتری می‌بیند، و با تأیید شما ثبت می‌شود." %}</p></div>
+    </form>
+  {% endif %}
+</div>
+{% endwith %}

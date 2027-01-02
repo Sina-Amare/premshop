@@ -49,8 +49,11 @@ def test_saved_customer_and_panel_conditions_are_readable(
         try:
             page.goto(live_server.url + path)
             expect(page).to_have_url(live_server.url + path)
-            label = "شرایط هنگام خرید" if role == "customer" else "شرایط زمان خرید"
-            expect(page.get_by_text(label, exact=True).first).to_be_visible()
+            if role == "customer" and javascript:
+                page.locator('.order-nav a[href="#order-purchase"]').click()
+            if role == "panel" and javascript:
+                page.get_by_role("tab", name="تاریخچه", exact=True).click()
+            expect(page.get_by_text("شرایط هنگام خرید", exact=True).first).to_be_visible()
             expect(page.locator(".saved-product")).to_have_count(1)
             if role == "customer":
                 page.locator("#order-conditions > summary").click()

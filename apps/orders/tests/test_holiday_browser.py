@@ -67,7 +67,7 @@ def test_a_holiday_from_start_to_end_by_keyboard(
         assert_panel_notice(banner, "info", icon="pause_circle")
         deliver = live_server.url + reverse("admin:orders_order_deliver", args=[order.pk, item.pk])
         page.goto(deliver)
-        check(deliver, "در تعطیلی فروشگاه، مهلت تحویل متوقف است")
+        check(deliver, "متوقف در تعطیلی")
         expect(page.get_by_role("button", name="پیش‌نمایش")).to_be_visible()
         page.get_by_role("link", name="مدیریت تعطیلی").focus()
         page.keyboard.press("Enter")

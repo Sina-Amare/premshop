@@ -235,7 +235,11 @@ def test_a_past_delivery_deadline_is_not_shown_beside_the_warranty_one(
     with time_machine.travel(timezone.now() + timedelta(hours=72), tick=False):
         page = client.get(f"/account/orders/{order.order_number}/").content.decode()
 
-    assert "مهلت گزارش قطع اشتراک" in page and "مهلت گزارش مشکل تحویل" not in page
+    offered = [part.split('"', 1)[0] for part in page.split('name="reason" value="')[1:]]
+    assert offered == services.available_claim_reasons(
+        item, now=timezone.now() + timedelta(hours=72)
+    )
+    assert "stopped_early" in offered and "details_failed" not in offered
 
 
 def test_a_refused_request_keeps_the_reason_and_the_words_beside_its_error(
@@ -264,7 +268,7 @@ def test_a_refused_request_keeps_the_reason_and_the_words_beside_its_error(
     body = refused.content.decode()
     box = body.partition(f'data-claim-item="{item.pk}"')[2]
     assert refused.status_code == 400 and "مشکل را در چند کلمه بنویسید." in box
-    assert f'value="{OTHER}" required checked' in box and "<details open>" in body
+    assert f'value="{OTHER}" required checked' in box and 'name="detail"' in box
     assert 'value="@kept_tg"' in box
 
 

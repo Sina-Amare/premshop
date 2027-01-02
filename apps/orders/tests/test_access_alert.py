@@ -16,7 +16,7 @@ from huey.contrib.djhuey import HUEY
 
 from apps.accounts.models import User
 from apps.core import telegram
-from apps.orders import services
+from apps.orders import access_alert, services
 from apps.orders.models import CredentialAccessLog
 from apps.orders.tasks import report_many_openings
 from apps.orders.tests.test_delivery import NOTE, VALUE, deliver, queued
@@ -111,6 +111,21 @@ def test_the_same_orders_again_and_a_whole_day_of_work_are_not_many_in_a_row(
     opened(items, colleague, every=timedelta(minutes=30), last=NOW - timedelta(hours=2))
     report()
     assert not told and not mail.outbox
+
+
+def test_what_customers_wrote_has_a_higher_limit_of_its_own(told, items, colleague, monkeypatch):
+    """The work itself opens the customer's Gmail and words, once for nearly every order, so a
+    day's ordinary work must not read as a stolen account."""
+    for target in ("customer_input", "claim_detail"):
+        opened(items, colleague, target=target)
+    opened(items[:9], colleague)
+    report()
+    assert not told and not mail.outbox
+
+    limits = [(kind, targets, 10) for kind, targets, _ in access_alert._LIMITS]
+    monkeypatch.setattr(access_alert, "_LIMITS", limits)
+    report()
+    assert len(told) == 1
 
 
 def test_the_owners_own_account_is_watched_and_a_customers_own_reading_is_not(

@@ -271,6 +271,7 @@ class CheckoutForm(forms.Form):
         purchase: Purchase | None = None,
         account: User | None = None,
         save_email: bool = False,
+        renewed: Collection[int] = (),
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
@@ -292,10 +293,16 @@ class CheckoutForm(forms.Form):
                 name = f"customer_input_{line.plan.pk}"
                 self.input_types[name] = line.plan.input_type
                 kind = "ایمیل" if line.plan.input_type == "email" else "نام کاربری"
+                same = "همان ایمیلی" if line.plan.input_type == "email" else "همان نام کاربری‌ای"
+                again = (
+                    f"برای تمدید، {same} را بنویسید که اشتراکتان روی آن فعال است. "
+                    if line.plan.pk in renewed
+                    else ""
+                )
                 self.fields[name] = forms.CharField(
                     label=line.plan.activation_input_label,
                     help_text=(
-                        f"امکان تغییر {kind} پس از ثبت سفارش وجود ندارد. "
+                        f"{again}امکان تغییر {kind} پس از ثبت سفارش وجود ندارد. "
                         f"پیش از ثبت نهایی از درستی {kind} وارد شده اطمینان حاصل کنید."
                     ),
                     max_length=254 if line.plan.input_type == "email" else 151,

@@ -16,7 +16,7 @@
 <p>برای واریز دوباره، شماره‌ی کارت یا شبای درست را همراه شماره‌ی سفارش برای {{ support.telegram|tg_isolate }} بفرستید. حساب باید به نام خودتان باشد.</p>
 <p>پشتیبانی هیچ‌وقت رمز کارت یا رمز پویا را از شما نمی‌خواهد.</p></aside>{% endif %}{% if template_name == "delivery_completed" %}
 <aside><p>برای دیدن اطلاعات تحویل، صفحه‌ی سفارش را باز کنید و راهنمای آن را بخوانید.</p>{% if kept_until %}<p>بعد از این تاریخ حذف می‌شود. یک نسخه جای دیگری هم نگه دارید.</p>{% endif %}</aside>{% endif %}{% if template_name == "replacement_rejected" %}
-<aside><p>برای اطلاع از دلیل، به {{ support.telegram|tg_isolate }} پیام بدهید.</p></aside>{% endif %}{% if template_name == "input_requested" or template_name == "input_reminder" or template_name == "input_final_warning" %}
+<aside><p>دلیلش را در صفحه‌ی سفارش، بخش «درخواست تعویض»، برایتان نوشته‌ایم.</p></aside>{% endif %}{% if template_name == "input_requested" or template_name == "input_reminder" or template_name == "input_final_warning" %}
 <aside><p>اطلاعات را طبق راهنمای صفحه‌ی سفارش بفرستید، نه در این گفت‌وگو.</p></aside>{% endif %}{% if template_name == "input_requested" %}
 <details><summary>{{ e.GUIDE }} شرط لغو در صورت نرسیدن اطلاعات</summary><p>اگر تا پایان {{ due_at|jalali }} اطلاعات به دستمان نرسد، این خرید را لغو می‌کنیم و هر مبلغی را که برای آن پرداخته‌اید برمی‌گردانیم.</p></details>{% endif %}{% if template_name == "input_reminder" or template_name == "input_final_warning" %}
 <details><summary>{{ e.GUIDE }} شرط لغو در صورت نرسیدن اطلاعات</summary><p>اگر اطلاعات تا این تاریخ به دستمان نرسد، این خرید را لغو می‌کنیم و هر مبلغی را که برای آن پرداخته‌اید برمی‌گردانیم.</p></details>{% endif %}{% if template_name == "item_cancelled" and cancel_reason == "input_timeout" %}

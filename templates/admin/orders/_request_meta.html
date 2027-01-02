@@ -1,0 +1,1 @@
+{% load i18n fa %}{{ event.created_at|panel_moment }}{% translate "،" %} {% translate "ثبت‌کننده" %}: {{ event.get_actor_display }}{% if event.telegram %}{% translate "،" %} <a href="https://t.me/{{ event.telegram }}" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">@{{ event.telegram }}</bdi></a>{% endif %}

@@ -2,8 +2,8 @@
 {% load fa %}
 {% block title %}تحویل {{ product_name }}{% endblock %}
 {% block content %}
-<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">{{ product_name|bdi }} تحویل شد</h1>
-<p>برای دیدن اطلاعات تحویل، در صفحه‌ی سفارش کد را به ایمیل یا با پیامک بگیرید و همان‌جا وارد کنید.</p>
+<h1 style="margin:0 0 10px;font-size:21px;font-weight:bold;line-height:1.55;color:#172554;">{% if replacement %}تعویض {{ product_name|bdi }} انجام شد{% else %}{{ product_name|bdi }} تحویل شد{% endif %}</h1>
+<p>برای دیدن اطلاعات {% if replacement %}جدید{% else %}تحویل{% endif %}، در صفحه‌ی سفارش کد را به ایمیل یا با پیامک بگیرید و همان‌جا وارد کنید.</p>
 {% if kept_until %}<p>اطلاعات تحویل تا پایان {{ kept_until|jalali }} در صفحه‌ی سفارش می‌ماند و بعد از آن حذف می‌شود. یک نسخه جای دیگری هم نگه دارید.</p>{% endif %}
 {% include "email/_order_notice.html" %}
 {% endblock %}

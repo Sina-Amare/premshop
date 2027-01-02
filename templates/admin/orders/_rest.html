@@ -1,0 +1,10 @@
+{% load i18n %}
+{% if products %}<section class="panel-section" aria-labelledby="order-products-title">
+  <h2 id="order-products-title">{% if many %}{% translate "محصولات سفارش" %}{% else %}{% translate "محصول سفارش" %}{% endif %}</h2>
+  <div class="panel-box panel-box--rows">{% for product in products %}{% include "admin/orders/_product.html" with line=product.line item=product.line.item %}{% endfor %}</div>
+</section>
+{% elif plain_lines %}<section class="panel-section" aria-labelledby="order-products-title">
+  <h2 id="order-products-title">{% translate "محصولات سفارش" %}</h2>
+  <div class="panel-box panel-box--rows">{% for line in plain_lines %}<div class="order-product"><header><h3><bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></h3><p class="order-now__state">{% include "admin/orders/_state.html" with line=line only %}</p></header></div>{% endfor %}</div>
+</section>{% endif %}
+{% include "admin/orders/_tabs.html" %}

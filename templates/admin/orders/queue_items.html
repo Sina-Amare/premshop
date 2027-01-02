@@ -1,11 +1,12 @@
-{% load i18n fa %}
+{% load i18n fa %}{% comment %}The products a row is about, each with its state and what its work needs; the rest are counted below.{% endcomment %}
 <ul class="order-queue-items">
-{% for line in view.shown %}
+{% for line in view.rows %}
   <li>
     <span class="order-queue-product"><bdi>{{ line.product }}</bdi> <span><bdi>{{ line.plan }}</bdi></span></span>
-    <span class="order-queue-now">{% include "admin/orders/_state.html" with line=line only %}
-    {% if line.item.renews %}<span class="order-queue-time" data-renews>{% translate "تمدید" %} {% translate "سفارش" %} {{ line.item.renews.order.order_number|panel_digits }}{% if line.item.renews.expires_at %}{% translate "،" %} {% translate "پایان اشتراک" %}: {{ line.item.renews.expires_at|panel_jalali }}{% endif %}</span>{% endif %}</span>
+    <span class="order-queue-now">{% include "admin/orders/_state.html" with line=line only %}</span>
+    <span class="order-queue-needs">{% if line.needs %}<span>{{ line.needs }}</span>{% endif %}
+    {% if line.item.renews %}<span data-renews>{% translate "تمدید" %} {% translate "سفارش" %} {{ line.item.renews.order.order_number|panel_digits }}{% if line.item.renews.expires_at %}{% translate "،" %} {% translate "پایان اشتراک" %}: {{ line.item.renews.expires_at|panel_jalali }}{% endif %}</span>{% endif %}</span>
   </li>
 {% endfor %}
 </ul>
-{% if view.elsewhere %}<p class="order-queue-other">{% translate "محصول دیگر این سفارش" %}: <bdi>{{ view.elsewhere.product }}</bdi>{% translate "،" %} <span data-tone="{{ view.elsewhere.tone }}">{{ view.elsewhere.label }}</span></p>{% endif %}
+{% if view.rest %}<p class="order-queue-other">{% blocktranslate count number=view.rest with count=view.rest|panel_digits %}همراه با {{ count }} محصول دیگر{% plural %}همراه با {{ count }} محصول دیگر{% endblocktranslate %}{% if view.elsewhere %} (<bdi>{{ view.elsewhere.product }}</bdi>: <span data-tone="{{ view.elsewhere.tone }}">{{ view.elsewhere.label }}</span>){% endif %}</p>{% endif %}

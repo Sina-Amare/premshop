@@ -1,0 +1,6 @@
+{% load i18n %}{% comment %}A delivery: the form, and under it the rare turns, closed.{% endcomment %}
+<section class="panel-section" aria-labelledby="order-work-title">
+  <h3 id="order-work-title">{% translate "اطلاعات تحویل" %}</h3>
+  {% include "admin/orders/_delivery_form.html" with replaces=False %}
+</section>
+{% include "admin/orders/_turns.html" %}

@@ -25,7 +25,7 @@
     <div class="cart-layout checkout-signin">
       <section class="checkout-box checkout-login" data-checkout-login>
         <div class="checkout-login__body">
-        <h2>برای ثبت سفارش وارد شوید</h2>
+        <h2 class="checkout-login__title">برای ثبت سفارش وارد شوید</h2>
         <div role="status" aria-atomic="true" id="checkout-login-status" data-login-status></div>
         {% include 'storefront/notice_choices.html' only %}
         <template data-code-sending>{% include "accounts/_code_sending.html" with css="small auth-sent" to="شماره‌ی موبایل:" from="phone" digits=True only %}</template>
@@ -34,18 +34,19 @@
           <p class="small">اگر حساب کاربری ندارید، با همین شماره برایتان حساب می‌سازیم.</p>
           {% include 'accounts/_field.html' with field=phone_form.phone %}
           {% include 'accounts/_code_channel.html' with field=phone_form.channel %}
-          <button class="btn btn--primary" type="submit">دریافت کد ورود</button>
+          <button class="btn btn--primary btn--block" type="submit">دریافت کد ورود</button>
         </form>
         <div data-code-delivery hidden>{% include 'accounts/_code_delivery.html' %}</div>
         <p class="sr-only" role="status" data-code-said></p>
         <form method="post" action="{% url 'login-code-verify' %}" data-inline-code novalidate hidden>
           {% csrf_token %}<div class="field"><div class="otp__head"><label class="field__label" for="{{ code_form.code.id_for_label }}">{{ code_form.code.label }}</label><span class="otp__clock badge badge--time code-blank" aria-hidden="true" data-code-clock>{% include 'storefront/icon.html' with name='clock' only %}<span data-code-clock-text>۰۰:۰۰</span></span></div>{{ code_form.code }}{% include 'accounts/_code_cells.html' %}</div>
-          <button class="btn btn--primary" type="submit" data-code-submit>تأیید کد و ادامه</button>
+          <button class="btn btn--primary btn--block" type="submit" data-code-submit>تأیید کد و ادامه</button>
         </form>
         <form method="post" action="{% url 'login-code-resend' %}" data-inline-resend hidden>{% csrf_token %}<button class="btn btn--ghost" type="submit">ارسال دوباره‌ی کد</button></form>
         <form method="post" action="{% url 'login-code-resend' %}" id="sms-form" data-inline-sms hidden>{% csrf_token %}<input type="hidden" name="channel" value="sms"><button class="btn btn--ghost" type="submit">دریافت کد با پیامک</button></form>
         <button class="btn btn--ghost" type="button" data-inline-edit hidden>تغییر شماره</button>
         </div>
+        <div class="auth-stage" aria-hidden="true">{% include 'accounts/_shop_scene.html' %}</div>
       </section>
       <aside class="cart-summary checkout-preview" data-checkout-cart aria-label="سبد خرید">
         <div class="checkout-summary-heading"><h2>سبد خرید</h2><a class="cart-back" href="{% url 'cart' %}">ویرایش سبد خرید</a></div>
@@ -72,11 +73,11 @@
       <div class="checkout-fields">
         {% if purchase %}
         <section class="checkout-box" aria-labelledby="checkout-products"><h2 id="checkout-products">جزئیات سفارش</h2>
-          {% for line in purchase.lines %}
+          {% for line, renewed in lines %}
           <article class="checkout-item">
             <div class="checkout-item__head">
               <div class="checkout-preview__art" style="--brand: {{ line.plan.product.card_colour|default:'#737373' }}" aria-hidden="true">{% include 'catalog/_card_art.html' with product=line.plan.product %}</div>
-              <div class="checkout-item__name"><h3><bdi>{{ line.snapshot.name }}</bdi></h3><p><bdi>{{ line.snapshot.plan_title }}</bdi>{% if line.quantity > 1 %}، تعداد: {{ line.quantity|fa_digits }}{% endif %}</p></div>
+              <div class="checkout-item__name"><h3><bdi>{{ line.snapshot.name }}</bdi></h3><p><bdi>{{ line.snapshot.plan_title }}</bdi>{% if line.quantity > 1 %}، تعداد: {{ line.quantity|fa_digits }}{% endif %}</p>{% if renewed %}<span class="badge badge--progress">تمدید سفارش {{ renewed|fa_digits }}</span>{% endif %}</div>
               <div class="checkout-item__amount">{{ line.amount|price_html }}{% if line.quantity > 1 %}<small>هرکدام {{ line.price|price_html }}</small>{% endif %}</div>
             </div>
             <ul class="checkout-item__facts">
@@ -103,15 +104,15 @@
         <div class="checkout-code">{% include 'accounts/_field.html' with field=form.discount_code %}<button class="btn btn--secondary" type="submit" name="action" value="apply_discount" formnovalidate>اعمال کد تخفیف</button></div>
         {% if form.discount_code.value %}<button class="btn btn--ghost" type="submit" name="action" value="remove_discount" formnovalidate>حذف کد تخفیف</button>{% endif %}
         {% if quote %}
-          <dl class="checkout-totals"><div><dt>جمع کل</dt><dd>{{ quote.purchase.subtotal|price_html }}</dd></div>{% if quote.purchase.code %}<div><dt>تخفیف <bdi>{{ quote.purchase.code.code }}</bdi></dt><dd>{{ quote.purchase.discount|price_html }}</dd></div>{% endif %}</dl>
+          {% if quote.purchase.code %}<dl class="checkout-totals"><div><dt>جمع کل</dt><dd>{{ quote.purchase.subtotal|price_html }}</dd></div><div><dt>تخفیف <bdi>{{ quote.purchase.code.code }}</bdi></dt><dd>{{ quote.purchase.discount|price_html }}</dd></div></dl>{% endif %}
+          <p class="checkout-pay">{% include 'storefront/icon.html' with name='receipt' %}<span><strong>الان چیزی پرداخت نمی‌کنید.</strong> پس از ثبت سفارش، تا ۲۴ ساعت فرصت دارید مبلغ را با هماهنگی پشتیبانی در تلگرام بپردازید.</span></p>
           <div class="cart-cta{% if purchase.lines|length > 2 %} cart-cta--bar{% endif %}"><div class="cart-summary__grand"><div class="cart-summary__label">مبلغ نهایی سفارش</div><div class="cart-summary__total cart-money">{{ quote.purchase.total|price_html }}</div></div>
           <button class="btn btn--primary" type="submit" name="action" value="checkout">ثبت سفارش</button></div>
-          {% include 'storefront/notice.html' with tone='info' css='small' body='در این مرحله چیزی پرداخت نمی‌کنید. پس از ثبت سفارش، تا ۲۴ ساعت فرصت دارید مبلغ را با هماهنگی پشتیبانی در تلگرام بپردازید. از ساعت '|add:support.hours_range|add:' تحویل می‌دهیم.' only %}
-          {% for legal_page in legal_pages %}{% if legal_page.slug == 'terms' %}<p class="small"><a class="cart-back" href="{{ legal_page.get_absolute_url }}" target="_blank" rel="noopener">قوانین خرید</a></p>{% endif %}{% endfor %}
+          <div class="cart-summary__help"><p>{% include 'storefront/icon.html' with name='clock' %}<span>هر روز از ساعت {{ support.hours_range }} تحویل می‌دهیم.</span></p>{% for legal_page in legal_pages %}{% if legal_page.slug == 'terms' %}<a class="cart-summary__support" href="{{ legal_page.get_absolute_url }}" target="_blank" rel="noopener">{% include 'storefront/icon.html' with name='info' %}<span class="cart-summary__support-name">{{ legal_page.title }}</span></a>{% endif %}{% endfor %}</div>
         {% endif %}
       </aside>{% endif %}
     </form>
   {% endif %}
 </div>
 {% endblock %}
-{% block scripts %}<script src="{% static 'js/code-cells.js' %}" defer></script><script src="{% static 'js/notice.js' %}" defer></script><script src="{% static 'js/checkout.js' %}" defer></script>{% endblock %}
+{% block scripts %}<script src="{% static 'js/code-cells.js' %}" defer></script><script src="{% static 'js/notice.js' %}" defer></script><script src="{% static 'js/checkout.js' %}" defer></script>{% if not request.user.is_authenticated %}<script src="{% static 'js/shop-scene.js' %}" defer></script>{% endif %}{% endblock %}

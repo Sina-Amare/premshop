@@ -47,7 +47,7 @@ def test_the_page_says_which_payment_and_what_happens_then_the_press_does_it(ord
     number = to_panel_digits(order.order_number)
     for fact in (number, "buyer@example.test", "۴۰۰,۰۰۰ تومان", "TR-4417", "operator@example.test"):
         assert fact in body, fact
-    assert "تا ۲۴ ساعت منتظر پرداخت می‌ماند" in body and "دوباره بسته می‌شود" not in body
+    assert "تا ۲۴ ساعت در انتظار پرداخت می‌ماند" in body and "دوباره بسته می‌شود" not in body
     assert Payment.objects.get().status == "verified"  # looking changes nothing
     answer = client.post(url(payment), {"note": REASON}, follow=True)
     assert answer.redirect_chain[0][0].startswith(page(order))
@@ -57,7 +57,12 @@ def test_the_page_says_which_payment_and_what_happens_then_the_press_does_it(ord
     # The order's page: the payment that was undone and by whom, why in the history of each
     # product, and the way to a real one.
     assert "ثبت اشتباه" in body and "لغوکننده‌ی ثبت" in body
-    assert body.count(f"<bdi>ثبت پرداخت لغو شد</bdi> · <bdi>{REASON}</bdi>") == 2
+    # What one press did to both products is one row that names them.
+    history = body.split('class="order-moments"', 1)[1]
+    row = history.split("<strong>ثبت پرداخت لغو شد</strong>")
+    assert len(row) == 2
+    said = row[1].split("</li>", 1)[0]
+    assert REASON in said and "هر ۲ محصول" in said
     assert url(payment) not in body
     assert reverse("admin:orders_order_record_manual_payment", args=[order.pk]) in body
 
@@ -97,10 +102,11 @@ def test_a_missing_reason_is_asked_for_and_nothing_happens(order, operator):
     assert Payment.objects.get().status == "verified"
 
 
-def test_the_control_stays_and_its_page_says_why_when_it_is_too_late(order, operator):
+def test_the_control_goes_when_it_is_too_late_and_its_old_page_says_why(order, operator):
     payment, client = pay(order, operator), signed_in(operator)
-    deliver(order.items.first(), operator)
     assert url(payment) in client.get(page(order)).content.decode()
+    deliver(order.items.first(), operator)
+    assert url(payment) not in client.get(page(order)).content.decode()
     body = client.get(url(payment)).content.decode()
     assert "تحویل داده شده است" in body and 'name="note"' not in body
     answer = client.post(url(payment), {"note": REASON})

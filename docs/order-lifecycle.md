@@ -1,6 +1,6 @@
 # Order lifecycle
 
-How each `OrderItem` moves from placement to delivery, claim resolution or refund. Status lives on `OrderItem`, never on `Order`, whose headline state is derived via `apps/orders/status.py` ([ADR-0003](decisions/0003-order-status-on-item-seven-states.md)).
+Status lives on `OrderItem`, never on `Order`, whose headline state is derived via `apps/orders/status.py` ([ADR-0003](decisions/0003-order-status-on-item-seven-states.md)).
 
 ## Rules and concurrency
 
@@ -55,7 +55,7 @@ stateDiagram-v2
 | A7 | `AWAITING_INPUT` → `QUEUED` | Customer submits form input, or operator confirms receipt/resume | customer, operator |
 | A8 | `AWAITING_INPUT` → `CANCELLED` | Supply failure, or details missing on the timeout day | operator, system |
 | A9 | `DELIVERED` → `REPLACEMENT_REQUESTED` | Warranty claim, opened by the buyer or recorded by the operator | customer, operator |
-| A10a / A10b | `REPLACEMENT_REQUESTED` → `DELIVERED` | New delivery generation stored (`A10a`) or claim rejected with note (`A10b`) | operator |
+| A10a / A10b | `REPLACEMENT_REQUESTED` → `DELIVERED` | New delivery generation stored (`A10a`) or rejected with an answer (`A10b`) | operator |
 | A11 | `REPLACEMENT_REQUESTED` → `CANCELLED` | Unreplaceable covered claim | operator |
 | A12 | `CANCELLED` → `REFUNDED` | Bank transfer recorded against owed `Refund` | operator |
 | A13 | `CANCELLED` → `QUEUED` | Exact manual payment recorded after the sweep or the customer's cancel | operator |
@@ -64,7 +64,7 @@ stateDiagram-v2
 
 ### Every ordered pair
 
-Of the 49 ordered pairs of statuses, 15 transitions are built and 34 forbidden (`PP` `PENDING_PAYMENT`, `Q` `QUEUED`, `AI` `AWAITING_INPUT`, `DEL` `DELIVERED`, `RR` `REPLACEMENT_REQUESTED`, `CAN` `CANCELLED`, `REF` `REFUNDED`).
+Of 49 ordered pairs, 15 are built and 34 forbidden (`PP` `PENDING_PAYMENT`, `Q` `QUEUED`, `AI` `AWAITING_INPUT`, `DEL` `DELIVERED`, `RR` `REPLACEMENT_REQUESTED`, `CAN` `CANCELLED`, `REF` `REFUNDED`).
 
 | from \ to | PP | Q | AI | DEL | RR | CAN | REF |
 |---|---|---|---|---|---|---|---|
@@ -91,11 +91,11 @@ Reasons: `unpaid` (payment unverified), `paid` (its payment stays once delivered
 
 `undo_payment` (`A14`) works while every item still waits. The `undone` `Payment` stays and counts nowhere. The order returns to where that payment found it: unpaid with a new 24 hours, or closed again (`A3`) as of its first closing.
 
-`orders.clock.delivery_deadline` starts at the later of `paid_at` and first required-detail receipt (`input_received_at`). Purchased `delivery_hours` snap forward when they end outside Tehran's **10:00–20:00** support window, capped at **start + 48 hours**, even outside it ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)). `delay_supply` extends an unpaused `QUEUED` deadline (from now once late) by 1–72 hours with a required note.
+`orders.clock.delivery_deadline` starts at the later of `paid_at` and first required-detail receipt (`input_received_at`). Purchased `delivery_hours` ending outside Tehran's **10:00–20:00** support window snap forward, capped at **start + 48 hours**, even outside it ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)). `delay_supply` extends an unpaused `QUEUED` deadline (from now once late) by 1–72 hours with a required note.
 
 ## Input requests, timeout ladder and holiday
 
-`request_input` is `A4`; `receive_input`, `resume_input` and the customer's `submit_customer_input` (non-Telegram email/username policies) are `A7`. First receipt computes `due_at`; later requests set `sla_paused_at`, and resumption adds the paused duration and snaps into `10:00–20:00` Tehran without the 48h cap. Paused clocks hide deadlines from customer pages.
+`request_input` is `A4`, with an optional line for the customer (`input_question`); `receive_input`, `resume_input` (may save one sent on Telegram, never a password) and the customer's `submit_customer_input` (non-Telegram email/username policies) are `A7`. First receipt computes `due_at`; later requests set `sla_paused_at`, and resumption adds the paused duration and snaps into `10:00–20:00` Tehran without the 48h cap. Paused clocks hide deadlines from customer pages.
 
 **Input-timeout ladder ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)):** Anchored to the episode's `input_requested_at` and never paused by holidays (`OrderItem.input_notice` tracks steps; `climb_input_ladder` acts 10:00–20:00 Tehran):
 - **+48 hours:** `input_reminder` naming the 20th Tehran day as the last.
@@ -103,15 +103,15 @@ Reasons: `unpaid` (payment unverified), `paid` (its payment stays once delivered
 - **Day 14 Tehran:** `input_final_warning`, storing `input_cancel_on`: day 21, or 7 days after a late warning.
 - **That day from 19:00:** cancelled (`A8`) for `input_timeout`, with a system `Refund` (`created_by = NULL`) and its unit back in stock.
 
-**Holiday (`orders.holiday`):** An open `Holiday` row (`holiday_one_open`) stops all running `QUEUED` clocks (`sla_paused_at`), starts newly paid/resumed clocks stopped, closes new checkouts but keeps carts, blocks `delay_supply`, and permits delivery. Ending the holiday shifts stopped deadlines forward once via `resumed_deadline`.
+**Holiday (`orders.holiday`):** An open `Holiday` row (`holiday_one_open`) stops all `QUEUED` clocks (`sla_paused_at`), closes checkout but keeps carts, blocks `delay_supply`, and permits delivery. Its end shifts stopped deadlines forward once (`resumed_deadline`).
 
 ## Delivery, warranty claims and retention
 
-`deliver_item` (`A5`) stores a `Delivery` with up to six encrypted `DeliveryField` lines, optional encrypted `note`, `expires_at` (required for full-period warranties, freezing `warranty_ends_on` and `first_expires_on`) and `actual_cost`. An early renewal's warranty and refund days start after the old period (`period_first_day`); claims open at delivery. A double submit warns that its values were not saved.
+`deliver_item` (`A5`) stores a `Delivery` with up to six encrypted `DeliveryField` lines, optional encrypted `note`, `expires_at` (required for full-period warranties, freezing `warranty_ends_on` and `first_expires_on`) and `actual_cost`. An early renewal's warranty and refund days start after the old period (`period_first_day`); claims open at delivery. A double submit warns its values were not saved.
 
-**Warranty claims (`A9`):** A buyer (`open_customer_claim`) may claim `details_failed` within 48 hours of the current delivery (with `subscription_mismatch` too when the item is dated), `stopped_early` through the frozen `warranty_ends_on`, and `other` only while one of those is open; `other` requires encrypted buyer text up to 1,000 chars in `ClaimDetail`, plus an optional Telegram handle. The operator (`open_claim`) records a reported claim with no time window: `details_failed`, `stopped_early` on a dated or covered item, `subscription_mismatch` on a dated one, never `other`. `replace_delivery` (`A10a`) appends a new `Delivery` generation and adds extra supply cost without extending `warranty_ends_on`; `reject_claim` (`A10b`) records a note.
+**Warranty claims (`A9`):** A buyer (`open_customer_claim`) may claim `details_failed` within 48 hours of the current delivery (with `subscription_mismatch` too when the item is dated), `stopped_early` through the frozen `warranty_ends_on`, and `other` only while one of those is open; `other` requires encrypted buyer text up to 1,000 chars in `ClaimDetail`, plus an optional Telegram handle. The operator (`open_claim`) records a reported claim with no time window, never `other`. `replace_delivery` (`A10a`) appends a `Delivery` generation and its cost without extending `warranty_ends_on`; `reject_claim` (`A10b`) needs an encrypted `answer` for the customer. Its private event note is never empty and a replacement's always is: that tells them apart after retention. A second, different request is refused.
 
-**Retention ([ADR-0007](decisions/0007-credential-encryption-key-escrow-retention.md)):** Daily `delete_expired_details` wipes encrypted deliveries, notes, `customer_input` and `ClaimDetail` 30 Tehran days after the later of `expires_at` and warranty end (at least 30 days after each replacement, 30 days after undelivered cancellation, never under an open claim or an undelivered renewal).
+**Retention ([ADR-0007](decisions/0007-credential-encryption-key-escrow-retention.md)):** Daily `delete_expired_details` wipes encrypted deliveries, notes, `customer_input` and `ClaimDetail` 30 Tehran days after the later of `expires_at` and warranty end (at least 30 after each replacement, 30 after undelivered cancellation, a claim's words 30 after the claim, never under an open claim or an undelivered renewal).
 
 ## Paid cancellation, refunds and reconciliation
 
@@ -131,4 +131,6 @@ Each order stores an encrypted 12-character `OrderSupportIdentifier`, shown to i
 
 `OrderItemEvent` drives the full staff history and the customer/tracking timeline (without retention wipes and holiday rows). Commit callbacks and minute discovery enqueue `purchase_confirmation`, `payment_confirmed`, `payment_undone`, `input_requested`, `input_reminder`, `input_final_warning`, `delivery_completed`, `customer_claim` (operator email), `replacement_rejected`, `supply_delayed`, `item_cancelled` (outdated ones are dropped), `item_refunded`, `refund_returned` and `renewal_reminder` ([ADR-0010](decisions/0010-event-log-and-notification-outbox.md)).
 
-**Customer delivery access:** Order pages render only field titles and masks until a code confirms the browser session for 10 minutes (`apps/orders/proof.py`). `web` sends the 6-digit code synchronously to the order's email (`OrderEmailRecovery` overrides `placement_email` when recovered) or by SMS to `placement_phone` — **SMS only while the account's current `User.phone` still matches a non-empty `order.placement_phone`** ([ADR-0031](decisions/0031-sign-in-by-phone.md)). Reveal requires `DELIVERED` or `REPLACEMENT_REQUESTED`, uses POST, logs a `customer` `CredentialAccessLog` row before decrypting, and disables caching and compression. `manage.py recover_order_email` replaces a lost order email once a code sent to the unchanged pre-order Telegram link is confirmed.
+**Customer delivery access:** Order pages render only field titles and masks until a code confirms the browser session for 10 minutes (`apps/orders/proof.py`). `web` sends the 6-digit code synchronously to the order's email (`OrderEmailRecovery` overrides `placement_email` when recovered) or by SMS to `placement_phone` — **SMS only while the account's current `User.phone` still matches a non-empty `order.placement_phone`** ([ADR-0031](decisions/0031-sign-in-by-phone.md)). Reveal requires `DELIVERED` or `REPLACEMENT_REQUESTED`, answers on the order page itself, uses POST, logs a `customer` `CredentialAccessLog` row before decrypting, and disables caching and compression. `manage.py recover_order_email` replaces a lost order email once a code sent to the unchanged pre-order Telegram link is confirmed.
+
+**The customer's order page** has four sections: `#order-delivery`, `#order-requests`, `#order-purchase`, `#order-tracking`. A rejection leads it for 7 days. A review needs a delivered item without an open request. Refunds' card digits and bank references stay in the panel; public tracking shows no money, lateness or unit count.

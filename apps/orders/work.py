@@ -221,7 +221,7 @@ def order_jobs(tiles: Iterable[Mapping[str, Any]]) -> list[Job]:
         ),
         (
             "unpaid",
-            ngettext("سفارش منتظر پرداخت", "سفارش منتظر پرداخت", count("unpaid")),
+            ngettext("سفارش در انتظار پرداخت", "سفارش در انتظار پرداخت", count("unpaid")),
             _("مشاهده"),
             "",
             0,

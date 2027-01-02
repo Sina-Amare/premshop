@@ -1,0 +1,13 @@
+{% load fa %}{% if renewals or renewals_over %}<section class="order-renewals" id="order-renew" aria-labelledby="order-renew-title">
+<h2 class="sr-only" id="order-renew-title">تمدید اشتراک</h2>
+{% for item, last_day in renewals %}<form class="order-renew" id="renew-{{ item.pk }}" method="post" action="{% url 'cart-renew' item.pk %}">{% csrf_token %}
+{% include "orders/_art.html" with product=item.plan.product only %}
+<div class="order-renew__facts"><h3 id="renew-name-{{ item.pk }}">تمدید <bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi></h3>{% if last_day %}<p>تا پایان {{ last_day|jalali }} می‌توانید تمدید کنید.</p>{% elif item.expires_at %}<p>پایان اشتراک: {{ item.expires_at|jalali }}</p>{% endif %}</div>
+<button class="btn btn--primary" type="submit" aria-describedby="renew-name-{{ item.pk }}">تمدید</button>
+</form>{% endfor %}
+{% for item in renewals_over %}<div class="order-renew" id="renew-{{ item.pk }}">
+{% include "orders/_art.html" with product=item.plan.product only %}
+<div class="order-renew__facts"><h3 id="renew-name-{{ item.pk }}"><bdi>{{ item.product_snapshot.name }}</bdi>، <bdi>{{ item.product_snapshot.plan_title }}</bdi></h3><p>{{ renewal_over }}</p></div>
+<a class="btn btn--secondary" aria-describedby="renew-name-{{ item.pk }}" href="{{ item.plan.product.get_absolute_url }}">خرید اشتراک جدید</a>
+</div>{% endfor %}
+</section>{% endif %}

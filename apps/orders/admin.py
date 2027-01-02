@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
-from datetime import datetime, timedelta
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from urllib.parse import urlsplit
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.utils import unquote
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied, ValidationError
 from django.db.models import (
     Case,
@@ -24,10 +25,13 @@ from django.db.models import (
     Q,
     QuerySet,
     Subquery,
+    TextField,
     Value,
     When,
 )
 from django.db.models.fields.json import KeyTextTransform
+from django.db.models.functions import Cast, Length
+from django.db.models.lookups import GreaterThan
 from django.http import (
     Http404,
     HttpRequest,
@@ -42,7 +46,7 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html, format_html_join
-from django.utils.translation import gettext, ngettext, pgettext_lazy
+from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.debug import sensitive_post_parameters
 from unfold.admin import ModelAdmin
@@ -65,14 +69,13 @@ from apps.core.panel_dates import PanelDateField
 from apps.core.panel_links import page_address, read_return_to, with_return_to
 from apps.core.ratelimit import client_ip
 from apps.core.templatetags.fa import panel_name
-from apps.orders import holiday, panel_steps, supply
+from apps.orders import holiday, order_page, panel_steps, supply
 from apps.orders import report as order_report
-from apps.orders import status as order_status
 from apps.orders.access_log_admin import AccessLogAdmin
 from apps.orders.discount_admin import DiscountAdmin
 from apps.orders.models import (
-    ClaimDetail,
     CredentialAccessLog,
+    Delivery,
     DiscountCode,
     Holiday,
     Order,
@@ -85,10 +88,11 @@ from apps.orders.review_admin import ReviewAdmin
 from apps.orders.selectors import grouped_items, item_numbers
 from apps.orders.services import (
     DELIVERY_LINES,
+    ITEM_MOVED,
     MAX_DELAY_HOURS,
     PAID_CANCELLATIONS,
-    DeliveryContent,
     DeliveryLine,
+    can_correct_input,
     cancel_paid_item,
     cancel_unpaid_order,
     delay_supply,
@@ -98,8 +102,6 @@ from apps.orders.services import (
     input_escalation_cutoff,
     match_support_token,
     open_claim,
-    operator_claim_reasons,
-    parse_support_token,
     receive_input,
     refund_amount,
     reject_claim,
@@ -109,6 +111,7 @@ from apps.orders.services import (
     reveal_claim_detail,
     reveal_customer_input,
     reveal_delivery,
+    support_tokens,
     unpaid_cancellation_refusal,
 )
 from apps.orders.work import expiry_check, order_jobs, stopped_jobs, unmatched_job
@@ -119,12 +122,6 @@ admin.site.register(Review, ReviewAdmin)
 admin.site.register(DiscountCode, DiscountAdmin)
 admin.site.register(CredentialAccessLog, AccessLogAdmin)
 
-# Which product and plan an item row is about, read from the purchase record in
-# the same query. An annotation, so no OrderItem is built and the encrypted
-# input is never selected.
-_ITEM_NAME = KeyTextTransform("name", "order_item__product_snapshot")
-_ITEM_PLAN = KeyTextTransform("plan_title", "order_item__product_snapshot")
-
 _QUEUE_STATES = {
     "unpaid": OrderItem.Status.PENDING_PAYMENT,
     "queued": OrderItem.Status.QUEUED,
@@ -132,7 +129,7 @@ _QUEUE_STATES = {
     "claims": OrderItem.Status.REPLACEMENT_REQUESTED,
 }
 # What each tab's oldest work is measured by.
-_QUEUE_ORDER = {"queued": "due_at", "waiting": "input_requested_at", "claims": "delivered_at"}
+_QUEUE_ORDER = {"waiting": "input_requested_at", "claims": "claimed_at"}
 
 
 def _owes_refund() -> Exists:
@@ -185,7 +182,7 @@ def queue_overview(user: Any) -> list[dict[str, Any]]:
         ("queued", _("در صف تحویل"), "progress", f"{queue}?tab=queued"),
         ("claims", _("درخواست تعویض"), "progress", f"{queue}?tab=claims"),
         ("waiting", _("منتظر اطلاعات مشتری"), "attention", f"{queue}?tab=waiting"),
-        ("unpaid", _("منتظر پرداخت"), "attention", f"{queue}?tab=unpaid"),
+        ("unpaid", _("در انتظار پرداخت"), "attention", f"{queue}?tab=unpaid"),
     ]
     if user.has_perm("payments.view_refund"):
         tiles.append(
@@ -234,7 +231,7 @@ def queue_tab(request: HttpRequest) -> str:
 # What the first row of each tab is, and what an empty tab means.
 _TAB_HINTS = {
     "queued": _("نزدیک‌ترین مهلت تحویل بالای فهرست است."),
-    "claims": _("قدیمی‌ترین تحویل بالای فهرست است."),
+    "claims": _("قدیمی‌ترین درخواست بالای فهرست است."),
     "refunds": _("قدیمی‌ترین بازپرداخت بالای فهرست است."),
     "waiting": _("قدیمی‌ترین درخواست اطلاعات بالای فهرست است."),
     "unpaid": _("نزدیک‌ترین پایان مهلت پرداخت بالای فهرست است."),
@@ -246,7 +243,7 @@ _TAB_EMPTY = {
     "claims": _("درخواست تعویضی باز نیست"),
     "refunds": _("بازپرداختی در انتظار واریز نیست"),
     "waiting": _("هیچ سفارشی منتظر اطلاعات مشتری نیست"),
-    "unpaid": _("هیچ سفارشی منتظر پرداخت نیست"),
+    "unpaid": _("هیچ سفارشی در انتظار پرداخت نیست"),
     "renewals": _("تمدیدی در انتظار تحویل نیست"),
     "all": _("هنوز سفارشی ثبت نشده است"),
 }
@@ -256,7 +253,7 @@ _NEXT_ORDER = {
     "claims": _("درخواست تعویض بعدی"),
     "refunds": _("بازپرداخت بعدی"),
     "waiting": _("سفارش بعدی منتظر اطلاعات"),
-    "unpaid": _("سفارش بعدی منتظر پرداخت"),
+    "unpaid": _("سفارش بعدی در انتظار پرداخت"),
     "renewals": _("تمدید بعدی"),
 }
 # The lists that hold unpaid orders, where it matters that nothing cancels them.
@@ -269,14 +266,21 @@ def _is_order_list(address: str) -> bool:
     return urlsplit(address).path == reverse("admin:orders_order_changelist")
 
 
-def _claimed_at() -> Subquery:
-    """When the open claim was made: how long a customer has waited for a replacement."""
+def _open_request(field: str) -> Subquery:
+    """A fact of the product's last replacement request, which is the open one while it waits."""
     return Subquery(
         OrderItemEvent.objects.filter(
             order_item=OuterRef("pk"), to_status=OrderItem.Status.REPLACEMENT_REQUESTED
         )
         .order_by("-pk")
-        .values("created_at")[:1]
+        .values(field)[:1]
+    )
+
+
+def _with_facts(items: QuerySet[OrderItem]) -> QuerySet[OrderItem]:
+    """When and why a replacement was asked for, which a product's own row does not hold."""
+    return items.annotate(
+        claimed_at=_open_request("created_at"), claim_reason=_open_request("claim_reason")
     )
 
 
@@ -317,9 +321,16 @@ def _tab_orders(queryset: QuerySet[Order], tab: str) -> QuerySet[Order]:
         ).order_by(
             F("running_first").asc(nulls_last=True), F("paused_first").asc(nulls_last=True), "pk"
         )
-    return queryset.annotate(
-        queue_first=Min(f"items__{_QUEUE_ORDER[tab]}", filter=Q(items__status=state))
-    ).order_by(F("queue_first").asc(nulls_last=True), "pk")
+    # Each order once, by the product that has waited longest.
+    first = (
+        OrderItem.objects.filter(order_id=OuterRef("pk"), status=state)
+        .annotate(claimed_at=_open_request("created_at"))
+        .order_by(F(_QUEUE_ORDER[tab]).asc(nulls_last=True))
+        .values(_QUEUE_ORDER[tab])[:1]
+    )
+    return queryset.annotate(queue_first=Subquery(first)).order_by(
+        F("queue_first").asc(nulls_last=True), "pk"
+    )
 
 
 def _tab_items(items: QuerySet[OrderItem], tab: str) -> QuerySet[OrderItem]:
@@ -387,19 +398,13 @@ _LINE_TITLES = (
 )
 
 
-def _open_claim(item: OrderItem) -> OrderItemEvent | None:
-    """The replacement request this product waits on, with its reason and note."""
-    return (
-        item.events.filter(to_status=OrderItem.Status.REPLACEMENT_REQUESTED).order_by("-pk").first()
-    )
-
-
-# Each form asks for its note under a name of its own, so its refusal uses that name.
-_NOTE_MISSING = {
-    "claim": _("یادداشت را بنویسید."),
-    "reject": _("دلیل رد درخواست را بنویسید."),
-    "delay": _("دلیل تأخیر را بنویسید."),
-    "cancel": _("توضیح لغو را بنویسید."),
+# Each form asks for its words under a name of its own, so its refusal uses that name.
+_WORDS_MISSING = {
+    "claim": ("note", _("یادداشت را بنویسید.")),
+    "reject": ("answer", _("برای مشتری بنویسید چرا درخواست را رد می‌کنید.")),
+    "delay": ("note", _("دلیل تأخیر را بنویسید.")),
+    "cancel": ("note", _("توضیح لغو را بنویسید.")),
+    "request": ("question", _("برای مشتری بنویسید چه چیزی را درست کند.")),
 }
 
 
@@ -409,14 +414,31 @@ def _unfilled(action: str, typed: dict[str, str]) -> dict[str, Any]:
     wrong: dict[str, Any] = {}
     if action == "claim" and not typed["reason"]:
         wrong["reason"] = _("یکی از دلیل‌ها را انتخاب کنید.")
-    hours = to_latin_digits(typed["hours"]).strip()
+    hours = to_latin_digits(typed.get("hours", "")).strip()
     if action == "delay" and not (
         re.fullmatch(r"[0-9]{1,3}", hours) and 1 <= int(hours) <= MAX_DELAY_HOURS
     ):
-        wrong["hours"] = _("تأخیر را به ساعت بنویسید، از ۱ تا ۷۲.")
-    if not typed["note"].strip():
-        wrong["note"] = _NOTE_MISSING[action]
+        wrong["hours"] = _("مهلت جدید تحویل را انتخاب کنید.")
+    box, missing = _WORDS_MISSING.get(action, ("", ""))
+    if box and not typed[box].strip():
+        wrong[box] = missing
     return wrong
+
+
+def _drawn_at(request: HttpRequest) -> datetime | None:
+    """When the page that offered the new delivery times was drawn. A late product's times count
+    from then, so the time that was chosen is the time that is recorded."""
+    try:
+        return datetime.fromtimestamp(float(request.POST.get("drawn_at", "")), tz=UTC)
+    except ValueError, OverflowError, OSError:
+        return None
+
+
+def _expected(request: HttpRequest) -> int:
+    try:
+        return int(request.POST.get("expected_event_id", ""))
+    except ValueError:
+        raise ValidationError(ITEM_MOVED) from None
 
 
 class DeliveryForm(forms.Form):
@@ -494,7 +516,13 @@ class DeliveryForm(forms.Form):
             ]
             empty = empty and len(missing) == 2
             if len(missing) == 1:
-                self.add_error(missing[0], _("در هر سطر، عنوان و مقدار را وارد کنید."))
+                # The title may be one the form came with, so clearing it is a way out too.
+                said = (
+                    _("مقدار را بنویسید، یا اگر این سطر لازم نیست عنوانش را پاک کنید.")
+                    if missing[0] == names[1]
+                    else _("عنوان را بنویسید، یا اگر این سطر لازم نیست مقدارش را پاک کنید.")
+                )
+                self.add_error(missing[0], said)
         if empty:
             self.add_error("title_0", _("دست‌کم یک سطر اطلاعات تحویل بنویسید."))
 
@@ -537,7 +565,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
 
     change_form_template = "admin/orders/order/change_form.html"
     change_list_template = "admin/orders/order/change_list.html"
-    list_display = ("number", "customer", "queue_work", "amount", "placed", "next_action")
+    list_display = ("number", "customer", "queue_work", "next_action")
     list_per_page = 25
     list_max_show_all = 0
     show_full_result_count = False
@@ -631,14 +659,14 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             return HttpResponseNotAllowed(["GET", "POST"])
         outcome, order = "", None
         if request.method == "POST":
-            token = parse_support_token(request.POST.get("support_token", ""))
-            if token is None:
+            tokens = support_tokens(request.POST.get("support_token", ""))
+            if not tokens:
                 outcome = "invalid"
             else:
                 try:
                     order = find_support_order(
                         actor=cast(User, request.user),
-                        token=token,
+                        tokens=tokens,
                         orders=self.get_queryset(request),
                     )
                 except ImproperlyConfigured:
@@ -833,11 +861,10 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
         if not self.has_view_permission(request, order):
             raise PermissionDenied
+        typed = request.POST.get("support_token", "")
         try:
             matched = match_support_token(
-                order_id=order.pk,
-                actor=cast(User, request.user),
-                support_token=request.POST.get("support_token", ""),
+                order_id=order.pk, actor=cast(User, request.user), support_token=typed
             )
         except ImproperlyConfigured, OrderSupportIdentifier.DoesNotExist:
             matched = None
@@ -851,6 +878,8 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "order": order,
                 "title": _("بررسی شناسه‌ی پشتیبانی"),
                 "matched": matched,
+                # Nothing to compare is no mismatch: the customer may be the right one.
+                "unread": not support_tokens(typed),
             },
             status=503 if matched is None else 200,
         )
@@ -858,6 +887,8 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         response["X-Robots-Tag"] = "noindex, nofollow"
         return response
 
+    # An address the customer sent by chat; kept out of error reports like a password.
+    @method_decorator(sensitive_post_parameters("question", "corrected"))
     def input_action_view(
         self, request: HttpRequest, order_id: int, item_id: int, action: str
     ) -> HttpResponse:
@@ -877,33 +908,22 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         if not self.has_view_permission(request, order):
             raise PermissionDenied
         get_object_or_404(OrderItem.objects.only("pk"), pk=item_id, order_id=order_id)
+        typed = {name: request.POST.get(name, "") for name in ("question", "corrected")}
+        # The box of each form, and the service's word for it.
+        words = {"request": ["question"], "resume": ["corrected"]}.get(action, [])
+        wrong = _unfilled(action, typed)
         try:
-            try:
-                expected = int(request.POST.get("expected_event_id", ""))
-            except ValueError:
-                raise ValidationError(
-                    _("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید.")
-                ) from None
+            if wrong:
+                raise ValidationError(list(wrong.values()))
             service(
                 order_id=order_id,
                 item_id=item_id,
                 actor=cast(User, request.user),
-                expected_event_id=expected,
+                expected_event_id=_expected(request),
+                **{name: typed[name] for name in words},
             )
         except ValidationError as error:
-            return render(
-                request,
-                "admin/orders/input_action_error.html",
-                {
-                    **self.admin_site.each_context(request),
-                    **self._ways(request, order.pk),
-                    "opts": self.opts,
-                    "order": order,
-                    "title": _("اطلاعات فعال‌سازی"),
-                    "error": " ".join(error.messages),
-                },
-                status=400,
-            )
+            return self._refused(request, order_id, item_id, action, error, wrong, typed)
         self.message_user(
             request,
             (
@@ -913,10 +933,10 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             ),
             messages.SUCCESS,
         )
-        return self._to_order(request, order_id)
+        return self._to_order(request, order_id, item_id)
 
     # A claim note may quote an account detail; keep it out of error reports.
-    @method_decorator(sensitive_post_parameters("note"))
+    @method_decorator(sensitive_post_parameters("note", "answer"))
     def item_action_view(
         self, request: HttpRequest, order_id: int, item_id: int, action: str
     ) -> HttpResponse:
@@ -929,13 +949,13 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             raise PermissionDenied
         if request.method == "GET":
             # A refused form stands at this address, and a sign-in leads back to it.
-            return self._to_order(request, order_id)
+            return self._to_order(request, order_id, item_id)
         if request.method != "POST":
             return HttpResponseNotAllowed(["GET", "POST"])
         actions: dict[str, tuple[Callable[..., OrderItem], Any]] = {
             "claim": (open_claim, _("درخواست تعویض ثبت شد.")),
             "reject": (reject_claim, _("درخواست تعویض رد شد.")),
-            "delay": (delay_supply, _("تأخیر ثبت شد و مهلت تحویل عقب رفت.")),
+            "delay": (delay_supply, _("تأخیر ثبت شد. مهلت جدید تحویل: %(due)s")),
             "cancel": (cancel_paid_item, _("خرید این محصول لغو شد.")),
         }
         if action not in actions:
@@ -946,58 +966,39 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
         if not self.has_view_permission(request, order):
             raise PermissionDenied
-        item = self._delivery_item(order_id, item_id)
-        changes: dict[str, Any] = {}
-        typed = {name: request.POST.get(name, "") for name in ("hours", "reason", "note")}
+        item = get_object_or_404(
+            OrderItem.objects.only("pk", "plan_id"), pk=item_id, order_id=order_id
+        )
+        typed = {name: request.POST.get(name, "") for name in ("hours", "reason", "answer", "note")}
         wrong = _unfilled(action, typed)
-        # The box the refused form opens at: the first wrong one, else its first.
-        focus = next(iter(wrong), {"claim": "reason", "delay": "hours"}.get(action, "note"))
+        changes: dict[str, Any] = {}
         try:
             if wrong:
                 raise ValidationError(list(wrong.values()))
-            try:
-                expected = int(request.POST.get("expected_event_id", ""))
-            except ValueError:
-                raise ValidationError(
-                    _("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید.")
-                ) from None
             if action == "delay":
                 changes["hours"] = int(to_latin_digits(typed["hours"]))
-            if action in ("claim", "cancel"):
+                changes["at"] = _drawn_at(request)
+            elif action == "reject":
+                changes["answer"] = typed["answer"]
+            else:
                 changes["reason"] = typed["reason"]
-            service(
+            changed = service(
                 order_id=order_id,
                 item_id=item_id,
                 actor=cast(User, request.user),
-                expected_event_id=expected,
+                expected_event_id=_expected(request),
                 note=typed["note"],
                 **changes,
             )
         except ValidationError as error:
-            # The same page with this form open and what was typed still in it.
-            item = self._delivery_item(order_id, item_id)
-            mode, event_id = self._delivery_mode(item), self._last_event(item)
-            return self._delivery_page(
-                request,
-                order,
-                item,
-                mode,
-                event_id,
-                self._delivery_form(item, mode, event_id, None),
-                refused={
-                    "action": action,
-                    "message": " ".join(error.messages),
-                    "focus": focus,
-                    "wrong": wrong,
-                    **typed,
-                },
-            )
+            return self._refused(request, order_id, item_id, action, error, wrong, typed)
+        if action == "delay":
+            done = done % {"due": panel_moment(cast(datetime, changed.due_at))}
         self.message_user(request, done, messages.SUCCESS)
         if typed["reason"] == OrderItem.CancelReason.SUPPLY_FAILURE:
             self._say_it_is_still_sold(request, item.plan_id)
-        if action in ("reject", "cancel"):
-            return self._to_order(request, order_id)
-        return redirect(panel_steps.deliver_url(item, read_return_to(request)))
+        # A request the operator filed is usually answered at once with the right details.
+        return self._to_order(request, order_id, item_id, answer="new" if action == "claim" else "")
 
     @method_decorator(sensitive_post_parameters("note"))
     def cancel_unpaid_view(self, request: HttpRequest, order_id: int) -> HttpResponse:
@@ -1008,28 +1009,23 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
         if not self.has_view_permission(request, order):
             raise PermissionDenied
-        return self._reason_page(
-            request,
-            order,
-            lambda note: cancel_unpaid_order(
-                order_id=order.pk, actor=cast(User, request.user), note=note
-            ),
-            title=_("لغو سفارش"),
-            text=_("اگر مشتری پول را خارج از درگاه فرستاده است، لغو نکنید و پرداخت را ثبت کنید."),
-            closed=unpaid_cancellation_refusal(order.items.all()),
-            facts=[
-                (_("جمع نهایی سفارش"), panel_toman(order.total_amount)),
-                (_("مهلت پرداخت"), panel_moment(order.unpaid_expires_at)),
-            ],
-            label=_("دلیل لغو"),
-            missing=_("دلیل لغو را بنویسید."),
-            effects=_(
-                "لغو برگشت ندارد و دیگر نمی‌توانید برای این سفارش پرداخت ثبت کنید. اگر بعداً پولی"
-                " برایش رسید، آن را در پول‌های بلاتکلیف ثبت کنید. اگر ایمیل یا تلگرام مشتری را داشته"
-                " باشیم، به او خبر می‌دهیم."
-            ),
-            done=_("سفارش لغو شد."),
-        )
+        if request.method == "GET":
+            if closed := unpaid_cancellation_refusal(order.items.all()):
+                self.message_user(request, closed, messages.WARNING)
+                return self._to_order(request, order.pk)
+            return self._order_page(request, order, opened="cancel_order")
+        note = request.POST.get("note", "")
+        wrong = {} if note.strip() else {"note": _("دلیل لغو را بنویسید.")}
+        try:
+            if wrong:
+                raise ValidationError(list(wrong.values()))
+            cancel_unpaid_order(order_id=order.pk, actor=cast(User, request.user), note=note)
+        except ValidationError as error:
+            return self._refused(
+                request, order.pk, None, "cancel_order", error, wrong, {"note": note}
+            )
+        self.message_user(request, _("سفارش لغو شد."), messages.SUCCESS)
+        return self._to_order(request, order.pk)
 
     def _reason_page(
         self,
@@ -1115,10 +1111,12 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             }
         elif target == "claim_detail":
             template, title = "admin/orders/claim_detail_reveal.html", _("توضیح مشتری")
+            claim_id = self._asked_request(request, item)
             context = {
+                "claim_id": claim_id,
                 "detail": reveal_claim_detail(
-                    order_id=order_id, item_id=item_id, actor=actor, ip=ip
-                )
+                    order_id=order_id, item_id=item_id, actor=actor, ip=ip, claim_id=claim_id
+                ),
             }
         else:
             template, title = "admin/orders/input_reveal.html", _("اطلاعات فعال‌سازی")
@@ -1133,7 +1131,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 template,
                 {
                     **self.admin_site.each_context(request),
-                    **self._ways(request, order_id, item if target != "delivery" else None),
+                    **self._ways(request, order_id, item_id),
                     **context,
                     "title": title,
                     "order": order,
@@ -1143,6 +1141,15 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 },
             )
         )
+
+    @staticmethod
+    def _asked_request(request: HttpRequest, item: OrderItem) -> int:
+        """The replacement request whose words are asked for: the one named, else the last."""
+        named = request.POST.get("claim", "")
+        if named.isascii() and named.isdigit() and len(named) <= 18:
+            return int(named)
+        last = item.events.filter(to_status=OrderItem.Status.REPLACEMENT_REQUESTED)
+        return last.order_by("-pk").values_list("pk", flat=True).first() or 0
 
     @method_decorator(sensitive_post_parameters())
     def deliver_view(self, request: HttpRequest, order_id: int, item_id: int) -> HttpResponse:
@@ -1157,21 +1164,29 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
         if not self.has_view_permission(request, order):
             raise PermissionDenied
-        item = self._delivery_item(order_id, item_id)
-        event_id = self._last_event(item)
-        mode = self._delivery_mode(item)
-        form = self._delivery_form(
-            item, mode, event_id, request.POST if request.method == "POST" else None
+        item = get_object_or_404(
+            OrderItem.objects.defer("customer_input").select_related("plan"),
+            pk=item_id,
+            order_id=order_id,
         )
-        step, preview, error = request.POST.get("step", ""), None, ""
-        can_deliver = mode in ("deliver", "replace")
-        if request.method == "POST" and form.is_valid():
+        if request.method == "GET":
+            return self._order_page(request, order, item_id=item_id, only_with_work=True)
+        # deliver (A5) and replace (A10a) are separate services; the address only chooses which
+        # one this item's status allows.
+        mode = {
+            OrderItem.Status.QUEUED: "deliver" if holiday.clock_allows_delivery(item) else "",
+            OrderItem.Status.REPLACEMENT_REQUESTED: "replace",
+        }.get(cast(OrderItem.Status, item.status), "")
+        event_id = item.events.order_by("-pk").values_list("pk", flat=True).first()
+        form = self._delivery_form(item, mode, event_id, request.POST)
+        step, preview, refusal = request.POST.get("step", ""), None, ""
+        if not mode and (step != "confirm" or not form.is_valid()):
+            refusal = str(_("الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید."))
+        elif form.is_valid():
             content = form.cleaned_data["content"]
-            if step == "preview" and not can_deliver:
-                error = str(_("الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید."))
-            elif step == "preview" and form.cleaned_data["expected_event_id"] != event_id:
-                # A preview of a page the item has moved past would only be refused at confirm.
-                error = str(_("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
+            # Without a mode the service refuses it, and says what became of the product.
+            if mode and form.cleaned_data["expected_event_id"] != event_id:
+                refusal = str(ITEM_MOVED)
             elif step == "preview":
                 preview = content
             elif step == "confirm":
@@ -1190,7 +1205,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                     else:
                         deliver_item(**shared, actual_cost=form.cleaned_data["actual_cost"])
                 except ValidationError as failure:
-                    error = " ".join(failure.messages)
+                    refusal = " ".join(failure.messages)
                 else:
                     self.message_user(
                         request,
@@ -1198,38 +1213,25 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                         messages.SUCCESS,
                     )
                     return self._to_order(request, order_id)
-        return self._delivery_page(
-            request, order, item, mode, event_id, form, preview=preview, error=error
+        if refusal:
+            # On the form, which may be all of the answer that is drawn.
+            form.add_error(None, refusal)
+        return self._order_page(
+            request,
+            self._read_again(request, order_id) if refusal else order,
+            item_id=item_id,
+            status=400 if form.errors else 200,
+            delivery_form=form,
+            preview=preview,
         )
-
-    @staticmethod
-    def _delivery_item(order_id: int, item_id: int) -> OrderItem:
-        return get_object_or_404(
-            OrderItem.objects.defer("customer_input", "renews__customer_input").select_related(
-                "plan__product", "renews__order"
-            ),
-            pk=item_id,
-            order_id=order_id,
-        )
-
-    @staticmethod
-    def _last_event(item: OrderItem) -> int | None:
-        return item.events.order_by("-pk").values_list("pk", flat=True).first()
-
-    @staticmethod
-    def _delivery_mode(item: OrderItem) -> str | None:
-        # deliver (A5), claim (A9) and replace (A10a) are separate services; the page
-        # only chooses which one this item's status allows.
-        # The rule deliver_item keeps: a stopped clock is a holiday's, and may still be delivered.
-        return {
-            OrderItem.Status.QUEUED: "deliver" if holiday.clock_allows_delivery(item) else None,
-            OrderItem.Status.DELIVERED: "claim",
-            OrderItem.Status.REPLACEMENT_REQUESTED: "replace",
-        }.get(cast(OrderItem.Status, item.status))
 
     @staticmethod
     def _delivery_form(
-        item: OrderItem, mode: str | None, event_id: int | None, data: QueryDict | None
+        item: OrderItem,
+        mode: str,
+        event_id: int | None,
+        data: QueryDict | None,
+        titles: Sequence[str] = (),
     ) -> DeliveryForm:
         if mode == "replace":
             expires, cost = item.expires_at, 0
@@ -1259,162 +1261,450 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "expected_event_id": event_id,
                 "expires_on": expires,
                 "actual_cost": str(cost),
+                **{f"title_{n}": title for n, title in enumerate(titles[:DELIVERY_LINES])},
             },
             warranty=item.product_snapshot.get("warranty"),
             replacement=mode == "replace",
         )
 
-    def _delivery_page(
+    def change_view(
+        self,
+        request: HttpRequest,
+        object_id: str,
+        form_url: str = "",
+        extra_context: dict[str, Any] | None = None,
+    ) -> HttpResponse:
+        """An order is read and acted on, never edited: its page is the work that waits on it."""
+        order = self.get_object(request, unquote(object_id))
+        if request.method == "POST" or not self.has_view_permission(request, order):
+            raise PermissionDenied
+        if order is None:
+            return self._get_obj_does_not_exist_redirect(request, self.opts, object_id)
+        asked = request.GET.get("item", "")
+        return self._order_page(
+            request, order, item_id=int(asked) if re.fullmatch(r"[0-9]{1,18}", asked) else None
+        )
+
+    def _read_again(self, request: HttpRequest, order_id: int) -> Order:
+        """The order as it is after a refusal, which may have been because it had changed."""
+        return self.get_queryset(request).get(pk=order_id)
+
+    def _refused(
+        self,
+        request: HttpRequest,
+        order_id: int,
+        item_id: int | None,
+        action: str,
+        error: ValidationError,
+        wrong: dict[str, Any],
+        typed: dict[str, str],
+    ) -> HttpResponse:
+        """The order's page with this form open again, what was typed still in it, and what is
+        wrong under its own box, or beside the button where no box is to blame."""
+        said = " ".join(error.messages)
+        if not wrong and (box := getattr(error, "code", None) or "") in typed:
+            wrong = {box: said}
+        first = {"claim": "reason", "delay": "hours", "resume": "corrected"}.get(
+            action, _WORDS_MISSING.get(action, ("note",))[0]
+        )
+        return self._order_page(
+            request,
+            self._read_again(request, order_id),
+            item_id=item_id,
+            status=400,
+            refused={
+                **typed,
+                "action": action,
+                "item": item_id,
+                "message": said,
+                "focus": next(iter(wrong), first),
+                "wrong": wrong,
+            },
+        )
+
+    def _order_page(
         self,
         request: HttpRequest,
         order: Order,
-        item: OrderItem,
-        mode: str | None,
-        event_id: int | None,
-        form: DeliveryForm,
         *,
-        preview: DeliveryContent | None = None,
-        error: str = "",
-        refused: dict[str, Any] | None = None,
+        item_id: int | None = None,
+        status: int = 200,
+        error: Any = "",
+        only_with_work: bool = False,
+        **typed: Any,
     ) -> HttpResponse:
-        """The delivery page in every state: its form, its preview, or one of its other
-        actions refused, with that action's form open again."""
-        can_deliver = mode in ("deliver", "replace")
+        """The order from top to bottom: the work that waits on it, open and ready to be done; its
+        products; then its requests, its money and its history. Every address of an order's work
+        answers with this page: `item_id` is the product the operator came for, and `typed` holds
+        the form that was sent and could not be recorded yet."""
+        at = timezone.now()
         back = read_return_to(request)
-        # Not this request's own address: a refused action was sent to another one.
-        here = panel_steps.deliver_url(item, with_return_to(back, "") if back else "")
-        claim_event = _open_claim(item) if mode == "replace" else None
-        # The reasons this item's status allows today, each with what it would owe; the
-        # service reads the same refund_amount, so the page cannot promise another figure.
-        cancel_options: list[tuple[str, Any, Any]] = []
-        cancel_refusal = ""
-        if request.user.has_perm("payments.add_refund"):
-            for reason, statuses in PAID_CANCELLATIONS.items():
-                if item.status not in statuses:
-                    continue
-                try:
-                    amount = refund_amount(item, reason)
-                except ValidationError as refusal:
-                    cancel_refusal = cancel_refusal or " ".join(refusal.messages)
-                else:
-                    label = (
-                        _("بازپرداخت پس از درخواست تعویض")
-                        if reason == OrderItem.CancelReason.WARRANTY_REFUND
-                        else OrderItem.CancelReason(reason).label
-                    )
-                    cancel_options.append((reason, label, amount))
-        # Each action's form stands only where the item's present state allows it. A page the item
-        # has moved past says at its top why nothing was recorded.
-        has_form = {
-            "claim": mode == "claim",
-            "reject": mode == "replace",
-            "delay": mode == "deliver" and not item.sla_paused_at,
-            "cancel": bool(cancel_options),
-        }
-        if refused and not has_form[refused["action"]]:
-            error, refused = refused["message"], None
-        sources: list[supply.Source] = []
-        linked = 0
-        supplier_url = ""
-        # Suppliers are the owner's, the plan's own supplier address among them.
-        supplied = supply.supply_of_order(item.plan)
-        if request.user.is_superuser:
-            sources, linked = supply.plan_sources(supplied, here)
-            supplier_url = item.plan.supplier_url
-        delivery_template = supply.delivery_note(item.plan, supplied)
-        bank_ref = None
-        if request.user.has_perm("payments.view_payment"):
-            bank_ref = (
-                order.payments.filter(status="verified").values_list("bank_ref", flat=True).first()
+        rights = self.panel_rights(request)
+        sees_items = self._sees_items(request)
+        sees_account = request.user.has_perm("accounts.view_user")
+        view = panel_steps.order_view(order, at, sees_refunds=rights.see_refunds)
+        jobs = panel_steps.jobs(view.lines, holiday.current() is not None)
+        job = next((job for job in jobs if job.is_about(item_id)), None)
+        if only_with_work and job is None:
+            # The work this address is about is over, perhaps from another tab or by going back.
+            self._say_why_no_work(request, view.lines, item_id)
+            return self._to_order(request, order.pk)
+        if item_id is not None and job is None:
+            # What was typed for a product that waits for nothing any more goes into no other
+            # one's form: there, one more press would record it. Only why it was refused is said.
+            sent, refused = typed.pop("delivery_form", None), typed.get("refused") or {}
+            typed.pop("preview", None)
+            if sent is not None:
+                error = " ".join(sent.non_field_errors()) or _(
+                    "الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید."
+                )
+            elif refused and refused["action"] != "claim":
+                error = typed.pop("refused")["message"]
+        job = job or next(iter(jobs), None)
+
+        items = {line.item.pk: line.item for line in view.lines}
+        numbers = {pk: place for place, pk in enumerate(sorted(items), 1)}
+        events = order_page.order_events(order)
+        last_events: dict[int, int] = {}
+        for event in events:
+            last_events[event.order_item_id] = max(
+                event.pk, last_events.get(event.order_item_id, 0)
             )
+        requests = order_page.replacement_requests(events, items, numbers)
+        can_pay = (job is None or job.kind == "unpaid") and self.can_pay(request, order)
+        work = (
+            self._open_work(
+                request,
+                order,
+                job,
+                rights,
+                at=at,
+                events=[event for event in events if event.order_item_id == job.line.item.pk],
+                back=back,
+                typed=typed,
+            )
+            if job is not None and sees_items
+            else {}
+        )
+        products = (
+            order_page.products(
+                view.lines, numbers, requests, job, last_events, may_claim=rights.act
+            )
+            if sees_items
+            else []
+        )
+        if work:
+            work["product"] = next(row for row in products if row.is_open)
+        # A single product's facts stand in the work itself, so nothing is said twice. Money work
+        # holds no details, so a product with some to read keeps its own row.
+        in_work = (
+            bool(work) and len(products) == 1 and (products[0].in_work or not products[0].readable)
+        )
+        # Two of one product in an order differ only by their place in it.
+        names = {
+            pk: (
+                gettext("محصول %(number)s، %(product)s، %(plan)s")
+                if len(items) > 1
+                else "%(product)s"
+            )
+            % {
+                "number": to_panel_digits(numbers[pk]),
+                "product": f"\u2068{item.product_snapshot['name']}\u2069",
+                "plan": f"\u2068{item.product_snapshot['plan_title']}\u2069",
+            }
+            for pk, item in items.items()
+        }
+        refused = typed.get("refused") or {}
+        # An unpaid order is cancelled as a whole, also in the minutes between its deadline and
+        # the check that closes it.
+        cancels_order = rights.act and not unpaid_cancellation_refusal(items.values())
+        drawn = [*work.get("forms", ()), *(["cancel_order"] if cancels_order else [])]
+        if refused and not (
+            any(row.reasons and row.line.item.pk == refused["item"] for row in products)
+            if refused["action"] == "claim"
+            else refused["action"] in drawn
+        ):
+            error, refused = refused["message"], {}
+        if (sent := typed.get("delivery_form")) is not None and "delivery" not in work:
+            error = " ".join(sent.non_field_errors()) or _(
+                "الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید."
+            )
+        money_parts = self._money_parts(request, order, job, can_pay=can_pay, typed=typed)
+        error = error or money_parts.pop("money_error", "")
         response = render(
             request,
-            "admin/orders/delivery.html",
+            self.change_form_template,
             {
                 **self.admin_site.each_context(request),
-                **self._ways(request, order.pk),
                 "opts": self.opts,
-                "title": {
-                    "claim": _("درخواست تعویض"),
-                    "replace": _("رسیدگی به تعویض"),
-                    # The same words name the message a customer gets once it is delivered.
-                }.get(mode or "", pgettext_lazy("page title", "تحویل محصول")),
+                "title": gettext("سفارش %(number)s")
+                % {"number": to_panel_digits(order.order_number)},
+                "media": DeliveryForm.base_fields["expires_on"].widget.media,
+                "original": order,
                 "order": order,
-                "item": item,
-                "item_number": item_numbers([order.pk])[item.pk],
-                "form": form,
-                "preview": preview,
-                # The end the plan's length gives, when a first delivery was typed with another.
-                "usual_end": (
-                    form.initial["expires_on"]
-                    if mode == "deliver"
-                    and preview
-                    and preview.expires_at != form.initial["expires_on"]
-                    else None
-                ),
                 "error": error,
-                "event_id": event_id,
-                "bank_ref": bank_ref,
-                "can_deliver": can_deliver,
-                "mode": mode,
-                "renewed_login": item.renews.deliveries.exists() if item.renews else False,
-                "line": panel_steps.item_line(
-                    item,
-                    order.unpaid_expires_at,
-                    timezone.now(),
-                    sees_refunds=request.user.has_perm("payments.view_refund"),
-                ),
-                "here": here,
                 # By the form it is about, so each form reads its own.
                 "refused": {refused["action"]: refused} if refused else {},
-                "sources": sources,
-                "more_sources": max(0, linked - len(sources)),
-                "sources_href": with_return_to(
-                    reverse("admin:catalog_product_supplier_watch_plan", args=[item.plan_id]), here
-                ),
-                "supplier_url": supplier_url,
-                "delivery_template": delivery_template,
-                "moved": supply.moved_since_ordered([item]) if mode == "deliver" else [],
-                "has_supply": bool(can_deliver or sources or supplier_url or delivery_template),
-                "offers_href": (
-                    with_return_to(
-                        f"{reverse('admin:catalog_product_supplier_offers')}?plan={item.plan_id}",
-                        here,
+                "opened": typed.get("opened", ""),
+                "panel": (
+                    panel_steps.work_panel(job, rights, can_pay=can_pay)
+                    if job is not None
+                    else panel_steps.closing_panel(
+                        view.lines,
+                        rights,
+                        back,
+                        can_pay=can_pay,
+                        money=list(order.unmatched_money.filter(status=UnmatchedMoney.Status.OPEN)),
                     )
-                    if request.user.is_superuser
+                ),
+                "job": job,
+                "work": work,
+                # What waits besides the open work, by name, each a link that opens it.
+                "jobs": [
+                    {
+                        "kind": row.kind,
+                        "line": row.line,
+                        "name": names[row.line.item.pk] if len(row.lines) == 1 else "",
+                        "open": row is job,
+                        "url": panel_steps.order_url(order.pk, back, item=row.line.item.pk),
+                    }
+                    for row in jobs
+                ],
+                "lines": view.lines,
+                "products": [] if in_work else products,
+                "many": len(view.lines) > 1,
+                # Without the right to see products, still which ones there are and where each
+                # stands, as the list says to the same account. No price and no control.
+                "plain_lines": [] if sees_items else view.lines,
+                # The one being answered stands over its answers, so here are the others.
+                "requests": [
+                    row
+                    for row in (requests if sees_items else [])
+                    if work.get("claim") is None or row.event.pk != work["claim"].pk
+                ],
+                "order_history": order_page.history(events, items),
+                "openings": order_page.openings(order, items),
+                "purchase_groups": grouped_items(order.items.all()),
+                "item_names": names,
+                "place": (
+                    numbers[job.line.item.pk]
+                    if len(items) > 1 and job is not None and len(job.lines) == 1
+                    else None
+                ),
+                "owed_rows": [
+                    line
+                    for line in view.lines
+                    if line.state == "refund_owed" and rights.see_refunds
+                ],
+                "product_count": len(items),
+                # What supply cost is for whoever delivers, and for the owner.
+                "sees_cost": rights.act,
+                "sees_account": sees_account,
+                "rights": rights,
+                "return_to": back,
+                "here": panel_steps.order_url(
+                    order.pk, back, item=job.line.item.pk if job is not None else None
+                ),
+                "order_href": panel_steps.order_url(order.pk, back),
+                "list_url": back or reverse("admin:orders_order_changelist"),
+                "list_label": (
+                    gettext("بازگشت به فهرست سفارش‌ها")
+                    if not back or _is_order_list(back)
+                    else gettext("بازگشت به %(place)s") % {"place": place_name(back)}
+                ),
+                "next_order": self._next_order(request, order, back),
+                "account_href": (
+                    with_return_to(
+                        reverse("admin:accounts_user_change", args=[order.user_id]),
+                        page_address(request),
+                    )
+                    if sees_account
                     else ""
                 ),
-                "line_titles": _LINE_TITLES,
-                "more_lines_open": any(
-                    title.value() or value.value() for title, value in form.lines()[2:]
-                ),
-                "claim_choices": (
-                    [
-                        (reason, OrderItemEvent.ClaimReason(reason).label)
-                        for reason in operator_claim_reasons(item)
-                    ]
-                    if mode == "claim"
-                    else []
-                ),
-                "claim": claim_event,
-                # Whether words exist, asked without reading them: only the logged reveal reads.
-                "claim_has_detail": bool(
-                    claim_event
-                    and ClaimDetail.objects.filter(event=claim_event, text__isnull=False).exists()
-                ),
-                "claim_telegram": (
-                    ClaimDetail.objects.filter(event=claim_event)
-                    .values_list("telegram", flat=True)
-                    .first()
-                    if claim_event
-                    else ""
-                ),
-                "cancel_options": cancel_options,
-                "cancel_refusal": cancel_refusal,
+                "cancels_order": cancels_order,
+                # A form's answer that carries another number means the order has moved on.
+                "version": max(last_events.values(), default=0),
+                **money_parts,
             },
-            status=400 if error or refused or form.errors else 200,
+            status=status,
         )
+        # It can hold what was typed in a refused form, and the shop's own answers to requests.
         return _private(response)
+
+    def can_pay(self, request: HttpRequest, order: Order) -> bool:
+        """Whether a payment can be recorded on it by this account. The payments app answers."""
+        return False
+
+    def _money_parts(
+        self,
+        request: HttpRequest,
+        order: Order,
+        job: panel_steps.Job | None,
+        *,
+        can_pay: bool,
+        typed: dict[str, Any],
+    ) -> dict[str, Any]:
+        """The payments app's share of the page: what was paid and paid back, and its forms."""
+        return {}
+
+    def _say_why_no_work(
+        self, request: HttpRequest, lines: Sequence[panel_steps.Line], item_id: int | None
+    ) -> None:
+        line = next((line for line in lines if line.item.pk == item_id), None)
+        if line is None:
+            return
+        if line.item.status == OrderItem.Status.DELIVERED:
+            said = gettext("این محصول تحویل داده شده است.")
+        else:
+            said = gettext("این محصول در صف تحویل نیست. وضعیت: %(state)s") % {"state": line.label}
+        self.message_user(request, said, messages.INFO)
+
+    def _open_work(
+        self,
+        request: HttpRequest,
+        order: Order,
+        job: panel_steps.Job,
+        rights: panel_steps.Rights,
+        *,
+        at: datetime,
+        events: Sequence[OrderItemEvent],
+        back: str,
+        typed: dict[str, Any],
+    ) -> dict[str, Any]:
+        """The open work: what has to be read for it, and its forms, each only where the product's
+        present state and this account's rights allow it."""
+        item, kind = job.line.item, job.kind
+        event_id = max((event.pk for event in events), default=None)
+        work: dict[str, Any] = {"item": item, "line": job.line, "event_id": event_id, "forms": []}
+        if kind in ("unpaid", "refund"):
+            return work
+        received = [
+            event.created_at
+            for event in events
+            if (event.from_status, event.to_status)
+            == (OrderItem.Status.AWAITING_INPUT, OrderItem.Status.QUEUED)
+        ]
+        # Any product can be asked about, one that needs no details by itself included.
+        if item.product_snapshot.get("requires_customer_input") or received or kind == "waiting":
+            work["input"] = {
+                "label": panel_steps.input_word(item),
+                "has_value": getattr(item, "has_input", False),
+                # The last time they came; input_received_at keeps the first, for the clock.
+                "at": received[-1] if received else item.input_received_at,
+                "again": bool(received) and item.input_received_at not in (None, received[-1]),
+                # Opens by itself for whoever is about to deliver with it.
+                "opens": kind == "deliver" and rights.act and not job.stopped,
+            }
+        if kind == "replace":
+            claims = [
+                event
+                for event in events
+                if event.to_status == OrderItem.Status.REPLACEMENT_REQUESTED
+            ]
+            work["claim"] = claims[-1] if claims else None
+            work["claim_title"] = order_page.claim_title(claims[-1]) if claims else ""
+        if not rights.act:
+            return work
+        here = panel_steps.order_url(order.pk, back, item=item.pk)
+        if rights.cancel:
+            work["cancel_options"], work["cancel_refusal"] = self._cancel_options(item)
+            if work["cancel_options"]:
+                work["forms"].append("cancel")
+                sums = {amount for _reason, _label, amount in work["cancel_options"]}
+                work["cancel_amount"] = sums.pop() if len(sums) == 1 else None
+        if job.stopped:
+            return work
+        if kind == "waiting":
+            work["receive"] = "receive" if item.due_at is None else "resume"
+            work["can_correct"] = work["receive"] == "resume" and can_correct_input(item)
+            work["forms"].append(work["receive"])
+            return work
+        if kind == "deliver":
+            work["ready_questions"] = panel_steps.ready_questions(item)
+            work["forms"].append("request")
+            if item.due_at is not None and not item.sla_paused_at:
+                work["delay_choices"] = order_page.delay_choices(item, at)
+                work["drawn_at"] = repr(at.timestamp())
+                work["forms"].append("delay")
+        else:
+            work["forms"].append("reject")
+            refused = (typed.get("refused") or {}).get("action")
+            asked = request.GET.get("answer", "") if request.method == "GET" else ""
+            work["answer"] = (
+                "new"
+                if typed.get("delivery_form") is not None
+                else refused if refused in ("reject", "cancel") else asked
+            )
+        form = typed.get("delivery_form")
+        if form is None:
+            form = self._delivery_form(item, kind, event_id, None, order_page.last_titles(item))
+        preview = typed.get("preview")
+        lines = form.lines()
+        filled = max(
+            [2, *(n for n, line in enumerate(lines, 1) if any(box.value() for box in line))]
+        )
+        supplied = supply.supply_of_order(item.plan)
+        sources: list[supply.Source] = []
+        linked = 0
+        owner = request.user.is_superuser
+        # Suppliers are the owner's, the plan's own supplier address among them.
+        if owner:
+            sources, linked = supply.plan_sources(supplied, here)
+        offers = f"{reverse('admin:catalog_product_supplier_offers')}?plan={item.plan_id}"
+        plan = reverse("admin:catalog_product_supplier_watch_plan", args=[item.plan_id])
+        work |= {
+            "delivery": True,
+            "form": form,
+            "preview": preview,
+            # The end the plan's length gives, when a first delivery was typed with another.
+            "usual_end": (
+                form.initial["expires_on"]
+                if kind == "deliver"
+                and preview
+                and preview.expires_at != form.initial["expires_on"]
+                else None
+            ),
+            # Every line that holds something stands open; the empty ones after it wait in a fold.
+            "typed_lines": lines[:filled],
+            "spare_lines": lines[filled:],
+            "line_titles": _LINE_TITLES,
+            "renewed_login": item.renews.deliveries.exists() if item.renews else False,
+            "sources": sources,
+            "more_sources": max(0, linked - len(sources)),
+            "sources_href": with_return_to(plan, here),
+            "supplier_url": item.plan.supplier_url if owner else "",
+            "supplier_name": (
+                (urlsplit(item.plan.supplier_url).hostname or "").removeprefix("www.")
+                if owner
+                else ""
+            ),
+            "delivery_template": supply.delivery_note(item.plan, supplied),
+            "moved": supply.moved_since_ordered([item]) if kind == "deliver" else [],
+            "offers_href": with_return_to(offers, here) if owner else "",
+        }
+        return work
+
+    @staticmethod
+    def _cancel_options(item: OrderItem) -> tuple[list[tuple[str, Any, Any]], str]:
+        """The reasons this item's status allows today, each with what it would owe; the service
+        reads the same refund_amount, so the page cannot promise another figure."""
+        options: list[tuple[str, Any, Any]] = []
+        refusal = ""
+        for reason, statuses in PAID_CANCELLATIONS.items():
+            if item.status not in statuses:
+                continue
+            try:
+                amount = refund_amount(item, reason)
+            except ValidationError as refused:
+                refusal = refusal or " ".join(refused.messages)
+            else:
+                label = (
+                    _("بازپرداخت پس از درخواست تعویض")
+                    if reason == OrderItem.CancelReason.WARRANTY_REFUND
+                    else OrderItem.CancelReason(reason).label
+                )
+                options.append((reason, label, amount))
+        return options, refusal
 
     def changelist_view(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
@@ -1429,13 +1719,13 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             for name, state in _QUEUE_STATES.items()
         }
         # In the order the work is taken, as apps/orders/status.py ranks it.
-        names = [("queued", _("در صف تحویل")), ("claims", _("درخواست تعویض"))]
+        names = [("queued", _("تحویل")), ("claims", _("درخواست تعویض"))]
         if request.user.has_perm("payments.view_refund"):
             flags["refunds"] = _owes_refund()
-            names.append(("refunds", _("بازپرداخت در انتظار واریز")))
+            names.append(("refunds", _("بازپرداخت")))
         names += [
-            ("waiting", _("منتظر اطلاعات مشتری")),
-            ("unpaid", _("منتظر پرداخت")),
+            ("waiting", _("اطلاعات")),
+            ("unpaid", _("پرداخت")),
             ("renewals", _("تمدید")),
         ]
         flags["renewals"] = _has_renewal()
@@ -1453,7 +1743,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         )
         late_count = counts.pop("late")
         tabs = []
-        for name, label in (*names, ("all", _("همه‌ی سفارش‌ها"))):
+        for name, label in (*names, ("all", _("همه"))):
             params = request.GET.copy()
             for key in ("p", "o", "all", _SEARCH_IN_TAB):
                 params.pop(key, None)
@@ -1485,6 +1775,12 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             # A search or a column's own sorting replaces the tab's order.
             "queue_hint": "" if {"q", "o"} & set(request.GET) else _TAB_HINTS[tab],
             "queue_empty": _TAB_EMPTY[tab],
+            # A customer's support identifier is in no column, so the search cannot find it.
+            "support_code": (
+                request.GET.get("q", "").strip()
+                if _looks_like_identifier(request.GET.get("q", ""))
+                else ""
+            ),
             "queue_busy": [row for row in tabs if row["count"] and row["name"] != tab],
             "queue_as_of": at,
             "expiry_last": expiry.last_success_at,
@@ -1575,28 +1871,6 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             is_private=True,
         )
 
-    def render_change_form(
-        self,
-        request: HttpRequest,
-        context: dict[str, Any],
-        add: bool = False,
-        change: bool = False,
-        form_url: str = "",
-        obj: Order | None = None,
-    ) -> Any:
-        if obj:
-            numbers = item_numbers([obj.pk])
-            context.update(
-                self._order_page(request, obj, numbers, can_pay=context.get("can_record_payment")),
-                purchase_groups=grouped_items(obj.items.all()),
-                order_timeline=self.history(obj),
-                item_numbers=numbers,
-                input_access_log=CredentialAccessLog.objects.filter(order_item__order_id=obj.pk)
-                .select_related("user")
-                .annotate(item_name=_ITEM_NAME, item_plan=_ITEM_PLAN),
-            )
-        return super().render_change_form(request, context, add, change, form_url, obj)
-
     def panel_rights(self, request: HttpRequest) -> panel_steps.Rights:
         """What this account may finish on an order. The payments app adds its own two."""
         act = self.has_view_permission(request) and request.user.has_perms(
@@ -1613,106 +1887,6 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             "orders.change_orderitem"
         )
 
-    def _order_page(
-        self, request: HttpRequest, obj: Order, numbers: dict[int, int], *, can_pay: bool | None
-    ) -> dict[str, Any]:
-        """The order from top to bottom: the next step, each product, the ways onward."""
-        back = read_return_to(request)
-        rights = self.panel_rights(request)
-        view = panel_steps.order_view(obj, timezone.now(), sees_refunds=rights.see_refunds)
-        event_ids = (
-            dict(
-                OrderItemEvent.objects.filter(order_item__order=obj)
-                .values("order_item_id")
-                .annotate(event_id=Max("pk"))
-                .values_list("order_item_id", "event_id")
-            )
-            if rights.act
-            else {}
-        )
-        holiday_open = holiday.current() is not None
-        sees_account = request.user.has_perm("accounts.view_user")
-        sees_items = self._sees_items(request)
-        sections = (
-            panel_steps.item_sections(
-                view.lines,
-                view.step,
-                rights,
-                back,
-                numbers=numbers,
-                holiday_open=holiday_open,
-                event_ids=event_ids,
-            )
-            if sees_items
-            else []
-        )
-        # A refund is owed while another product comes first: its own control stays with it.
-        owed = any(line.state == "refund_owed" for line in view.lines)
-        owed_first = view.step is not None and view.step.state == "refund_owed"
-        return {
-            "panel": panel_steps.step_panel(
-                view.step,
-                view.lines,
-                obj.pk,
-                rights,
-                back,
-                can_pay=bool(can_pay),
-                holiday_open=holiday_open,
-                event_ids=event_ids,
-                telegram=(obj.user.telegram_username or "") if sees_account else "",
-                money=(
-                    list(obj.unmatched_money.filter(status=UnmatchedMoney.Status.OPEN))
-                    if view.step is None
-                    else []
-                ),
-            ),
-            "sections": sections,
-            "moved": (
-                supply.moved_since_ordered(
-                    line.item for line in view.lines if line.state == "unpaid"
-                )
-                if rights.act
-                else []
-            ),
-            # What the customer wrote stands with the step that answers it.
-            "claim": (
-                _open_claim(view.step.line.item)
-                if view.step is not None and view.step.state == "replacement"
-                else None
-            ),
-            # Without the right to see products, still which ones there are and where each stands,
-            # as the list says to the same account. No price, no reveal and no control.
-            "plain_lines": [] if sees_items else view.lines,
-            # What supply cost is for whoever delivers, and for the owner.
-            "sees_cost": rights.act,
-            "owed_action": (
-                panel_steps.refund_action(obj.pk, back)
-                if owed and not owed_first and rights.execute_refunds
-                else None
-            ),
-            "refund_rows": (
-                [row for row in sections if row.line.state == "refund_owed"]
-                if rights.see_refunds
-                else []
-            ),
-            "return_to": back,
-            "list_url": back or reverse("admin:orders_order_changelist"),
-            "list_label": (
-                gettext("بازگشت به فهرست سفارش‌ها")
-                if not back or _is_order_list(back)
-                else gettext("بازگشت به %(place)s") % {"place": place_name(back)}
-            ),
-            "next_order": self._next_order(request, obj, back),
-            "account_href": (
-                with_return_to(
-                    reverse("admin:accounts_user_change", args=[obj.user_id]),
-                    page_address(request),
-                )
-                if sees_account
-                else ""
-            ),
-        }
-
     def _next_order(self, request: HttpRequest, obj: Order, back: str) -> dict[str, Any] | None:
         """The order after this one in the tab the operator is working through, so a queue is
         worked without returning to its list. An order just handled has left the tab, so the
@@ -1728,6 +1902,10 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             place = found.index(obj.pk) + 1 if obj.pk in found else 0
             rest = [pk for pk in found[place:] + found[:place] if pk != obj.pk]
             if rest:
+                # The product the tab is about, whatever else that order waits for.
+                item = _tab_items(
+                    _with_facts(OrderItem.objects.filter(order_id=rest[0])), name
+                ).values_list("pk", flat=True)
                 target = (
                     back
                     if keeps and name == tab
@@ -1735,48 +1913,49 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 )
                 return {
                     "label": _NEXT_ORDER[name],
-                    "url": panel_steps.order_url(rest[0], target),
+                    "url": panel_steps.order_url(rest[0], target, item=item.first()),
                     "rest": len(rest),
                 }
         return None
 
     def _ways(
-        self, request: HttpRequest, order_id: int, item: OrderItem | None = None
+        self, request: HttpRequest, order_id: int, item_id: int | None = None
     ) -> dict[str, Any]:
-        """The links of a page opened from an order: back to it, or on to the item's delivery,
-        each carrying the list the operator came from."""
+        """The way back of a page opened from an order: to it, at the product it was opened for,
+        carrying the list the operator came from."""
         back = read_return_to(request)
-        delivers = (
-            item is not None
-            and item.status in (OrderItem.Status.QUEUED, OrderItem.Status.REPLACEMENT_REQUESTED)
-            and self.panel_rights(request).act
-        )
         return {
             "return_to": back,
-            "order_href": panel_steps.order_url(order_id, back),
-            "deliver_href": panel_steps.deliver_url(item, back) if item and delivers else "",
+            "order_href": panel_steps.order_url(order_id, back, item=item_id),
         }
 
-    def _to_order(self, request: HttpRequest, order_id: int) -> HttpResponse:
-        return redirect(panel_steps.order_url(order_id, read_return_to(request)))
+    def _to_order(
+        self, request: HttpRequest, order_id: int, item_id: int | None = None, answer: str = ""
+    ) -> HttpResponse:
+        back = read_return_to(request)
+        return redirect(panel_steps.order_url(order_id, back, item=item_id, answer=answer))
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Order]:
         queryset = super().get_queryset(request)
-        items = (
-            OrderItem.objects.defer("customer_input", "renews__customer_input")
-            .select_related("plan__product", "refund", "renews__order")
-            .annotate(claimed_at=_claimed_at())
+        items = _with_facts(
+            OrderItem.objects.defer("customer_input", "renews__customer_input").select_related(
+                "plan__product", "refund", "renews__order"
+            )
         )
-        prefetches: list[Any] = [Prefetch("items", queryset=items)]
+        whole = items.annotate(
+            has_account=Exists(Delivery.objects.filter(order_item=OuterRef("pk"))),
+            # Their length is asked of the database, so nothing is decrypted to answer.
+            has_input=GreaterThan(Length(Cast("customer_input", TextField())), 0),
+        )
+        prefetches: list[Any] = [Prefetch("items", queryset=whole)]
         if request.resolver_match and request.resolver_match.url_name == "orders_order_changelist":
             tab = queue_tab(request)
             queryset = _tab_orders(queryset, tab)
+            prefetches = [Prefetch("items", queryset=items)]
             if tab != "all":
                 # A tab shows one kind of item, but the next step weighs all of them.
-                every = (
-                    OrderItem.objects.defer("customer_input")
-                    .select_related("refund")
-                    .annotate(claimed_at=_claimed_at())
+                every = _with_facts(
+                    OrderItem.objects.defer("customer_input").select_related("refund")
                 )
                 prefetches = [
                     Prefetch("items", queryset=_tab_items(items, tab)),
@@ -1841,7 +2020,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             panel_name(obj.user),
         )
 
-    @admin.display(description=_("جمع نهایی"), ordering="total_amount")
+    @admin.display(description=_("مبلغ نهایی"), ordering="total_amount")
     def amount(self, obj: Order) -> str:
         return panel_toman(obj.total_amount)
 
@@ -1868,89 +2047,23 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
     def placed(self, obj: Order) -> str:
         return panel_moment(obj.created_at)
 
-    @admin.display(description=_("تاریخچه‌ی سفارش"))
-    def history(self, obj: Order) -> str:
-        numbers = item_numbers([obj.pk])
-        events = (
-            OrderItemEvent.objects.filter(order_item__order=obj)
-            .annotate(item_name=_ITEM_NAME, item_plan=_ITEM_PLAN)
-            .order_by("created_at", "pk")
-        )
-        # The mark of the panel's language, as in the templates.
-        between = f"{_('،')} "
-        rows = format_html_join(
-            "",
-            '<li><div class="order-timeline__head">{}<span>{}</span></div>'
-            '<p class="order-timeline__meta">{}</p>'
-            '<p class="order-timeline__note">{}</p></li>',
-            (
-                (
-                    format_html(
-                        '<span class="order-status" data-tone="{}" data-state="{}">{}</span>',
-                        order_status.STATES[order_status.tracking_state(event.to_status)][1],
-                        event.to_status,
-                        event.get_to_status_display(),
-                    ),
-                    panel_moment(event.created_at),
-                    format_html_join(
-                        between,
-                        "{}",
-                        (
-                            (format_html("<bdi>{}</bdi>", event.item_name or ""),),
-                            (format_html("<bdi>{}</bdi>", event.item_plan or ""),),
-                            (
-                                _("محصول %(number)s")
-                                % {"number": to_panel_digits(numbers[event.order_item_id])},
-                            ),
-                            (event.get_actor_display(),),
-                            (
-                                (
-                                    _("وضعیت قبلی: %(state)s")
-                                    % {"state": event.get_from_status_display()}
-                                    if event.from_status
-                                    else _("ثبت سفارش")
-                                ),
-                            ),
-                        ),
-                    ),
-                    # Each in its own direction: a note is Persian in an English panel too.
-                    format_html_join(
-                        " · ",
-                        "<bdi>{}</bdi>",
-                        (
-                            (words,)
-                            for words in (
-                                event.get_claim_reason_display(),
-                                _correction_words(event),
-                                event.note,
-                            )
-                            if words
-                        ),
-                    ),
-                )
-                for event in events
-            ),
-        )
-        if not rows:
-            return str(_("برای این سفارش هنوز چیزی ثبت نشده است."))
-        return format_html('<ol class="order-timeline">{}</ol>', rows)
-
-
-def _correction_words(event: OrderItemEvent) -> str:
-    """What turned an order back: its two statuses alone do not say it."""
-    if event.from_status and event.to_status == OrderItem.Status.PENDING_PAYMENT:
-        return gettext("ثبت پرداخت لغو شد")
-    if (event.from_status, event.to_status) == (
-        OrderItem.Status.REFUNDED,
-        OrderItem.Status.CANCELLED,
-    ):
-        return gettext("بانک پول را به حساب فروشگاه برگرداند")
-    return ""
-
 
 _SUPPORT_HINT_RE = re.compile(r"^[23456789A-HJ-NP-Za-hj-np-z\s-]{8,20}$")
 PALETTE_OFFER_LIMIT = 3
 _SUPPORT_WORDS = ("پشتیبانی", "شناسه", "support", "token", "کد پشتیبانی")
+
+
+def _looks_like_identifier(words: str) -> bool:
+    """Whether what was typed may be a customer's support identifier. A whole one is known by its
+    form: one in 36 happens to have no digit at all."""
+    raw = words.strip()[:120]
+    compact = re.sub(r"[\s-]+", "", raw)
+    return bool(support_tokens(raw)) or (
+        len(compact) >= 8
+        and bool(_SUPPORT_HINT_RE.fullmatch(raw))
+        and any(ch.isalpha() for ch in compact)
+        and any(ch.isdigit() for ch in compact)
+    )
 
 
 def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchResult]:
@@ -1973,16 +2086,8 @@ def palette_search_extras(request: HttpRequest, term: str) -> list[PanelSearchRe
     results: list[PanelSearchResult] = []
 
     if request.user.has_perm("orders.view_order") or request.user.has_perm("orders.change_order"):
-        compact = re.sub(r"[\s-]+", "", raw)
         by_name = any(word in lowered for word in _SUPPORT_WORDS)
-        # A whole identifier is known by its form: one in 36 happens to have no digit at all.
-        looks_like_one = parse_support_token(raw) is not None or (
-            len(compact) >= 8
-            and bool(_SUPPORT_HINT_RE.fullmatch(raw))
-            and any(ch.isalpha() for ch in compact)
-            and any(ch.isdigit() for ch in compact)
-        )
-        if by_name or looks_like_one:
+        if by_name or _looks_like_identifier(raw):
             results.append(
                 PanelSearchResult(
                     title=str(_("جستجو با شناسه‌ی پشتیبانی")),

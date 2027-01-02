@@ -42,7 +42,7 @@ def test_operator_records_a_grouped_refund_and_reconciles_it_with_the_keyboard(
         page.goto(live_server.url + form_url)
         destination = page.locator("#id_destination_kind").bounding_box()
         assert destination is not None and destination["height"] >= 44
-        shot("refund-form", form_url, "#manual-payment-title")
+        shot("refund-form", form_url, "#order-work-title")
         choices = page.locator('input[name="refund_ids"]')
         expect(choices).to_have_count(3)
         for index in (0, 1):
@@ -60,16 +60,16 @@ def test_operator_records_a_grouped_refund_and_reconciles_it_with_the_keyboard(
             "جمع بازپرداخت‌های انتخاب‌شده ۴۰۰,۰۰۰ تومان است، ولی مبلغ واردشده ۳۹۹,۹۹۹ تومان است."
         )
         expect(page.locator("#id_bank_ref")).to_have_value(reference)
-        shot("refund-mismatch-long-reference", form_url, "#manual-payment-title")
+        shot("refund-mismatch-long-reference", form_url, "#order-work-title")
         page.locator("#id_amount").fill("400000")
         submit("ثبت واریز بازپرداخت")
         # What was wrong came first; the number of money that came in is asked about next.
         expect(page.get_by_role("alert")).to_contain_text("پولی است که به حساب فروشگاه رسیده")
-        shot("refund-asks-about-the-reference", form_url, "#manual-payment-title")
+        shot("refund-asks-about-the-reference", form_url, "#order-work-title")
         submit("ثبت با همین مشخصات")
         page.wait_for_url(live_server.url + detail)
-        expect(page.locator("#refund-history-title")).to_be_visible()
-        shot("refund-recorded", detail, "#refund-history-title")
+        expect(page.locator("#order-money").get_by_text("واریزشده").first).to_be_visible()
+        shot("refund-recorded", detail, "#order-money-title")
         page.goto(live_server.url + report)
         expect(page.locator(".order-reference-warning").first).to_be_visible()
         shot("reconciliation-long-reference", report, "#reconciliation-title")
@@ -87,7 +87,6 @@ def test_operator_records_a_grouped_refund_and_reconciles_it_with_the_keyboard(
         page.goto(live_server.url + form_url)
         expect(page.get_by_text("بازپرداختی در انتظار واریز نیست.", exact=True)).to_be_visible()
         expect(page.get_by_role("button", name="ثبت واریز بازپرداخت", exact=True)).to_have_count(0)
-        expect(page.get_by_text("این فرم فقط واریزی را", exact=False)).to_have_count(0)
-        shot("refund-none-owed", form_url, "#manual-payment-title")
+        shot("refund-none-owed", detail, "#order-now-title")
     finally:
         context.close()

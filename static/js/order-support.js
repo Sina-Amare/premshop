@@ -1,31 +1,33 @@
 (function () {
   'use strict';
   // Each copy button names its status line (data-copy-note), what to select when
-  // the browser refuses the clipboard (data-copy-select) and what to say then.
+  // the browser refuses the clipboard (data-copy-select) and what to say then. It copies
+  // data-copy-text or, without one, what it selects: a login detail is on the page once.
   function start(root) {
-    root.querySelectorAll('[data-copy-text]').forEach(function (button) {
+    root.querySelectorAll('[data-copy-note]').forEach(function (button) {
       var fallback = document.getElementById(button.dataset.copySelect);
       var status = document.getElementById(button.dataset.copyNote);
-      var label = button.textContent;
+      var words = button.querySelector('[data-copy-label]') || button;
+      var label = words.textContent;
       var timer;
       button.hidden = false;
       button.addEventListener('click', async function () {
         try {
-          await navigator.clipboard.writeText(button.dataset.copyText);
+          await navigator.clipboard.writeText(button.dataset.copyText || fallback.textContent);
           // The button itself confirms; the live region still tells a screen reader.
           status.classList.add('sr-only');
           status.textContent = 'کپی شد';
-          button.textContent = 'کپی شد';
+          words.textContent = 'کپی شد';
           button.classList.add('is-copied');
           clearTimeout(timer);
           timer = setTimeout(function () {
-            button.textContent = label;
+            words.textContent = label;
             button.classList.remove('is-copied');
           }, 2200);
         } catch (_) {
           // A refusal right after a success must not leave «کپی شد» on the button.
           clearTimeout(timer);
-          button.textContent = label;
+          words.textContent = label;
           button.classList.remove('is-copied');
           fallback.hidden = false;
           var selection = window.getSelection();

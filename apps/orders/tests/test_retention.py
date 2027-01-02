@@ -108,7 +108,7 @@ def test_a_due_item_loses_every_set_its_note_and_its_input(buyer, plan, operator
         "system",
         None,
     )
-    assert "اطلاعات تحویل" in event.note and "اطلاعات مشتری" in event.note
+    assert "اطلاعات تحویل" in event.note and "اطلاعات فعال‌سازی" in event.note
     assert (
         services.reveal_delivery(order_id=item.order_id, item_id=item.pk, actor=operator, ip=None)
         is None
@@ -205,7 +205,7 @@ def test_a_cancelled_undelivered_items_input_goes_thirty_days_after_cancellation
     assert raw(item) == (0, 0, "")
     event = item.events.latest("pk")
     assert (event.from_status, event.to_status, event.actor) == ("CANCELLED", "CANCELLED", "system")
-    assert "اطلاعات مشتری" in event.note and "اطلاعات تحویل" not in event.note
+    assert "اطلاعات فعال‌سازی" in event.note and "اطلاعات تحویل" not in event.note
     assert services.delete_expired_details(today=cancelled + timedelta(days=31)) == 0
 
 

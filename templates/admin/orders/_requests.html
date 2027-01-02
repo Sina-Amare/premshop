@@ -1,0 +1,15 @@
+{% load i18n fa order_tones %}
+<h2 id="order-requests-title">{% translate "درخواست‌های تعویض" %}</h2>
+<ol class="panel-box panel-box--rows order-requests">{% for row in requests %}
+  <li>
+    <p class="order-requests__head"><strong>{{ row.title }}</strong> <span class="order-status" data-tone="{{ row.tone }}">{{ row.label }}</span></p>
+    <p class="order-requests__meta">{% if many %}{{ item_names|item_place:row.item.pk }}{% translate "،" %} {% endif %}{% include "admin/orders/_request_meta.html" with event=row.event only %}</p>
+    {% if row.event.claim_reason and row.event.note %}<p>{% translate "یادداشت" %}: <bdi>{{ row.event.note }}</bdi></p>{% endif %}
+    {% if row.event.has_words %}{% translate "نمایش توضیح مشتری" as label %}{% url "admin:orders_order_reveal_claim_detail" order.pk row.item.pk as address %}{% with key=row.event.pk|stringformat:"d" %}{% include "admin/orders/_reveal.html" with part="words-"|add:key claim_id=row.event.pk of=row.event.pk auto=False %}{% endwith %}{% endif %}
+    {% if row.answered_at %}<dl class="order-facts">
+      <div><dt>{% translate "زمان پاسخ" %}</dt><dd>{{ row.answered_at|panel_moment }}{% translate "،" %} <bdi>{{ row.answered_by }}</bdi></dd></div>
+      {% if row.answer %}<div><dt>{% translate "پاسخ به مشتری" %}</dt><dd><bdi>{{ row.answer|linebreaksbr }}</bdi></dd></div>{% elif row.has_answer %}<div><dt>{% translate "پاسخ به مشتری" %}</dt><dd>{% translate "الان نمی‌توانیم آن را نشان بدهیم." %}</dd></div>{% endif %}
+      {% if row.private_note %}<div><dt>{% translate "یادداشت داخلی" %}</dt><dd><bdi>{{ row.private_note }}</bdi></dd></div>{% endif %}
+    </dl>{% endif %}
+  </li>{% endfor %}
+</ol>

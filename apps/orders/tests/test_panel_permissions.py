@@ -1,5 +1,6 @@
 """The order pages offer a staff account only the actions its permissions let it finish."""
 
+import re
 from datetime import timedelta
 
 import pytest
@@ -21,26 +22,33 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 
 @pytest.mark.parametrize("state", ["queued", "delivered"])
-def test_view_only_staff_get_no_links_to_pages_that_need_change_rights(
-    client, buyer, plan, operator, state
-):
+def test_view_only_staff_get_no_form_that_needs_change_rights(client, buyer, plan, operator, state):
     order, item = queued(buyer, plan, operator)
     if state == "delivered":
         deliver(item, operator)
     change = reverse("admin:orders_order_change", args=[order.pk])
-    action = reverse("admin:orders_order_deliver", args=[order.pk, item.pk])
+    claimed = reverse("admin:orders_order_item_action", args=[order.pk, item.pk, "claim"])
+    action = (
+        claimed
+        if state == "delivered"
+        else reverse("admin:orders_order_deliver", args=[order.pk, item.pk])
+    )
     reveal = reverse("admin:orders_order_reveal_delivery", args=[order.pk, item.pk])
     client.force_login(operator)
-    assert action in client.get(change).content.decode()
+    assert f'action="{action}"' in client.get(change).content.decode()
 
     client.force_login(staff_with("view_order", "view_orderitem"))
     response = client.get(change)
 
     assert response.status_code == 200
-    body = response.content.decode()
+    body = response.content.decode().split('<section class="order-now"', 1)[1]
     assert action not in body
-    # Reading a delivery is a view right, so its button stays.
+    # Reading a delivery is a view right, so its button stays. It is the only thing to send,
+    # beside the check of a support identifier, which changes nothing.
     assert (reveal in body) == (state == "delivered")
+    match = reverse("admin:orders_order_support_match", args=[order.pk])
+    assert set(re.findall(r'action="([^"]+)"', body)) <= {reveal, match}
+    assert client.post(action, {"expected_event_id": "1"}).status_code == 403
 
 
 def test_a_customer_kept_by_orders_is_shown_the_orders_that_keep_them(client, buyer, plan):
@@ -90,9 +98,10 @@ def test_every_account_that_opens_an_order_sees_what_it_contains(
     codenames = ["view_order", "change_order", "view_payment"]
     client.force_login(staff_with(*codenames, *(["view_orderitem"] if sees_items else [])))
     body = client.get(reverse("admin:orders_order_change", args=[order.pk])).content.decode()
-    products = body.split('id="order-products-title"', 1)[1].split("</section>", 1)[0]
-    assert item.product_snapshot["name"] in products
+    assert item.product_snapshot["name"] in body
     if not sees_items:
+        products = body.split('id="order-products-title"', 1)[1].split("</section>", 1)[0]
+        assert item.product_snapshot["name"] in products
         assert "در صف تحویل" in products
         # Names and states, as the list says to the same account: no price, reveal or control.
         assert "<form" not in products and "href" not in products and "تومان" not in products
@@ -148,7 +157,8 @@ def test_the_amount_of_an_owed_refund_is_shown_only_to_who_may_see_refunds(
             {"support_token": order.support_identifier.support_token},
         )
         if sees_items:
-            yield client.get(reverse("admin:orders_order_deliver", args=[order.pk, item.pk]))
+            deliver_page = reverse("admin:orders_order_deliver", args=[order.pk, item.pk])
+            yield client.get(deliver_page, follow=True)
 
     items = ["view_orderitem", "change_order", "change_orderitem"] if sees_items else []
     helper = staff_with("view_order", *items)

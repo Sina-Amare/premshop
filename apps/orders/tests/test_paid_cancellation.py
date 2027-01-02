@@ -552,7 +552,7 @@ def test_a_repeated_or_stale_cancellation_changes_nothing(buyer, plan, operator)
     with pytest.raises(ValidationError, match="قبلاً ثبت شده"):
         cancel(item, operator, expected_event_id=page)
     second = User.objects.create_superuser("second@example.test")
-    with pytest.raises(ValidationError, match="صفحه را دوباره باز کنید"):
+    with pytest.raises(ValidationError, match="در همین فاصله عوض شد"):
         cancel(item, second, expected_event_id=page)
     assert Refund.objects.count() == 1
     assert item.events.filter(to_status="CANCELLED").count() == 1

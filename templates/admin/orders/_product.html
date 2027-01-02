@@ -1,22 +1,19 @@
-{% load i18n fa %}{% comment %}One product of the order. Its state is repeated only when the order holds more than one: a single product's state is the first line of the page.{% endcomment %}
-{% with line=section.line item=section.line.item %}
+{% load i18n fa %}{% comment %}One product: its state, its dates, its own open request, and what can be read or recorded on it.{% endcomment %}
 <article class="order-product" id="product-{{ item.pk }}">
-  <header>
-    <h3>{% if many %}<span>{% translate "محصول" %} {{ section.number|panel_digits }}</span>{% endif %}<bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></h3>
-    {% if many %}<p class="order-now__state">{% include "admin/orders/_state.html" %}</p>{% endif %}
-  </header>
-  {% if section.actions %}<div class="order-actions">{% for action in section.actions %}{% include "admin/orders/_action.html" %}{% endfor %}</div>{% endif %}
+  <header><h3>{% if many %}<span>{{ product.number|panel_digits }}.</span> {% endif %}<bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></h3>
+    <p class="order-now__state">{% include "admin/orders/_state.html" with line=line full=True only %}</p></header>
+  {% if product.is_open and many %}<p class="order-product__open">{% translate "همین کار بالای صفحه باز است." %}</p>{% endif %}
+  {% with request=product.requests.0 %}{% if request.outcome == "open" and not product.is_open %}<p class="order-product__open"><a href="{{ order_href }}{% if return_to %}&amp;{% else %}?{% endif %}item={{ item.pk }}">{% translate "درخواست تعویض" %}: {{ request.title }}{% translate "،" %} {{ request.event.created_at|panel_moment }}</a></p>{% endif %}{% endwith %}
   <dl class="order-facts order-facts--wide">
-    <div><dt>{% translate "اطلاعات مشتری" %}</dt><dd>{% if item.status == "AWAITING_INPUT" %}{% translate "هنوز نرسیده" %}{% elif item.input_received_at %}{% blocktranslate with moment=item.input_received_at|panel_moment %}در {{ moment }} رسیده{% endblocktranslate %}{% elif item.input_requested_at and item.status != "CANCELLED" %}{% translate "رسیده" %}{% elif not section.needs_input %}{% translate "لازم نیست" %}{% else %}{% translate "مشتری هنگام خرید یا در تلگرام می‌دهد" %}{% endif %}</dd></div>
-    {% if item.input_requested_at and item.status == "AWAITING_INPUT" %}<div><dt>{% translate "زمان درخواست اطلاعات" %}</dt><dd>{{ item.input_requested_at|panel_moment }}</dd></div>{% endif %}
     {% if item.renews %}<div data-renews><dt>{% translate "تمدید" %}</dt><dd><a href="{% url 'admin:orders_order_change' item.renews.order_id %}">{% translate "سفارش" %} {{ item.renews.order.order_number|panel_digits }}</a>{% translate "،" %} {{ item.renews.get_status_display }}{% if item.renews.expires_at %}{% translate "،" %} {% translate "پایان اشتراک" %}: {{ item.renews.expires_at|panel_jalali }}{% endif %}</dd></div>{% endif %}
-    {% if item.delivered_at %}<div><dt>{% translate "زمان تحویل" %}</dt><dd>{{ item.delivered_at|panel_moment }}</dd></div>
-    <div><dt>{% translate "پایان اشتراک" %}</dt><dd>{% if item.expires_at %}{{ item.expires_at|panel_jalali }}{% else %}{% translate "بدون پایان" %}{% endif %}</dd></div>
-    {% if section.warranty_end %}<div><dt>{% translate "پایان گارانتی" %}</dt><dd>{{ section.warranty_end|panel_jalali }}</dd></div>{% endif %}{% endif %}
+    {% if not product.in_work %}{% include "admin/orders/_dates.html" %}{% endif %}
     {% if item.cancel_reason %}<div><dt>{% translate "دلیل لغو" %}</dt><dd>{{ item.get_cancel_reason_display }}</dd></div>{% endif %}
   </dl>
-  {% if section.more %}<details class="order-more"><summary>{% translate "کارهای دیگر این محصول" %}</summary>
-    <ul>{% for action in section.more %}<li><p>{{ action.note }}</p>{% include "admin/orders/_action.html" %}</li>{% endfor %}</ul>
-  </details>{% endif %}
+  <div class="order-product__more">
+    {% with key=item.pk|stringformat:"d" %}
+    {% if product.has_account and not product.in_work %}{% translate "نمایش اطلاعات تحویل" as label %}{% url "admin:orders_order_reveal_delivery" order.pk item.pk as address %}{% include "admin/orders/_reveal.html" with part="account-"|add:key of=product.event_id auto=False claim_id="" %}{% endif %}
+    {% if item.has_input and not product.in_work %}{% blocktranslate with what=product.input_word asvar label %}نمایش {{ what }}{% endblocktranslate %}{% url "admin:orders_order_reveal_customer_input" order.pk item.pk as address %}{% include "admin/orders/_reveal.html" with part="input-"|add:key of=product.event_id auto=False claim_id="" %}{% endif %}
+    {% endwith %}
+  </div>
+  {% if product.reasons %}{% with said=refused.claim %}<details class="order-fold" name="order-claim"{% if said.item == item.pk %} open{% endif %}><summary>{% translate "ثبت مشکل مشتری یا اصلاح اطلاعات تحویل" %}</summary>{% if said.item == item.pk %}{% include "admin/orders/_claim_form.html" %}{% else %}{% include "admin/orders/_claim_form.html" with said="" %}{% endif %}</details>{% endwith %}{% endif %}
 </article>
-{% endwith %}

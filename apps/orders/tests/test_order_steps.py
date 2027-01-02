@@ -36,8 +36,15 @@ def order_page(order):
 
 
 def first_section(client, order):
+    """The head of the page: what waits, and for whom."""
     body = client.get(order_page(order)).content.decode()
     return body.split('<section class="order-now"', 1)[1].split("</section>", 1)[0]
+
+
+def open_work(client, order, item=None, **query):
+    """The work that stands open on the page, with what it needs beside it."""
+    page = client.get(order_page(order), {**({"item": item.pk} if item else {}), **query})
+    return page.content.decode().split('<div class="order-desk">', 1)[1].split("order-tabs", 1)[0]
 
 
 def staff_with(client, *codenames):
@@ -83,13 +90,16 @@ def test_every_state_opens_with_what_to_do_and_its_control(client, operator, buy
     now = timezone.now()
     waiting = make_order(buyer, plan, "AWAITING_INPUT", input_requested_at=now)
     text = first_section(client, waiting)
-    assert "گرفتن اطلاعات فعال‌سازی از مشتری" in text
-    assert ">ثبت دریافت اطلاعات</button>" in text
+    assert "گرفتن اطلاعات فعال‌سازی" in text and "از مشتری" in text
+    assert ">ثبت دریافت اطلاعات</button>" in open_work(client, waiting)
 
     order, item = queued(buyer, plan, operator)
     text = first_section(client, order)
-    assert "تحویل \u2068" in text and "مهلت:" in text
-    assert text.count("order-input-primary") == 1 and ">تحویل</a>" in text
+    assert "تحویل \u2068" in text and "مهلت تحویل:" in text
+    # The form itself stands open, so nothing has to be opened first.
+    work = open_work(client, order)
+    assert "order-input-primary" not in text and work.count("order-input-primary") == 1
+    assert re.search(r'value="preview"[^>]*>پیش‌نمایش</button>', work)
 
     deliver(item, operator)
     text = first_section(client, order)
@@ -98,14 +108,18 @@ def test_every_state_opens_with_what_to_do_and_its_control(client, operator, buy
     item.refresh_from_db()
     claim(item, operator)
     text = first_section(client, order)
-    assert "رسیدگی به درخواست تعویض" in text and ">رسیدگی به تعویض</a>" in text
-    # Why the customer asked stands with the button, not only behind it.
-    assert CLAIM in text
+    assert "درخواست تعویض \u2068" in text
+    # Why the customer asked stands beside the answers, and no answer is chosen for the operator.
+    work = open_work(client, order)
+    assert CLAIM in work
+    assert re.findall(r'id="answer-(\w+)"', work) == ["new", "reject", "cancel"]
+    assert not re.search(r'id="answer-\w+"[^>]* checked', work)
 
     owed, owed_item = queued(buyer, plan, operator)
     cancel(owed_item, operator)
     text = first_section(client, owed)
-    assert "واریز بازپرداخت" in text and ">ثبت واریز بازپرداخت</a>" in text
+    assert "واریز بازپرداخت" in text and "در انتظار واریز" in text
+    assert ">ثبت واریز بازپرداخت</button>" in open_work(client, owed)
 
     cancelled = make_order(buyer, plan, "PENDING_PAYMENT")
     cancel_unpaid_order(order_id=cancelled.pk, actor=operator, note="لغو آزمایشی")
@@ -115,7 +129,8 @@ def test_every_state_opens_with_what_to_do_and_its_control(client, operator, buy
     # Last: a buyer with an unpaid order places no other.
     unpaid = make_order(buyer, plan, "PENDING_PAYMENT")
     text = first_section(client, unpaid)
-    assert "منتظر پرداخت مشتری" in text and "خودکار لغو می‌شود" in text
+    assert "در انتظار پرداخت مشتری" in text and "خودکار لغو می‌شود" in text
+    assert ">ثبت پرداخت</button>" in open_work(client, unpaid)
 
 
 def test_an_order_nothing_cancels_does_not_promise_it(client, operator, buyer, plan):
@@ -130,7 +145,8 @@ def test_an_order_nothing_cancels_does_not_promise_it(client, operator, buyer, p
 
     UnpaidExpirySweep.objects.create(last_success_at=now, processed_count=0, overdue_count=0)
     text = first_section(client, order)
-    assert promise in text and text.count("order-input-action") == 1  # the payment, if it came
+    assert promise in text and "order-input-primary" not in text
+    assert text.count(">ثبت پرداخت</a>") == 1  # the payment, if it came
 
     # The program runs, and the check itself fails.
     UnpaidExpirySweep.objects.update(last_success_at=now - timedelta(hours=1))
@@ -150,14 +166,15 @@ def test_money_that_comes_after_the_deadline_still_has_its_place(client, operato
     client.force_login(operator)
     order = make_order(buyer, plan, "PENDING_PAYMENT")
     Order.objects.filter(pk=order.pk).update(unpaid_expires_at=timezone.now())
-    pay = f'href="{reverse("admin:orders_order_record_manual_payment", args=[order.pk])}'
-    received = "اگر پول را خارج از درگاه گرفته‌اید، پرداخت را ثبت کنید"
+    pay = reverse("admin:orders_order_record_manual_payment", args=[order.pk])
+    received = "اگر پولش به حساب رسیده است، پرداخت را ثبت کنید"
     text = first_section(client, order)
-    assert "مهلت پرداخت این سفارش تمام شده است" in text and f"{received}." in text and pay in text
+    assert "مهلت پرداخت این سفارش تمام شده است" in text and f"{received}." in text
+    assert f'href="{pay}' in text
 
     assert expire_unpaid_orders() == 1
     text = first_section(client, order)
-    assert "این سفارش لغو شده است" in text and pay in text
+    assert "این سفارش لغو شده است" in text and f'href="{pay}' in text
     assert f"{received} تا سفارش دوباره باز شود." in text
     assert "order-input-primary" not in text  # nothing waits here unless the money has come
 
@@ -217,14 +234,15 @@ def test_an_account_that_may_only_look_is_told_why_there_is_no_control(client, b
 
 
 def test_a_row_carries_the_filtered_list_through_the_work_and_back(client, operator, buyer, plan):
-    """List, order, delivery, order: the way back is the same tab, search and page."""
+    """List, the work open in its order, and back: the same tab, search and page. The address the
+    delivery had of its own opens the same work and keeps the way back."""
     client.force_login(operator)
     order, item = queued(buyer, plan, operator)
     came_from = f"{listing()}?tab=queued&q={quote(buyer.email)}"
     body = client.get(came_from).content.decode()
     row = re.search(r'class="order-input-action order-row-action" href="([^"]+)"', body).group(1)
     link = urlsplit(row.replace("&amp;", "&"))
-    assert link.path == reverse("admin:orders_order_deliver", args=[order.pk, item.pk])
+    assert link.path == order_page(order) and parse_qs(link.query)["item"] == [str(item.pk)]
     assert unquote(parse_qs(link.query)["return_to"][0]) == unquote(came_from)
 
     page = client.get(order_page(order), {"return_to": came_from})
@@ -233,6 +251,7 @@ def test_a_row_carries_the_filtered_list_through_the_work_and_back(client, opera
     work = client.get(
         reverse("admin:orders_order_deliver", args=[order.pk, item.pk]), {"return_to": came_from}
     )
+    assert work.context["list_url"] == came_from and work.context["work"]["item"] == item
     back = urlsplit(work.context["order_href"])
     assert back.path == order_page(order)
     assert parse_qs(back.query)["return_to"] == [came_from]
@@ -287,7 +306,7 @@ def test_an_empty_tab_says_why_and_where_the_other_orders_are(client, operator, 
     body = client.get(listing(), {"tab": "queued"}).content.decode()
     empty = body.split('<section class="order-queue-empty">', 1)[1].split("</section>", 1)[0]
     assert "<h2>سفارشی در صف تحویل نیست</h2>" in empty
-    assert 'href="?tab=waiting"' in empty and "منتظر اطلاعات مشتری (۱)" in empty
+    assert 'href="?tab=waiting"' in empty and ">اطلاعات (۱)</a>" in empty
 
 
 def cancelled_beside(buyer, plan, operator):
@@ -309,13 +328,14 @@ def test_an_owed_refund_can_be_recorded_while_another_product_comes_first(
         deliver(items[0], operator)
         claim(items[0], operator)
     refund = reverse("admin:orders_order_execute_refunds", args=[order.pk])
-    body = client.get(order_page(order)).content.decode()
-    # The page is about the delivery; the money has its own button beside the refund.
-    first = body.split('<section class="order-now"', 1)[1].split("</section>", 1)[0]
-    assert refund not in first
-    money = body.split('id="order-money-title"', 1)[1].split("</section>", 1)[0]
-    assert re.search(rf'href="{refund}[^"]*"[^>]*>ثبت واریز بازپرداخت<', money)
-    assert body.count(f'href="{refund}') == 1
+    # The page is about the delivery, and never holds two forms of two works; the refund is named
+    # above it and one press away.
+    assert refund not in client.get(order_page(order)).content.decode()
+    waiting = re.findall(
+        r'<a href="([^"]+)">\s*واریز بازپرداخت', first_section(client, order).split("<h2", 1)[0]
+    )
+    assert waiting == [f"{order_page(order)}?item={items[1].pk}"]
+    assert f'action="{refund}"' in client.get(waiting[0]).content.decode()
 
 
 def test_an_owed_refund_that_comes_first_has_one_control(client, operator, buyer, plan):
@@ -323,8 +343,8 @@ def test_an_owed_refund_that_comes_first_has_one_control(client, operator, buyer
     order, items = cancelled_beside(buyer, plan, operator)
     deliver(items[0], operator)
     refund = reverse("admin:orders_order_execute_refunds", args=[order.pk])
-    assert refund in first_section(client, order)
-    assert client.get(order_page(order)).content.decode().count(f'href="{refund}') == 1
+    assert open_work(client, order).count(f'action="{refund}"') == 1
+    assert client.get(order_page(order)).content.decode().count(refund) == 1
 
 
 def test_a_tab_of_one_errand_offers_that_errand(client, operator, buyer, plan):
@@ -333,15 +353,15 @@ def test_a_tab_of_one_errand_offers_that_errand(client, operator, buyer, plan):
 
     def button(tab):
         body = client.get(listing(), {"tab": tab}).content.decode()
-        found = re.search(r'order-row-action" href="([^"?]+)[^"]*">([^<]+)<', body)
+        found = re.search(r'order-row-action" href="([^"]+)">([^<]+)<', body)
         assert found is not None
-        return found.groups()
+        address = urlsplit(found[1].replace("&amp;", "&"))
+        assert address.path == order_page(order)
+        return parse_qs(address.query)["item"][0], found[2]
 
-    refund = reverse("admin:orders_order_execute_refunds", args=[order.pk])
-    work = reverse("admin:orders_order_deliver", args=[order.pk, items[0].pk])
-    assert button("refunds") == (refund, "ثبت واریز")
+    assert button("refunds") == (str(items[1].pk), "ثبت واریز")
     # Everywhere else the order's own first step stands.
-    assert button("queued")[0] == button("all")[0] == work
+    assert button("queued") == button("all") == (str(items[0].pk), "تحویل")
 
 
 def test_the_next_order_does_not_lead_back_to_another_customer(client, operator, buyer, plan):
@@ -381,12 +401,9 @@ def test_details_that_arrived_after_a_request_are_not_called_unneeded(
     client.force_login(operator)
     order, item = queued(buyer, plan, operator)
 
-    def details():
-        body = client.get(order_page(order)).content.decode()
-        return re.search(r"<dt>اطلاعات مشتری</dt><dd>([^<]*)</dd>", body)[1]
-
-    assert details() == "لازم نیست"
+    assert 'id="order-input"' not in open_work(client, order)
     act(request_input, item, operator)
-    assert details() == "هنوز نرسیده"
+    assert "زمان درخواست" in open_work(client, order)
     act(resume_input, item, operator)
-    assert details() == "رسیده"
+    text = open_work(client, order).split('id="order-input"', 1)[1].split("</section>", 1)[0]
+    assert "رسیده" in text and "مشتری هنگام خرید یا در تلگرام می‌دهد" not in text

@@ -62,6 +62,10 @@ from apps.payments.models import Payment, Refund
 MAX_AMOUNT = Decimal("999999999999")
 # The longest message searched for a support identifier. Both forms ask for all the customer wrote.
 SUPPORT_TEXT_LIMIT = 2000
+# Said on a page that is drawn again, so it already shows what changed.
+ITEM_MOVED = gettext_lazy(
+    "وضعیت این محصول در همین فاصله عوض شد. آن را ببینید و اگر هنوز لازم است، دوباره ثبت کنید."
+)
 logger = logging.getLogger(__name__)
 
 
@@ -74,39 +78,40 @@ def _support_reader(actor: User) -> None:
         raise PermissionDenied
 
 
-def parse_support_token(typed: str) -> str | None:
-    """The identifier in what the operator typed or pasted, as stored; None when none is."""
+def support_tokens(typed: str) -> list[str]:
+    """What may be an identifier in the words the operator typed or pasted, as stored. A whole
+    message may hold more of that shape, part of a card number for one, so each is tried."""
     if len(typed) > SUPPORT_TEXT_LIMIT:
-        return None
+        return []
     pasted = to_latin_digits(typed).upper()
-    token = re.sub(r"[\s-]", "", pasted)
-    if re.fullmatch(f"[{SUPPORT_ALPHABET}]{{12}}", token):
-        return token
-    # The customer's copied line («سفارش …، شناسه‌ی پشتیبانی XXXX XXXX XXXX»): its one
-    # grouped token, which the line's words keep apart from the order number.
+    whole = re.sub(r"[\s-]", "", pasted)
+    if re.fullmatch(f"[{SUPPORT_ALPHABET}]{{12}}", whole):
+        return [whole]
     group = f"[{SUPPORT_ALPHABET}]{{4}}"
-    found = re.findall(
-        f"(?<![{SUPPORT_ALPHABET}])(?:{group} ){{2}}{group}(?![{SUPPORT_ALPHABET}])", pasted
-    )
-    return found[0].replace(" ", "") if len(found) == 1 else None
+    # Found inside each other too: the four digits before it may look like its first group.
+    found = re.findall(rf"(?<![0-9A-Z])(?=({group}[\s-]*{group}[\s-]*{group})(?![0-9A-Z]))", pasted)
+    return [re.sub(r"[\s-]", "", one) for one in found]
+
+
+def _is_one_of(identifier: OrderSupportIdentifier, tokens: list[str]) -> bool:
+    return any(constant_time_compare(identifier.support_token, token) for token in tokens)
 
 
 def match_support_token(*, order_id: int, actor: User, support_token: str) -> bool:
     _support_reader(actor)
     identifier = OrderSupportIdentifier.objects.get(order_id=order_id)
-    token = parse_support_token(support_token)
-    return token is not None and constant_time_compare(identifier.support_token, token)
+    return _is_one_of(identifier, support_tokens(support_token))
 
 
-def find_support_order(*, actor: User, token: str, orders: QuerySet[Order]) -> Order | None:
-    """The order, among those the operator may see, whose identifier is `token`."""
+def find_support_order(*, actor: User, tokens: list[str], orders: QuerySet[Order]) -> Order | None:
+    """The order, among those the operator may see, whose identifier is one of `tokens`."""
     _support_reader(actor)
     # shortcut: identifiers are encrypted at rest, so each is decrypted and compared in turn;
     # add a keyed-hash column to look one up when orders reach the tens of thousands.
     for identifier in (
         OrderSupportIdentifier.objects.filter(order__in=orders).select_related("order").iterator()
     ):
-        if constant_time_compare(identifier.support_token, token):
+        if _is_one_of(identifier, tokens):
             return identifier.order
     return None
 
@@ -161,17 +166,20 @@ def reveal_customer_input(*, order_id: int, item_id: int, actor: User, ip: str |
     return value
 
 
-def reveal_claim_detail(*, order_id: int, item_id: int, actor: User, ip: str | None) -> str:
-    """The buyer's words on the item's latest replacement request, logged before reading."""
+def reveal_claim_detail(
+    *, order_id: int, item_id: int, actor: User, ip: str | None, claim_id: int
+) -> str:
+    """The buyer's words on one replacement request, logged before reading. `claim_id` is the
+    request's history row, so the words of one request are never shown as another's."""
     with transaction.atomic(durable=True):
         _may_reveal(actor)
         row = (
             ClaimDetail.objects.filter(
+                event_id=claim_id,
                 event__order_item_id=item_id,
                 event__order_item__order_id=order_id,
                 text__isnull=False,
             )
-            .order_by("-pk")
             .only("pk")
             .first()
         )
@@ -402,6 +410,18 @@ CLAIM_DETAIL_LENGTH = 1000
 # A Telegram username: letters, digits or underscores, five to 32 long, or four for a
 # collectible one bought on Fragment.
 TELEGRAM_HANDLE = re.compile(r"[A-Za-z0-9_]{4,32}")
+# The private note of a rejection the operator left none on. Never an empty one: an answer
+# without a note reads as a replacement (_refund_claim).
+NO_PRIVATE_NOTE = "بدون یادداشت"
+
+
+def _claim_words(detail: str) -> str:
+    # A line break posts as two characters; the box and its limit count it as one.
+    return detail.replace("\r\n", "\n").strip()
+
+
+def _claim_handle(telegram: str) -> str:
+    return telegram.strip().removeprefix("@")
 
 
 @transaction.atomic
@@ -427,20 +447,33 @@ def open_customer_claim(
         customer=True,
     ):
         latest = item.events.latest("pk")
-        if latest.actor == OrderItemEvent.Actor.CUSTOMER and latest.actor_user_id == account.pk:
-            return item
-        raise ValidationError("وضعیت این خرید تغییر کرده است. صفحه را دوباره باز کنید.")
+        if latest.actor != OrderItemEvent.Actor.CUSTOMER or latest.actor_user_id != account.pk:
+            raise ValidationError("وضعیت این خرید تغییر کرده است. صفحه را دوباره باز کنید.")
+        # A second tab may hold other words; they are not stored, so they are never called sent.
+        # Read for this comparison alone: nothing decrypted here leaves this function.
+        kept = ClaimDetail.objects.filter(event=latest).first()
+        same = (
+            latest.claim_reason == reason
+            and ((kept.text if kept else None) or "") == _claim_words(detail)
+            and (kept.telegram if kept else "") == _claim_handle(telegram)
+        )
+        if not same:
+            raise ValidationError(
+                "برای این خرید قبلاً درخواست تعویض ثبت کرده‌اید و متن جدید ذخیره نشد."
+                " اگر نکته‌ای مانده است، در تلگرام به پشتیبانی بگویید.",
+                code="already_open",
+            )
+        return item
     if reason not in OrderItemEvent.ClaimReason.values:
         raise ValidationError(gettext_lazy("یکی از دلیل‌ها را انتخاب کنید."))
     if reason not in available_claim_reasons(item):
         raise ValidationError(gettext_lazy("مهلت ثبت درخواست با این دلیل تمام شده است."))
-    # A line break posts as two characters; the box and this limit count it as one.
-    words = detail.replace("\r\n", "\n").strip()
+    words = _claim_words(detail)
     if reason == OrderItemEvent.ClaimReason.OTHER and not words:
         raise ValidationError(gettext_lazy("مشکل را در چند کلمه بنویسید."))
     if len(words) > CLAIM_DETAIL_LENGTH:
         raise ValidationError(gettext_lazy("تا ۱۰۰۰ کاراکتر می‌توانید بنویسید."))
-    handle = telegram.strip().removeprefix("@")
+    handle = _claim_handle(telegram)
     if handle and not TELEGRAM_HANDLE.fullmatch(handle):
         raise ValidationError(gettext_lazy("آیدی تلگرام را به شکل @username بنویسید."))
     item.status = OrderItem.Status.REPLACEMENT_REQUESTED
@@ -463,21 +496,42 @@ def open_customer_claim(
 
 @transaction.atomic
 def reject_claim(
-    *, order_id: int, item_id: int, actor: User, expected_event_id: int, note: str
+    *,
+    order_id: int,
+    item_id: int,
+    actor: User,
+    expected_event_id: int,
+    answer: str,
+    note: str = "",
 ) -> OrderItem:
-    """A10b: the current set stays current and nothing new is stored."""
+    """A10b: the current set stays current. `answer` is for the buyer, who reads it on the
+    order page; `note` stays in the panel's history."""
     item, account = _input_item(order_id=order_id, item_id=item_id, actor=actor, operator_only=True)
-    note = _event_note(note)
+    answer = _claim_words(answer)
+    if not answer:
+        raise ValidationError(
+            gettext_lazy("برای مشتری بنویسید چرا درخواست را رد می‌کنید."), code="answer"
+        )
+    if len(answer) > CLAIM_DETAIL_LENGTH:
+        raise ValidationError(
+            gettext_lazy("پاسخ به مشتری تا ۱۰۰۰ کاراکتر می‌تواند باشد."), code="answer"
+        )
+    note = _event_note(note.strip() or NO_PRIVATE_NOTE)
     _expect_page(
         item,
         expected_event_id,
         account,
         (OrderItem.Status.REPLACEMENT_REQUESTED, OrderItem.Status.DELIVERED),
-        gettext_lazy("رد درخواست تعویض قبلاً ثبت شده و یادداشت این فرم ذخیره نشد."),
+        gettext_lazy("رد درخواست تعویض قبلاً ثبت شده و متن این فرم ذخیره نشد."),
         with_set=False,
     )
     if item.status != OrderItem.Status.REPLACEMENT_REQUESTED:
         raise ValidationError(NO_OPEN_CLAIM)
+    claim = item.events.filter(
+        from_status=OrderItem.Status.DELIVERED, to_status=OrderItem.Status.REPLACEMENT_REQUESTED
+    ).latest("pk")
+    # A request the operator recorded for a buyer has no row of its own yet.
+    ClaimDetail.objects.update_or_create(event=claim, defaults={"answer": answer})
     item.status = OrderItem.Status.DELIVERED
     item.save(update_fields=["status"])
     _input_event(
@@ -490,11 +544,26 @@ def reject_claim(
     return item
 
 
+def delayed_deadline(item: OrderItem, hours: int, at: datetime) -> datetime:
+    """Where a delay of `hours` puts the deadline. The panel offers these times and the record
+    reads them here too, so the operator gets the time they chose."""
+    # A deadline already missed moves from now, or the customer is promised a time that has passed.
+    return in_support_window(max(cast(datetime, item.due_at), at) + timedelta(hours=hours))
+
+
 @transaction.atomic
 def delay_supply(
-    *, order_id: int, item_id: int, actor: User, expected_event_id: int, hours: int, note: str
+    *,
+    order_id: int,
+    item_id: int,
+    actor: User,
+    expected_event_id: int,
+    hours: int,
+    note: str,
+    at: datetime | None = None,
 ) -> OrderItem:
-    """Moves a queued item's deadline later; the history row keeps its status."""
+    """Moves a queued item's deadline later; the history row keeps its status. `at` is when the
+    page that showed the new time was drawn."""
     item, account = _input_item(order_id=order_id, item_id=item_id, actor=actor, operator_only=True)
     note = _event_note(note)
     if type(hours) is not int or not 1 <= hours <= MAX_DELAY_HOURS:
@@ -515,8 +584,13 @@ def delay_supply(
         raise ValidationError(
             gettext_lazy("مهلت را فقط برای محصولی می‌توانید عوض کنید که در صف تحویل باشد.")
         )
-    # A deadline already missed moves from now, or the customer is promised a time that has passed.
-    item.due_at = in_support_window(max(item.due_at, timezone.now()) + timedelta(hours=hours))
+    now = timezone.now()
+    moved = delayed_deadline(item, hours, min(at or now, now))
+    if moved <= now:
+        raise ValidationError(
+            gettext_lazy("این زمان گذشته است. زمان دیگری انتخاب کنید."), code="hours"
+        )
+    item.due_at = moved
     item.save(update_fields=["due_at"])
     due = timezone.localtime(item.due_at)
     when = f"{format_jalali(due)}، {to_persian_digits(due.strftime('%H:%M'))}"
@@ -798,7 +872,7 @@ def _expect_page(
         previous = item.events.filter(pk__lt=latest.pk).order_by("-pk").first()
         if previous is not None and previous.pk == expected_event_id:
             raise ValidationError(repeated)
-    raise ValidationError(gettext_lazy("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
+    raise ValidationError(ITEM_MOVED)
 
 
 RETENTION_DAYS = 30
@@ -892,7 +966,10 @@ def delete_expired_details(today: date | None = None) -> int:
     candidates = (
         OrderItem.objects.annotate(input_length=Length(Cast("customer_input", TextField())))
         .filter(
-            Q(Exists(Delivery.objects.filter(order_item_id=OuterRef("pk")))) | Q(input_length__gt=0)
+            Q(Exists(Delivery.objects.filter(order_item_id=OuterRef("pk"))))
+            | Q(Exists(ClaimDetail.objects.filter(event__order_item_id=OuterRef("pk"))))
+            | Q(input_length__gt=0)
+            | ~Q(input_question="")
         )
         .filter(
             Q(delivered_at__isnull=False)
@@ -925,13 +1002,21 @@ def _forget(item_id: int, today: date) -> int:
     held = OrderItem.objects.filter(pk=item.pk)
     if held.annotate(n=Length(Cast("customer_input", TextField()))).filter(n__gt=0).exists():
         held.update(customer_input="")
-        removed.append("اطلاعات مشتری")
-    added = ClaimDetail.objects.filter(event__order_item=item)
+        removed.append("اطلاعات فعال‌سازی")
+    # A request the operator records late is answered late: its answer has days of its own.
+    added = ClaimDetail.objects.filter(
+        event__order_item=item,
+        event__created_at__date__lte=today - timedelta(days=RETENTION_DAYS),
+    )
     if added.filter(text__isnull=False).exists():
         removed.append("توضیح مشتری")
     if added.exclude(telegram="").exists():
         removed.append("آیدی تلگرام مشتری")
+    if added.filter(answer__isnull=False).exists():
+        removed.append("پاسخ درخواست تعویض")
     added.delete()
+    if held.exclude(input_question="").update(input_question=""):
+        removed.append("پیام به مشتری")
     if not removed:
         return 0
     named = removed[0] if len(removed) == 1 else "، ".join(removed[:-1]) + " و " + removed[-1]
@@ -1819,6 +1904,7 @@ def mark_order_unpaid(*, order: Order, actor: User, note: str) -> None:
         before, item.status = item.status, OrderItem.Status.PENDING_PAYMENT
         item.paid_at = item.due_at = item.sla_paused_at = item.input_requested_at = None
         item.input_notice, item.input_cancel_on = OrderItem.InputNotice.NONE, None
+        item.input_question = ""
         if item.product_snapshot["telegram_required"]:
             item.input_received_at = None  # asked for only once an order is paid
         item.save(
@@ -1830,6 +1916,7 @@ def mark_order_unpaid(*, order: Order, actor: User, note: str) -> None:
                 "input_requested_at",
                 "input_notice",
                 "input_cancel_on",
+                "input_question",
                 "input_received_at",
             ]
         )
@@ -1948,7 +2035,7 @@ def _input_replay(
             return True
     if customer:
         raise ValidationError("وضعیت این خرید تغییر کرده است. صفحه را دوباره باز کنید.")
-    raise ValidationError(gettext_lazy("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
+    raise ValidationError(ITEM_MOVED)
 
 
 def _input_event(
@@ -1982,8 +2069,15 @@ def _input_event(
     return event
 
 
+INPUT_QUESTION_LENGTH = 300
+
+
 @transaction.atomic
-def request_input(*, order_id: int, item_id: int, actor: User, expected_event_id: int) -> OrderItem:
+def request_input(
+    *, order_id: int, item_id: int, actor: User, expected_event_id: int, question: str = ""
+) -> OrderItem:
+    """`question` says what was wrong with the details, in words the customer reads."""
+    question = question.strip()
     item, account = _input_item(
         order_id=order_id,
         item_id=item_id,
@@ -1994,10 +2088,16 @@ def request_input(*, order_id: int, item_id: int, actor: User, expected_event_id
     if _input_replay(
         item, expected_event_id, OrderItem.Status.QUEUED, OrderItem.Status.AWAITING_INPUT
     ):
+        if question != item.input_question:
+            raise ValidationError(
+                gettext_lazy("اطلاعات این محصول قبلاً خواسته شده و متن این فرم ذخیره نشد.")
+            )
         return item
     if item.status != OrderItem.Status.QUEUED or item.paid_at is None:
         raise ValidationError(gettext_lazy("این محصول در صف تحویل نیست."))
-    item.input_requested_at = timezone.now()
+    if len(question) > INPUT_QUESTION_LENGTH:
+        raise ValidationError(gettext_lazy("پیام به مشتری را کوتاه‌تر کنید."), code="question")
+    item.input_requested_at, item.input_question = timezone.now(), question
     # A clock a holiday already stopped stays stopped from then; no stopped time is lost.
     if item.due_at is not None:
         item.sla_paused_at = item.sla_paused_at or item.input_requested_at
@@ -2008,6 +2108,7 @@ def request_input(*, order_id: int, item_id: int, actor: User, expected_event_id
         update_fields=[
             "status",
             "input_requested_at",
+            "input_question",
             "sla_paused_at",
             "input_notice",
             "input_cancel_on",
@@ -2026,7 +2127,10 @@ def _receive_input(
     expected_event_id: int,
     first: bool,
     customer_input: str | None = None,
+    corrected: str = "",
 ) -> OrderItem:
+    """`customer_input` comes from the customer's own form, `corrected` from the operator, who
+    received it in the chat."""
     item, account = _input_item(
         order_id=order_id,
         item_id=item_id,
@@ -2048,6 +2152,20 @@ def _receive_input(
             account.pk,
         ):
             raise ValidationError("وضعیت این خرید تغییر کرده است. صفحه را دوباره باز کنید.")
+        if corrected and receipt.actor_user_id != account.pk:
+            raise ValidationError(ITEM_MOVED)
+        # The same details again are a repeat; other ones were not saved, and that is said.
+        again = customer_input if customer_input is not None else corrected.strip()
+        kind = item.product_snapshot["input_type"]
+        if again and normalize_customer_input(kind, again) != item.customer_input:
+            if customer_input is not None:
+                raise ValidationError(
+                    "اطلاعاتتان را پیش از این دریافت کرده بودیم و متن جدید ذخیره نشد."
+                    " اگر می‌خواهید آن را عوض کنید، در تلگرام به پشتیبانی بگویید."
+                )
+            raise ValidationError(
+                gettext_lazy("اطلاعات فعال‌سازی پیش از این ذخیره شده بود و مقدار جدید ذخیره نشد.")
+            )
         return item
     if (
         item.status != OrderItem.Status.AWAITING_INPUT
@@ -2057,13 +2175,27 @@ def _receive_input(
         if customer_input is not None:
             raise ValidationError("الان برای این خرید اطلاعاتی نخواسته‌ایم.")
         raise ValidationError(gettext_lazy("الان برای این محصول از مشتری اطلاعاتی نخواسته‌ایم."))
-    fields = ["status", "due_at", "input_received_at", "sla_paused_at"]
+    fields = ["status", "due_at", "input_received_at", "sla_paused_at", "input_question"]
+    item.input_question = ""
     if customer_input is not None:
         if not can_submit_customer_input(item):
             raise ValidationError("الان برای این خرید اطلاعاتی نخواسته‌ایم.")
         item.customer_input = normalize_customer_input(
             item.product_snapshot["input_type"], customer_input
         )
+        fields.append("customer_input")
+    elif corrected.strip():
+        if not can_correct_input(item):
+            raise ValidationError(
+                gettext_lazy("برای این محصول اطلاعات جدید را اینجا نمی‌توانید ذخیره کنید."),
+                code="corrected",
+            )
+        try:
+            item.customer_input = normalize_customer_input(
+                item.product_snapshot["input_type"], corrected
+            )
+        except ValidationError as error:
+            raise ValidationError(" ".join(error.messages), code="corrected") from None
         fields.append("customer_input")
     at = timezone.now()
     opened = holiday.current()
@@ -2094,15 +2226,23 @@ def _receive_input(
     return item
 
 
+def can_correct_input(item: OrderItem) -> bool:
+    """Whether the operator may store the details a chat brought: an email or a username only.
+    A password is never typed into the panel's order page."""
+    return bool(
+        item.product_snapshot.get("telegram_required") is False
+        and item.product_snapshot.get("requires_customer_input") is True
+        and item.product_snapshot.get("input_type") in ("email", "username")
+    )
+
+
 def can_submit_customer_input(item: OrderItem) -> bool:
     return bool(
         item.status == OrderItem.Status.AWAITING_INPUT
         and item.paid_at is not None
         and item.due_at is not None
         and item.sla_paused_at is not None
-        and item.product_snapshot.get("telegram_required") is False
-        and item.product_snapshot.get("requires_customer_input") is True
-        and item.product_snapshot.get("input_type") in ("email", "username")
+        and can_correct_input(item)
     )
 
 
@@ -2129,13 +2269,16 @@ def receive_input(*, order_id: int, item_id: int, actor: User, expected_event_id
     )
 
 
-def resume_input(*, order_id: int, item_id: int, actor: User, expected_event_id: int) -> OrderItem:
+def resume_input(
+    *, order_id: int, item_id: int, actor: User, expected_event_id: int, corrected: str = ""
+) -> OrderItem:
     return _receive_input(
         order_id=order_id,
         item_id=item_id,
         actor=actor,
         expected_event_id=expected_event_id,
         first=False,
+        corrected=corrected,
     )
 
 
@@ -2229,7 +2372,7 @@ def run_input_ladder() -> int:
     return stepped
 
 
-_NOT_UNPAID = gettext_lazy("از این بخش فقط سفارش‌های منتظر پرداخت را می‌توان لغو کرد.")
+_NOT_UNPAID = gettext_lazy("از این بخش فقط سفارش‌های در انتظار پرداخت را می‌توان لغو کرد.")
 
 
 def unpaid_cancellation_refusal(items: Iterable[OrderItem]) -> Any | None:

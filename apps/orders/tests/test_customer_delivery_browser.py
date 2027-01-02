@@ -14,6 +14,7 @@ from cryptography.x509.oid import NameOID
 from django.conf import settings
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 from playwright.sync_api import expect
 
 from apps.core.tests.test_accessibility_browser import RUN_AXE, SERIOUS, STYLED, add_axe
@@ -149,17 +150,28 @@ def test_https_code_and_keyboard_reveal_is_private_and_accessible(
         page.evaluate("window.stayed = true")
         page.get_by_role("button", name="فرستادن کد به ایمیل").focus()
         page.keyboard.press("Enter")
-        # The code box is on the page before the send, so the sent notice is the evidence.
-        sent = page.locator("#order-delivery [role=status]")
+        # The code's boxes come with its sending; the sent notice says it is out.
+        sent = page.locator("#delivery-step [data-notice=success]")
         expect(sent).to_contain_text("کد را به ایمیل")
         expect(sent).to_contain_text("•••@")
-        expect(sent).to_be_focused()
+        cells = page.locator("#order-delivery .otp__cell")
+        for narrow in (width, 320):
+            page.set_viewport_size({"width": narrow, "height": 900})
+            frame, first, last = (
+                part.bounding_box()
+                for part in (page.locator("#order-delivery .order-code"), cells.first, cells.last)
+            )
+            left = min(first["x"], last["x"])
+            right = max(first["x"] + first["width"], last["x"] + last["width"])
+            assert frame["x"] < left and right < frame["x"] + frame["width"]
+        page.set_viewport_size({"width": width, "height": 900})
+        # The customer types the code next, and hears the notice with the box.
+        expect(cells.first).to_be_focused()
+        assert sent.get_attribute("id") in cells.first.get_attribute("aria-describedby")
         card = detail
         assert page.url == card
         assert page.evaluate("window.stayed") is True
         code = code_from_mail()
-        cells = page.locator("#order-delivery .otp__cell")
-        cells.first.focus()
         page.keyboard.type("000000" if code != "000000" else "111111")
         expect(page.locator("#delivery-code-error")).to_contain_text("کد اشتباه است")
         capture(page, card, "#order-delivery", "code-error", width, tmp_path)
@@ -172,26 +184,23 @@ def test_https_code_and_keyboard_reveal_is_private_and_accessible(
                }).observe(document.getElementById('code-cells'), {subtree: true, attributes: true})"""
         )
         cells.first.focus()
-        page.keyboard.type(code)
-        expect(page.get_by_role("button", name="نمایش اطلاعات تحویل", exact=True)).to_be_visible()
-        assert page.evaluate("sessionStorage.green") == "1"
-        confirmed = page.locator("#order-delivery [data-notice=success]")
-        expect(confirmed).to_contain_text("کد تأیید شد.")
-        expect(confirmed).to_be_focused()
-        assert page.evaluate("window.stayed") is True
-        capture(page, card, "[data-delivery-masked]", "confirmed", width, tmp_path)
+        # One thing was asked for, so the right code opens it with no second button to press.
         with page.expect_response(lambda response: response.url == reveal) as seen:
-            page.get_by_role("button", name="نمایش اطلاعات تحویل", exact=True).click()
+            page.keyboard.type(code)
         response = seen.value
+        assert page.evaluate("sessionStorage.green") == "1"
+        assert page.evaluate("window.stayed") is True
         assert "no-store" in response.headers["cache-control"]
         assert response.headers["content-encoding"] == "identity"
         assert response.headers["referrer-policy"] == "same-origin"
         expect(page.locator("[data-customer-delivery]")).to_contain_text("delivered-secret")
-        capture(page, reveal, "[data-customer-delivery]", "revealed", width, tmp_path)
+        capture(page, card, "[data-customer-delivery]", "revealed", width, tmp_path)
         scan(page)
         assert models.CredentialAccessLog.objects.filter(source="customer").count() == 1
-        page.get_by_role("link", name="بازگشت به سفارش", exact=True).click()
+        # Opened in this one answer: a reload shows it shut, and the code still holds.
+        page.reload()
         expect(page.locator("[data-delivery-masked]")).to_be_visible()
+        expect(page.get_by_role("button", name="نمایش اطلاعات تحویل", exact=True)).to_be_visible()
         assert "delivered-secret" not in page.content()
         denied = context.request.post(reveal, data={})
         assert denied.status == 403
@@ -201,12 +210,19 @@ def test_https_code_and_keyboard_reveal_is_private_and_accessible(
         context.close()
 
 
+def still_confirmed(monkeypatch):
+    """The ten minutes after a right code."""
+    monkeypatch.setattr("apps.orders.proof.is_confirmed", lambda **_: True)
+    until = timezone.now() + timedelta(minutes=10)
+    monkeypatch.setattr("apps.orders.proof.confirmed_until", lambda **_: until)
+
+
 def test_the_page_that_shows_a_delivery_still_signs_the_customer_out(
     browser, https_server, buyer, plan, operator, monkeypatch
 ):
     """Under no-referrer every form on the page posted Origin: null, and got a 403."""
     order, _ = delivered(buyer, plan, operator)
-    monkeypatch.setattr("apps.orders.proof.is_confirmed", lambda **_: True)
+    still_confirmed(monkeypatch)
     context, _ = customer_context(browser, https_server, buyer, 1440)
     page = context.new_page()
     try:
@@ -250,13 +266,11 @@ def test_a_lost_answer_to_the_code_is_never_posted_again(
         page.goto(detail)
         page.get_by_role("button", name="فرستادن کد به ایمیل").click()
         # The waiting line is a status too; the code is out once the button can be pressed again.
-        expect(page.locator("#order-delivery > [role=status]")).to_be_visible()
+        expect(page.locator("#delivery-step [data-notice=success]")).to_be_visible()
         page.route(f"**{confirm}*", answer_lost)
         page.locator("#order-delivery .otp__cell").first.focus()
         page.keyboard.type(code_from_mail())
-        expect(page.locator("#order-delivery [data-notice=success]")).to_contain_text(
-            "کد تأیید شد."
-        )
+        expect(page.get_by_role("button", name="نمایش اطلاعات تحویل", exact=True)).to_be_visible()
         assert len(posts) == 1, posts
     finally:
         context.close()
@@ -342,15 +356,14 @@ def test_customer_delivery_states_fit_and_do_not_leak(
         page.goto(detail)
         if state in ("unreadable", "long"):
             page.get_by_role("button", name="نمایش اطلاعات تحویل", exact=True).click()
-            url = https_server + reverse(
-                "order-delivery-reveal", args=[order.order_number, item.pk]
-            )
             landmark = (
                 "[data-customer-delivery]" if state == "long" else "[data-delivery-unreadable]"
             )
         else:
-            url, landmark = detail, f"[data-delivery-{state}]"
-        capture(page, url, landmark, state, width, tmp_path)
+            landmark = f"[data-delivery-{state}]"
+        expect(page.locator(landmark)).to_be_visible()
+        capture(page, page.url, landmark, state, width, tmp_path)
+        assert page.url.split("#")[0] == detail
         scan(page)
         assert "delivered-secret" not in page.content()
         if state == "unavailable":
@@ -375,15 +388,13 @@ def test_the_emailed_button_fills_the_code_in_and_leaves_it_out_of_the_address(
         page.goto(detail)
         page.get_by_role("button", name="فرستادن کد به ایمیل").click()
         # The waiting line is a status too; the code is out once the button can be pressed again.
-        expect(page.locator("#order-delivery > [role=status]")).to_be_visible()
+        expect(page.locator("#delivery-step [data-notice=success]")).to_be_visible()
         code = code_from_mail()
         # The email's button opens a fresh page, as a tap in the mail app does.
         opened = context.new_page()
         opened.on("request", lambda request: seen.append(request.url))
         opened.goto(detail + "#code=" + code)
-        expect(opened.locator("#order-delivery [data-notice=success]")).to_contain_text(
-            "کد تأیید شد."
-        )
+        expect(opened.locator("[data-customer-delivery]")).to_contain_text("delivered-secret")
         assert "#code=" not in opened.url
         assert not [url for url in seen if code in url]
     finally:

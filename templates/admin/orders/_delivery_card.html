@@ -1,7 +1,6 @@
 {% load i18n fa richtext %}
-<section class="delivery-card" data-delivery-card aria-labelledby="delivery-card-title">
-  <h3 id="delivery-card-title">{% translate "اطلاعات تحویل" %}</h3>
-  <dl>{% for line in content.lines %}<div><dt><bdi>{{ line.title }}</bdi></dt><dd><bdi dir="ltr">{{ line.value }}</bdi></dd></div>{% endfor %}</dl>
-  <p>{% translate "پایان اشتراک" %}: {% if content.expires_at %}{{ content.expires_at|panel_jalali }}{% else %}{% translate "ندارد" %}{% endif %}</p>
+<section class="delivery-card" data-delivery-card aria-label="{% translate 'اطلاعات تحویل' %}">
+  <dl>{% for line in content.lines %}<div><dt><bdi>{{ line.title }}</bdi></dt><dd{% if copies %} class="order-copyline"{% endif %}><bdi dir="ltr" data-copy-text>{{ line.value }}</bdi>{% if copies %}{% include "admin/orders/_copy.html" %}{% endif %}</dd></div>{% endfor %}
+  <div><dt>{% translate "پایان اشتراک" %}</dt><dd>{% if content.expires_at %}{{ content.expires_at|panel_jalali }}{% else %}{% translate "ندارد" %}{% endif %}</dd></div></dl>
   {% if content.note %}<div class="delivery-note">{{ content.note|markdown:"4" }}</div>{% endif %}
 </section>

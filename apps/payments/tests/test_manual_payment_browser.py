@@ -49,16 +49,13 @@ def test_operator_records_payment_and_customer_sees_queue(
     context.add_cookies(
         [{"name": settings.LANGUAGE_COOKIE_NAME, "value": language, "url": live_server.url}]
     )
-    action = (
-        "ثبت پرداخت خارج از درگاه" if language == "fa" else "Record payment outside the gateway"
-    )
+    action = "ثبت پرداخت" if language == "fa" else "Record the payment"
     amount_label = "مبلغ دریافتی (تومان)" if language == "fa" else "Amount received (toman)"
     reference_label = "شماره‌ی پیگیری بانک" if language == "fa" else "Bank reference"
-    history_label = "پرداخت‌های سفارش" if language == "fa" else "Order payments"
     mismatch = (
-        "با جمع نهایی سفارش برابر باشد"
+        "با مبلغ نهایی سفارش برابر باشد"
         if language == "fa"
-        else "The amount received must match the order total."
+        else "The amount received must equal the final amount of the order."
     )
     page = context.new_page()
     errors = []
@@ -73,24 +70,24 @@ def test_operator_records_payment_and_customer_sees_queue(
     try:
         detail = reverse("admin:orders_order_change", args=[order.pk])
         page.goto(live_server.url + detail)
-        shot("unpaid", detail, history_label)
-        page.get_by_role("link", name=action, exact=True).click()
-        form_url = reverse("admin:orders_order_record_manual_payment", args=[order.pk])
+        # The payment is what this order waits for, so its form stands open on the order's page.
         expect(page.locator("#id_amount")).to_be_visible()
-        shot("empty", form_url, amount_label)
+        shot("unpaid", detail, amount_label)
         page.get_by_label(amount_label, exact=True).fill("199999")
         reference = "1234567890" * 6 + "1234"
         page.get_by_label(reference_label, exact=True).fill(reference)
         page.get_by_role("button", name=action, exact=True).click()
         expect(page.locator("#id_amount_error")).to_contain_text(mismatch)
         expect(page.locator("#id_bank_ref")).to_have_value(reference)
-        shot("mismatch", form_url, amount_label)
+        # Only now does it say what to do with a sum that is not the order's.
+        expect(page.locator("[data-differs]")).to_be_visible()
+        shot("mismatch", detail, amount_label)
         page.locator("#id_amount").fill("200000")
+        expect(page.locator("[data-differs]")).to_be_hidden()
         page.get_by_role("button", name=action, exact=True).click()
-        page.wait_for_url(live_server.url + detail)
         expect(page.locator(".order-bank-reference")).to_have_text(reference)
-        expect(page.get_by_role("link", name=action, exact=True)).to_have_count(0)
-        shot("confirmed", detail, history_label)
+        expect(page.get_by_role("button", name=action, exact=True)).to_have_count(0)
+        shot("confirmed", detail, reference)
         client.force_login(buyer)
         context.add_cookies(browser_cookies(client, live_server.url))
         customer = reverse("order-detail", args=[order.order_number])
@@ -135,10 +132,12 @@ def test_payment_actions_follow_eligibility_on_long_and_empty_orders(
             response = page.goto(live_server.url + detail)
             assert response.status == 200 and "no-store" in response.headers["cache-control"]
             assert page.url.endswith(detail)
-            expect(page.get_by_role("heading", name="تاریخچه‌ی سفارش", exact=True)).to_be_visible()
-            expect(
-                page.get_by_role("link", name="ثبت پرداخت خارج از درگاه", exact=True)
-            ).to_have_count(1 if state in ("expired", "telegram") else 0)
+            expect(page.get_by_role("tab", name="مبلغ و پرداخت", exact=True)).to_be_visible()
+            # The form of an order that waits for it, and the way to it from one that was closed.
+            role = "link" if state == "expired" else "button"
+            expect(page.get_by_role(role, name="ثبت پرداخت", exact=True)).to_have_count(
+                1 if state in ("expired", "telegram") else 0
+            )
             page.evaluate("document.fonts.ready")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
             page.screenshot(path=str(tmp_path / f"{state}-{width}.png"), full_page=True)
@@ -188,6 +187,7 @@ def test_the_owner_undoes_a_payment_from_the_orders_page_with_the_keyboard(
     def fits():
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
 
+    page.locator("summary", has_text="لغو ثبت اشتباه پرداخت").press("Enter")
     link = page.get_by_role("link", name=words, exact=True)
     assert link.bounding_box()["height"] >= 44
     link.focus()

@@ -61,7 +61,11 @@ def test_the_page_says_which_transfer_then_the_press_makes_it_owed_again(buyer, 
     # The order's page: both transfers of the past, the money owed again and the way to send it.
     assert body.count("برگشته از بانک") == 2 and body.count("TR-1") == 2
     assert f"تاریخ برگشت پول: {panel_jalali(timezone.localdate())}" in body
-    assert body.count("بانک پول را به حساب فروشگاه برگرداند") == 2
+    # One press, one row of the history, that names both products.
+    (row,) = re.findall(
+        r"<li [^>]*>(?:(?!</li>).)*بانک پول را به حساب فروشگاه برگرداند.*?</li>", body
+    )
+    assert "محصول ۱" in row and "محصول ۲" in row and "محصول ۳" not in row
     assert reverse("admin:orders_order_execute_refunds", args=[order.pk]) in body
     assert url(refunds[1]) not in body and url(refunds[2]) in body
 

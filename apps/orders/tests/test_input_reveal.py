@@ -69,12 +69,10 @@ def test_order_buttons_follow_frozen_input_requirement(client, input_order, oper
     client.force_login(operator)
     detail = reverse("admin:orders_order_change", args=[input_order.pk])
     body = client.get(detail).content.decode()
-    assert "data-customer-input-reveal" in body
+    assert body.count(f'action="{reveal_url(input_order)}"') == 1
     assert VALUE not in body
-    assert (
-        "data-customer-input-reveal"
-        not in client.get(reverse("admin:orders_order_change", args=[plain.pk])).content.decode()
-    )
+    plain_page = client.get(reverse("admin:orders_order_change", args=[plain.pk]))
+    assert reveal_url(plain) not in plain_page.content.decode()
 
 
 def test_service_commits_before_returning_and_never_copies_the_value(input_order, operator):
@@ -199,22 +197,30 @@ def test_reveals_are_individual_and_history_needs_no_key(client, input_order, op
     for _ in range(2):
         assert VALUE in client.post(url, REMOTE_ADDR="203.0.113.9").content.decode()
     assert models.CredentialAccessLog.objects.count() == 2
-    settings.FIELD_ENCRYPTION_KEY = ""
     detail = reverse("admin:orders_order_change", args=[input_order.pk])
+    first = timezone.now() - timedelta(minutes=5)
+    models.CredentialAccessLog.objects.filter(
+        pk=models.CredentialAccessLog.objects.earliest("pk").pk
+    ).update(created_at=first)
+    client.post(url, REMOTE_ADDR="198.51.100.4")
+    settings.FIELD_ENCRYPTION_KEY = ""
     response = client.get(detail)
     assert response.status_code == 200
     assert VALUE not in response.content.decode()
-    rows = list(response.context["input_access_log"])
-    assert len(rows) == 2
-    assert all(row.user_id == operator.pk for row in rows)
-    assert "order_item" not in rows[0]._state.fields_cache
+    # The same account from the same place, one after another, is one line that says each time.
+    other, seen = response.context["openings"]
+    assert len(other.times) == 1 and len(seen.times) == 2 and seen.row.user_id == operator.pk
+    assert "order_item" not in seen.row._state.fields_cache
     assert operator.email in response.content.decode()
     # From where, or a view from a copied session looks like the operator's own.
     access = response.text.split('id="input-access-history"', 1)[1].split("</details>", 1)[0]
-    assert access.count('<bdi dir="ltr">203.0.113.9</bdi>') == 2
+    assert access.count('<bdi dir="ltr">203.0.113.9</bdi>') == 1
+    assert access.count('<bdi dir="ltr">198.51.100.4</bdi>') == 1
+    clock = to_persian_digits(f"{timezone.localtime(first):%H:%M}")
+    assert "۲ بار: " in access and clock in access
     response = client.get(url)
     assert response.status_code == 302 and response.url == detail
-    assert models.CredentialAccessLog.objects.count() == 2
+    assert models.CredentialAccessLog.objects.count() == 3
 
 
 @pytest.mark.parametrize("method", ["head", "put", "patch", "delete", "options"])
@@ -280,6 +286,7 @@ def test_blank_input_is_neutral_and_not_logged(client, input_order, operator):
     assert (
         "اطلاعاتی ثبت نشده، یا بعد از پایان مهلت نگهداری حذف شده است" in response.content.decode()
     )
+    assert "به نام شما ثبت شد" not in response.content.decode()
     assert not models.CredentialAccessLog.objects.exists()
 
 
@@ -416,7 +423,7 @@ def test_access_history_contains_only_this_orders_rows(client, input_order, oper
     reveal(input_order, operator)
     client.force_login(operator)
     response = client.get(reverse("admin:orders_order_change", args=[input_order.pk]))
-    assert [row.order_item_id for row in response.context["input_access_log"]] == [
+    assert [seen.row.order_item_id for seen in response.context["openings"]] == [
         input_order.items.only("pk").get().pk
     ]
 
@@ -520,26 +527,36 @@ def test_input_reveal_and_read_only_history_in_browser(
         )
         assert long_value not in page.content()
         page.screenshot(path=str(tmp_path / f"masked-{width}-{javascript}.png"), full_page=True)
-        button = page.locator("[data-customer-input-reveal]")
+        part = page.locator(f'[data-part="input-{item.pk}"]')
+        button = part.get_by_role("button", name="نمایش ایمیل اکانت")
         assert button.bounding_box()["height"] >= 44
         button.focus()
         with page.expect_response(lambda response: response.request.method == "POST") as sent:
             button.press("Enter")
-        assert sent.value.request.method == "POST"
         assert sent.value.url.endswith(url)
         assert sent.value.headers["content-encoding"] == "identity"
-        expect(page.locator("[data-revealed-input]")).to_have_text(long_value)
-        # With a script the address becomes the order's own, so a reload never reveals it again.
+        assert "no-store" in sent.value.headers["cache-control"]
+        expect(part.locator("[data-revealed-input]")).to_have_text(long_value)
+        # With a script the answer takes the button's place on the order's own page, where a reload
+        # never reveals it again. Without one it is a page of its own.
         shown_at = detail if javascript else url
         assert page.url.endswith(shown_at)
-        expect(page.locator("#reveal-title")).to_contain_text("اطلاعات فعال‌سازی")
-        assert page.get_by_role("link", name="بازگشت به سفارش").bounding_box()["height"] >= 44
         assert page.locator("html").get_attribute("dir") == "rtl"
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.screenshot(path=str(tmp_path / f"revealed-{width}-{javascript}.png"), full_page=True)
-        page.get_by_role("link", name="بازگشت به سفارش").click()
-        expect(page.locator("#input-access-history")).to_contain_text(operator.email)
+        if javascript:
+            expect(part).to_be_focused()
+            part.get_by_role("button", name="بستن").click()
+            assert long_value not in page.content()
+            expect(button).to_be_focused()
+            page.reload()
+        else:
+            expect(page.locator("#reveal-title")).to_contain_text("اطلاعات فعال‌سازی")
+            way_back = page.get_by_role("link", name="بازگشت به سفارش")
+            assert way_back.bounding_box()["height"] >= 44
+            way_back.click()
         history = page.locator("#input-access-history")
+        expect(history).to_contain_text(operator.email)
         revealed_at = models.CredentialAccessLog.objects.get().created_at
         expect(history.locator("time")).to_contain_text(
             to_persian_digits(timezone.localtime(revealed_at).strftime("%H:%M"))
@@ -551,29 +568,32 @@ def test_input_reveal_and_read_only_history_in_browser(
         settings.FIELD_ENCRYPTION_KEY = ""
         page.reload()
         expect(history).to_contain_text(operator.email)
-        assert page.url.endswith(detail)
+        assert page.url.split("?")[0].endswith(detail)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         page.screenshot(path=str(tmp_path / f"history-{width}-{javascript}.png"), full_page=True)
         page.goto(live_server.url + url)
         assert page.url.endswith(detail)
         expect(history).to_contain_text(operator.email)
         assert models.CredentialAccessLog.objects.count() == 1
+        # Deleted while the page stood open: its button is still there and says so.
         item.customer_input = ""
         item.save(update_fields=["customer_input"])
-        page.locator("[data-customer-input-reveal]").click()
-        expect(page.locator("body")).to_contain_text(
-            "اطلاعاتی ثبت نشده، یا بعد از پایان مهلت نگهداری حذف شده است."
-        )
+        button.click()
+        expect(part).to_contain_text("اطلاعاتی ثبت نشده، یا بعد از پایان مهلت نگهداری حذف شده است.")
         assert page.url.endswith(shown_at)
         page.screenshot(path=str(tmp_path / f"blank-{width}-{javascript}.png"), full_page=True)
-        page.get_by_role("link", name="بازگشت به سفارش").click()
         settings.FIELD_ENCRYPTION_KEY = original_key
         item.customer_input = long_value
         item.save(update_fields=["customer_input"])
+        page.goto(live_server.url + detail)
         settings.FIELD_ENCRYPTION_KEY = ""
-        page.locator("[data-customer-input-reveal]").click()
-        expect(page.get_by_role("heading", name="مشکلی در سرور پیش آمد")).to_be_visible()
-        assert page.url.endswith(url)
+        button.click()
+        if javascript:
+            expect(part.get_by_role("alert")).to_contain_text("انجام نشد. صفحه را دوباره باز کنید.")
+            expect(button).to_be_enabled()
+        else:
+            expect(page.get_by_role("heading", name="مشکلی در سرور پیش آمد")).to_be_visible()
+        assert page.url.endswith(shown_at)
         assert long_value not in page.content()
         page.screenshot(path=str(tmp_path / f"error-{width}-{javascript}.png"), full_page=True)
         assert models.CredentialAccessLog.objects.count() == 1

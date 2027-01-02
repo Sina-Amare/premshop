@@ -54,9 +54,20 @@ def _order_url(order_number: int) -> str:
     return settings.SITE_URL.rstrip("/") + reverse("order-detail", args=[order_number])
 
 
+# The part of the order page each notice is about.
+_SECTIONS: dict[str, str] = {
+    Notification.Template.INPUT: "#order-input",
+    Notification.Template.INPUT_REMINDER: "#order-input",
+    Notification.Template.INPUT_FINAL: "#order-input",
+    Notification.Template.DELIVERY: "#order-delivery",
+    Notification.Template.REJECTION: "#order-requests",
+}
+
+
 def _order_button(row: Notification) -> list[list[dict[str, Any]]]:
     # A row keeps only its text, so a notice's buttons are built as it is sent.
     text, url = f"{emoji.ORDER} مشاهده‌ی سفارش", _order_url(row.order.order_number)
+    url += _SECTIONS.get(row.template_name, "")
     if row.template_name == Notification.Template.RENEWAL:
         text, url = f"{emoji.RENEW} تمدید اشتراک", url + _renew_anchor(row.dedupe_key)
     copy = {"text": f"{emoji.COPY} کپی شماره", "copy_text": {"text": str(row.order.order_number)}}
@@ -211,7 +222,7 @@ def enqueue_event(
     ).get(pk=order_id)
     context: dict[str, Any] = {
         "order_number": order["order_number"],
-        "order_url": _order_url(order["order_number"]),
+        "order_url": _order_url(order["order_number"]) + _SECTIONS.get(template_name, ""),
         "amount": order["total_amount"],
         "due_at": due_at,
     }
@@ -247,6 +258,11 @@ def enqueue_event(
     if template_name in ("item_cancelled", "item_refunded"):
         refund = getattr(items[0], "refund", None) if item_id is not None else None
         context["amount"] = refund.amount if refund is not None else 0
+        context["partial_refund"] = (
+            refund is not None
+            and items[0].cancel_reason == OrderItem.CancelReason.WARRANTY_REFUND
+            and refund.amount < items[0].paid_amount
+        )
     if template_name == Notification.Template.REFUND_RETURNED:
         # One transfer may have paid several of the order's products back.
         kept = ReturnedTransfer.objects.select_related("refund")
@@ -262,6 +278,10 @@ def enqueue_event(
         context["amount"] = sum(came_back.values())
     if template_name == Notification.Template.DELIVERY and item_id is not None:
         context["kept_until"] = kept_until(items[0])
+        # The same notice brings a replacement, which the customer should not take for news they had.
+        context["replacement"] = OrderItemEvent.objects.filter(
+            pk=int(occurrence_id), from_status=OrderItem.Status.REPLACEMENT_REQUESTED
+        ).exists()
     if template_name == Notification.Template.RENEWAL:
         context["order_url"] += f"#renew-{items[0].pk}"
         context["ends_on"] = ends = items[0].expires_at

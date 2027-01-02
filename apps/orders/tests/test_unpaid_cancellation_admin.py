@@ -73,10 +73,12 @@ def test_staff_cancel_an_order_of_their_own_as_its_customer(plan):
 
 def test_the_order_page_leads_to_the_cancellation_and_it_is_recorded(order, operator, plan):
     client = signed_in(operator)
-    assert (
-        f'href="{url(order)}" data-danger>لغو سفارش</a>' in client.get(page(order)).content.decode()
-    )
+    held = client.get(page(order)).content.decode()
+    assert '<details id="cancel-order"><summary>لغو این سفارش</summary>' in held
+    assert f'action="{url(order)}"' in held
+    # The address it had of its own opens the same page with the form open.
     form = client.get(url(order))
+    assert '<details id="cancel-order" open>' in form.content.decode()
     body = form.content.decode()
     assert form.status_code == 200 and "no-store" in form["Cache-Control"]
     assert order.user.email in body and format_toman(order.total_amount) in body
@@ -109,12 +111,12 @@ def test_a_cancellation_without_a_reason_says_so_at_its_box(order, operator):
 def test_an_order_closed_meanwhile_keeps_its_own_reason(order, operator):
     client = signed_in(operator)
     cancel_unpaid_order(order_id=order.pk, actor=order.user)
-    assert "این سفارش قبلاً لغو شده است." in client.get(url(order)).content.decode()
+    assert "این سفارش قبلاً لغو شده است." in client.get(url(order), follow=True).content.decode()
     response = client.post(url(order), {"note": NOTE})
     assert response.status_code == 400
     assert "این سفارش قبلاً لغو شده است." in response.content.decode()
     assert states(order) == {("CANCELLED", "customer_before_payment")}
-    assert f'href="{url(order)}"' not in client.get(page(order)).content.decode()
+    assert url(order) not in client.get(page(order)).content.decode()
     with pytest.raises(ValidationError, match="قبلاً لغو شده"):
         cancel_unpaid_order(order_id=order.pk, actor=operator, note=NOTE)
 
@@ -127,15 +129,15 @@ def test_a_paid_order_is_not_cancelled_here(order, operator):
         bank_ref="ref",
     )
     client = signed_in(operator)
-    assert f'href="{url(order)}"' not in client.get(page(order)).content.decode()
-    for response in (client.get(url(order)), client.post(url(order), {"note": NOTE})):
-        assert "فقط سفارش‌های منتظر پرداخت" in response.content.decode()
+    assert url(order) not in client.get(page(order)).content.decode()
+    for response in (client.get(url(order), follow=True), client.post(url(order), {"note": NOTE})):
+        assert "فقط سفارش‌های در انتظار پرداخت" in response.content.decode()
     assert states(order) == {("QUEUED", None)}
 
 
 def test_an_order_past_its_deadline_is_left_to_the_minute_check(order, operator):
     Order.objects.filter(pk=order.pk).update(unpaid_expires_at=timezone.now() - timedelta(1))
-    assert f'href="{url(order)}"' not in signed_in(operator).get(page(order)).content.decode()
+    assert url(order) not in signed_in(operator).get(page(order)).content.decode()
 
 
 @pytest.mark.parametrize("missing", ["change_order", "change_orderitem"])
@@ -143,7 +145,7 @@ def test_the_page_needs_the_same_rights(order, missing):
     client = signed_in(clerk(*({"view_order", "change_order", "change_orderitem"} - {missing})))
     assert client.get(url(order)).status_code == 403
     assert client.post(url(order), {"note": NOTE}).status_code == 403
-    assert f'href="{url(order)}"' not in client.get(page(order)).content.decode()
+    assert url(order) not in client.get(page(order)).content.decode()
     assert states(order) == {("PENDING_PAYMENT", None)}
 
 
@@ -156,7 +158,7 @@ def test_a_cancellation_needs_its_csrf_token(order, operator):
 def test_the_page_reads_in_english(order, operator):
     client = signed_in(operator)
     client.cookies[settings.LANGUAGE_COOKIE_NAME] = "en"
-    assert ">Cancel the order</a>" in client.get(page(order)).content.decode()
+    assert ">Cancel the order</button>" in client.get(page(order)).content.decode()
     body = client.post(url(order), {"note": ""}).content.decode()
     assert "Write the cancellation reason." in body
     assert "no payment can be recorded on this order after it" in body

@@ -436,7 +436,7 @@ def test_unpaid_order_message_explains_the_block_without_a_false_action(client, 
 def test_checkout_explains_that_payment_is_not_taken_at_order_creation(client, buyer, plan, cart):
     client.force_login(buyer)
     response = client.get(reverse("checkout"))
-    assert "در این مرحله چیزی پرداخت نمی‌کنید." in response.content.decode()
+    assert "الان چیزی پرداخت نمی‌کنید." in response.content.decode()
     assert "۲۴ ساعت" in response.content.decode()
     assert f"{details()['hours_range']} تحویل می‌دهیم." in response.content.decode()
 

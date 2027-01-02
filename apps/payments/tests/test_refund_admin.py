@@ -457,14 +457,16 @@ def test_the_refund_form_says_what_to_do_and_what_cannot_be_undone(client, owed,
     assert response.context["form"]["bank_time"].value() is None
     assert response.context["form"]["bank_date"].value() == timezone.localdate()
     # How much, for whom and where the card number comes from stand before the form.
-    top = body.split('<section class="order-now"', 1)[1].split("</section>", 1)[0]
-    assert "<strong>۶۰۰,۰۰۰ تومان</strong>" in top and str(order.user) in top
-    assert re.search(r'href="[^"]*#support-token"[^>]*>بررسی شناسه‌ی پشتیبانی</a>', top)
+    top, form = body.split('<section class="order-now"', 1)[1].split('data-part="refund"', 1)
+    assert '<h2 id="order-now-title">واریز بازپرداخت ۶۰۰,۰۰۰ تومان</h2>' in top
+    assert top.count("<strong>۲۰۰,۰۰۰ تومان</strong>") == 3 and str(order.user) in top
+    # Whose message it is comes before the transfer, and its answer comes back to this page.
+    assert f'action="{reverse("admin:orders_order_support_match", args=[order.pk])}"' in top
     # The warning is the last thing read before the button.
     warning = body.split('class="order-final"', 1)[1]
     text, after = warning.split("</div>", 1)
     assert "نمی‌توانید مشخصات واریز را عوض یا حذف کنید" in text
-    assert after.lstrip().startswith('<button type="submit"')
+    assert re.match(r'\s*<div class="order-bar"><button type="submit"', after)
 
 
 def told(response):

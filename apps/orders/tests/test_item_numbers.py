@@ -34,7 +34,7 @@ def test_the_panel_names_an_item_by_its_place_in_its_order(client, buyer, plan, 
         named = set(re.findall("محصول ([۰-۹]+)", response.content.decode()))
         assert named and named <= {"۱", "۲", "۳"}, (url, named)
     form = client.get(reverse("admin:orders_order_execute_refunds", args=[order.pk]))
-    choices = re.findall(r"محصول ([۰-۹]+)، ", form.content.decode())
+    choices = re.findall(r'name="refund_ids"[^>]*>\s*محصول ([۰-۹]+)، ', form.content.decode())
     assert choices == ["۳"] and not set(choices) & ids
 
 
@@ -47,7 +47,8 @@ def test_numbering_items_costs_the_same_queries_for_one_refund_and_three(
     cancel(items[0], operator)
     client.force_login(operator)
     pages = [
-        reverse("admin:orders_order_change", args=[order.pk]),
+        # The refund's own work open both times, whatever else waits on the order.
+        f'{reverse("admin:orders_order_change", args=[order.pk])}?item={items[0].pk}',
         reverse("admin:orders_order_reconciliation"),
     ]
     one = [queries_for(url)[0] for url in pages]

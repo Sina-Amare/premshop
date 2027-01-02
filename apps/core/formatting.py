@@ -267,6 +267,12 @@ def panel_weekday(value: date) -> str:
     return value.strftime("%A") if panel_is_english() else WEEKDAYS[value.weekday()]
 
 
+def format_moment(value: datetime) -> str:
+    """A date and its Tehran time for a customer: «۱۲ دی ۱۴۰۵، ساعت ۱۸:۰۵»."""
+    local = timezone.localtime(value) if timezone.is_aware(value) else value
+    return f"{format_jalali(local)}، ساعت {to_persian_digits(local.strftime('%H:%M'))}"
+
+
 def panel_moment(value: datetime, *, seconds: bool = False) -> str:
     """A date and its Tehran time, «۱۵ آذر ۱۴۰۵، ۱۲:۱۱» or «15 Azar 1405, 12:11»."""
     local = timezone.localtime(value) if timezone.is_aware(value) else value

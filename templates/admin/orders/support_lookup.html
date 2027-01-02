@@ -21,12 +21,12 @@
 <section class="order-now" aria-labelledby="support-order-title">
   <h2 id="support-order-title">{% translate "سفارش" %} {{ order.order_number|panel_digits }}</h2>
   {% for line in lines %}<div class="order-product">
-    <header><h3><bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></h3><p class="order-now__state">{% include "admin/orders/_state.html" with line=line only %}</p></header>
+    <header><h3><bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></h3><p class="order-now__state">{% include "admin/orders/_state.html" with line=line only %}{% if line.needs %}<span>{{ line.needs }}</span>{% endif %}</p></header>
   </div>{% endfor %}
   <div class="order-actions"><a class="order-input-action order-input-primary" href="{{ order_href }}">{% translate "باز کردن سفارش" %}</a></div>
   <dl class="order-facts">
     <div><dt>{% translate "زمان ثبت" %}</dt><dd>{{ placed }}</dd></div>
-    <div><dt>{% translate "جمع نهایی" %}</dt><dd>{{ amount }}</dd></div>
+    <div><dt>{% translate "مبلغ نهایی" %}</dt><dd>{{ amount }}</dd></div>
     <div><dt>{% translate "تخفیف" %}</dt><dd>{{ discount }}</dd></div>
   </dl>
 </section>

@@ -1,0 +1,10 @@
+{% load fa %}
+<section class="order-panel" id="order-tracking" aria-labelledby="order-tracking-title"{% if open_section == 'tracking' %} data-open{% endif %}>
+<h2 id="order-tracking-title">پیگیری سفارش</h2>
+<ol class="order-track" id="order-history">{% for event in timeline reversed %}<li data-tone="{{ event.tone }}"><p><b>{{ event.status }}</b>{% if several_products %}<span>{% include "orders/_product_names.html" with names=event.names only %}</span>{% endif %}</p><time>{{ event.at|moment }}</time></li>{% endfor %}</ol>
+<details class="order-fold" id="order-share"><summary>لینک وضعیت سفارش برای دیگران</summary>
+<p>هر کسی این لینک را داشته باشد، بدون ورود به حساب نام سرویس‌ها و مرحله‌های بالا را با تاریخشان می‌بیند. مبلغ و اطلاعات تحویل را نمی‌بیند.</p>
+{% url 'order-tracking' order.tracking_token as tracking %}<p class="order-copy"><a class="btn btn--ghost" href="{{ tracking }}" rel="noreferrer">باز کردن لینک</a><button type="button" class="btn btn--secondary" data-copy-text="{{ site_url }}{{ tracking }}" data-copy-select="tracking-url" data-copy-note="tracking-copy-status" data-copy-failed="کپی نشد. لینک را خودتان کپی کنید." hidden>{% include "storefront/icon.html" with name="copy" %}<span data-copy-label>کپی لینک</span></button></p>
+<p class="order-tracking-url" dir="ltr" id="tracking-url" hidden>{{ site_url }}{{ tracking }}</p>
+<p aria-live="polite" aria-atomic="true" id="tracking-copy-status"></p></details>
+</section>

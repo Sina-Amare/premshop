@@ -17,6 +17,7 @@ from apps.orders.tests.conftest import encryption_keys as encryption_keys
 from apps.orders.tests.conftest import plan as plan
 from apps.orders.tests.test_delivery import deliver, queued
 from apps.orders.tests.test_input_clock import operator as operator
+from apps.orders.tests.test_replacement import claim
 
 pytestmark = pytest.mark.django_db
 
@@ -83,16 +84,18 @@ def test_every_way_of_the_guide_leads_to_a_page(owner):
 
 @pytest.mark.django_db(transaction=True)
 def test_the_way_of_an_order_quotes_the_buttons_of_its_page(client, buyer, plan, operator):
-    """The replacement was described as one of «کارهای دیگر این محصول», and it is a button."""
+    """Each word in quotation marks stands on the page, so the owner finds what the guide names."""
     order, item = queued(buyer, plan, operator)
     client.force_login(operator)
     address = reverse("admin:orders_order_change", args=[order.pk])
     seen = content(client, address)
     deliver(item, operator)
     seen += content(client, address)
+    claim(item, operator)
+    seen += content(client, address)
     steps = "".join(str(text) for _title, rights, way in WAYS if rights for text, _job in way)
     quoted = re.findall("«([^»]+)»", steps)
-    assert "درخواست تعویض" in quoted and "لغو و بازپرداخت" in quoted
+    assert "ثبت مشکل مشتری یا اصلاح اطلاعات تحویل" in quoted and "لغو و بازپرداخت" in quoted
     for label in quoted:
         assert re.search(rf">\s*{label}\s*<", seen), label
 

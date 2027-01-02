@@ -34,9 +34,9 @@ def test_customer_support_copy_replacement_and_invoice_privacy(
     detail = reverse("order-detail", args=[order.order_number])
     try:
         page.goto(live_server.url + detail)
-        # Details awaited: what to send sits in the card; support's record stays closed.
-        expect(page.locator("#order-help > summary")).to_have_text("پشتیبانی این سفارش")
-        expect(page.locator("#order-help")).not_to_have_attribute("open", "")
+        # Details awaited: what to send sits in the card, and the help does not repeat it.
+        expect(page.locator("#order-help h2")).to_have_text("پشتیبانی")
+        expect(page.locator("#order-help [data-copy-support]")).to_have_count(0)
         expect(page.locator("#order-next #support-identifier")).to_be_visible()
         expect(page.locator("[data-support-instructions]")).to_have_count(1)
         expect(page.locator("[data-support-instructions]")).to_contain_text(
@@ -65,7 +65,6 @@ def test_customer_support_copy_replacement_and_invoice_privacy(
         )
         assert page.evaluate("getSelection().toString()") == order.support_identifier.grouped_token
         capture(page, "support-copy-refused", width, tmp_path)
-        page.locator("#order-help > summary").click()
         replace = page.get_by_text("شناسه را به کسی داده‌اید؟", exact=True)
         assert replace.bounding_box()["height"] >= 44
         replace.click()
@@ -145,6 +144,11 @@ def test_operator_matches_in_existing_panel_without_javascript(
         if language == "fa"
         else "The identifier does not match this order."
     )
+    unread = (
+        "در این متن شناسه‌ی پشتیبانی پیدا نکردیم."
+        if language == "fa"
+        else "No support identifier was found in this text."
+    )
     matched = (
         "این شناسه برای همین سفارش است."
         if language == "fa"
@@ -160,14 +164,14 @@ def test_operator_matches_in_existing_panel_without_javascript(
         assert page.url.endswith(detail)
         capture(page, "support-panel-form", width, tmp_path)
         for support_token, state, message in (
-            ("", "empty", mismatch),
+            ("", "empty", unread),
             ("ABCD EFGH JK23", "mismatch", mismatch),
             (order.support_identifier.grouped_token, "match", matched),
         ):
             page.get_by_label(label, exact=True).fill(support_token)
             page.get_by_role("button", name=check, exact=True).focus()
             page.keyboard.press("Enter")
-            expect(page.locator(".order-page [role=status]")).to_have_text(message)
+            expect(page.locator(".order-page .report-result")).to_have_text(message)
             assert page.url.endswith(match)
             assert (
                 order.support_identifier.support_token not in page.content()
@@ -177,8 +181,7 @@ def test_operator_matches_in_existing_panel_without_javascript(
             if state == "match":
                 page.get_by_role("link", name=back).click()
             else:
-                # Another identifier is one press away, with its field already open.
-                page.locator('a[href$="#support-token"]').click()
+                # Another identifier is typed right there, under the answer.
                 expect(page.get_by_label(label, exact=True)).to_be_visible()
     finally:
         context.close()
@@ -214,7 +217,7 @@ def test_enter_in_the_identifier_field_compares_instead_of_revealing_input(
         field = page.get_by_label("شناسه‌ی پشتیبانی سفارش", exact=True)
         field.fill(identifier.grouped_token)
         field.press("Enter")
-        expect(page.locator(".order-page [role=status]")).to_have_text(
+        expect(page.locator(".order-page .report-result")).to_have_text(
             "این شناسه برای همین سفارش است."
         )
         assert page.url.endswith(reverse("admin:orders_order_support_match", args=[order.pk]))

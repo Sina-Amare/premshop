@@ -1,4 +1,4 @@
-"""The order list's three groups: each order sits under the state it leads with."""
+"""The order list: every order, and its groups by the state each order leads with."""
 
 import re
 
@@ -17,7 +17,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def listed(client, query=""):
     body = client.get(reverse("order-list") + query).content.decode()
     nav = re.search(r'<nav class="order-tabs".*?</nav>', body, re.S)
-    numbers = re.findall(r"<h2>سفارش (.+?)</h2>", body)
+    numbers = re.findall(r"<small>سفارش (.+?)، ", body)
     return body, nav.group(0) if nav else "", numbers
 
 
@@ -32,23 +32,30 @@ def numbers_of(*orders):
     return {to_persian_digits(order.order_number) for order in orders}
 
 
-def test_each_order_sits_under_the_state_it_leads_with(client, buyer, plan, operator):
+def test_each_order_sits_under_the_state_it_leads_with_and_the_open_ones_stand_first(
+    client, buyer, plan, operator
+):
     # An open unpaid order refuses a second one, so it is placed last.
     built = {
         state: order_for_state(buyer, plan, operator, state)
         for state in ("expired", "refunded", "delivered", "queued", "mixed_refund", "unpaid")
     }
     client.force_login(buyer)
-    _, nav, unpaid = listed(client)
+    _, nav, every = listed(client)
     assert tabs(nav) == [
-        ("در انتظار پرداخت ۱", True),
+        ("همه ۶", True),
+        ("در انتظار پرداخت ۱", False),
         ("در جریان ۲", False),
         ("تحویل‌شده ۱", False),
         ("لغوشده ۲", False),
     ]
+    # What waits for the customer first, then what is on its way, then the rest by date.
+    first = ("unpaid", "mixed_refund", "queued", "delivered", "refunded", "expired")
+    assert every == [to_persian_digits(built[state].order_number) for state in first]
+    _, _, unpaid = listed(client, "?tab=unpaid")
     assert set(unpaid) == numbers_of(built["unpaid"])
     _, nav, current = listed(client, "?tab=current")
-    assert tabs(nav)[1] == ("در جریان ۲", True)
+    assert tabs(nav)[2] == ("در جریان ۲", True)
     # A delivered product beside a refund still owed keeps the order in progress.
     assert set(current) == numbers_of(built["queued"], built["mixed_refund"])
     _, _, delivered = listed(client, "?tab=delivered")
@@ -57,28 +64,26 @@ def test_each_order_sits_under_the_state_it_leads_with(client, buyer, plan, oper
     assert set(closed) == numbers_of(built["refunded"], built["expired"])
 
 
-def test_the_list_opens_on_the_first_group_that_holds_an_order(client, buyer, plan, operator):
+def test_orders_of_one_kind_need_no_groups_and_an_empty_one_leads_back(
+    client, buyer, plan, operator
+):
     order = order_for_state(buyer, plan, operator, "delivered")
     client.force_login(buyer)
     _, nav, numbers = listed(client)
-    assert tabs(nav) == [
-        ("در انتظار پرداخت ۰", False),
-        ("در جریان ۰", False),
-        ("تحویل‌شده ۱", True),
-        ("لغوشده ۰", False),
-    ]
-    assert set(numbers) == numbers_of(order)
-    body, _, numbers = listed(client, "?tab=current")
+    assert nav == "" and set(numbers) == numbers_of(order)
+    # A saved address of a group that has emptied since.
+    body, nav, numbers = listed(client, "?tab=current")
     assert numbers == [] and "سفارشی در جریان ندارید." in body
-    _, nav, _ = listed(client, "?tab=../everything")
-    assert tabs(nav)[2] == ("تحویل‌شده ۱", True)
+    assert tabs(nav) == [("همه ۱", False), ("در جریان ۰", True), ("تحویل‌شده ۱", False)]
+    _, nav, numbers = listed(client, "?tab=../everything")
+    assert nav == "" and set(numbers) == numbers_of(order)
 
 
 def test_a_customer_without_orders_sees_no_groups(client, buyer):
     client.force_login(buyer)
     body, nav, numbers = listed(client)
     assert nav == "" and numbers == []
-    assert "هنوز سفارشی ثبت نکرده‌اید." in body
+    assert "<h2>هنوز سفارشی ثبت نکرده‌اید</h2>" in body
 
 
 def test_the_counts_hold_only_the_customers_own_orders(client, buyer, plan, operator):
@@ -87,12 +92,7 @@ def test_the_counts_hold_only_the_customers_own_orders(client, buyer, plan, oper
     hidden = order_for_state(other, plan, operator, "delivered")
     client.force_login(buyer)
     body, nav, _ = listed(client, "?tab=delivered")
-    assert tabs(nav) == [
-        ("در انتظار پرداخت ۰", False),
-        ("در جریان ۱", False),
-        ("تحویل‌شده ۰", True),
-        ("لغوشده ۰", False),
-    ]
+    assert tabs(nav) == [("همه ۱", False), ("در جریان ۱", False), ("تحویل‌شده ۰", True)]
     assert to_persian_digits(hidden.order_number) not in body
 
 
