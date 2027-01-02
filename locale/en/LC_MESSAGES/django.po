@@ -6188,11 +6188,6 @@ msgid_plural "سفارش منتظر اطلاعات مشتری"
 msgstr[0] "order waiting for the customer's details"
 msgstr[1] "orders waiting for the customer's details"
 
-msgid "سفارش منتظر پرداخت"
-msgid_plural "سفارش منتظر پرداخت"
-msgstr[0] "order waiting for payment"
-msgstr[1] "orders waiting for payment"
-
 msgid "نظر در انتظار بررسی"
 msgid_plural "نظر در انتظار بررسی"
 msgstr[0] "review waiting for moderation"
@@ -10793,3 +10788,6 @@ msgid "همراه با %(count)s محصول دیگر"
 msgid_plural "همراه با %(count)s محصول دیگر"
 msgstr[0] "With %(count)s other product"
 msgstr[1] "With %(count)s other products"
+
+msgid "اطلاعات فعال‌سازی پیش از این ذخیره شده بود و مقدار تازه ذخیره نشد."
+msgstr "The activation details were already saved, and the new value was not."
