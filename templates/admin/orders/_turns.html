@@ -1,7 +1,7 @@
 {% load i18n %}{% comment %}What is rarely done to a product that waits: one open at a time, each a form of its own.{% endcomment %}
 {% if work.forms %}<div class="panel-box panel-box--rows order-turns">
-  {% if "request" in work.forms %}<details name="order-turn"{% if refused.request %} open{% endif %}><summary>{% translate "اطلاعات فعال‌سازی کم یا اشتباه است" %}</summary><div id="ask">{% include "admin/orders/_ask.html" with said=refused.request %}</div></details>{% endif %}
-  {% if "delay" in work.forms %}<details name="order-turn"{% if refused.delay %} open{% endif %}><summary>{% translate "محصول دیرتر از مهلت می‌رسد" %}</summary><div id="delay">{% include "admin/orders/_delay.html" with said=refused.delay %}</div></details>{% endif %}
-  {% if "cancel" in work.forms %}<details name="order-turn"{% if refused.cancel %} open{% endif %}><summary>{% translate "محصول تأمین نمی‌شود یا پول مشتری باید برگردد" %}</summary><div id="cancel">{% include "admin/orders/_cancel.html" with said=refused.cancel %}</div></details>
+  {% if "request" in work.forms %}<details name="order-turn"{% if refused.request %} open{% endif %}><summary>{% translate "درخواست اطلاعات از مشتری" %}</summary><div id="ask">{% include "admin/orders/_ask.html" with said=refused.request %}</div></details>{% endif %}
+  {% if "delay" in work.forms %}<details name="order-turn"{% if refused.delay %} open{% endif %}><summary>{% translate "تأخیر در تحویل" %}</summary><div id="delay">{% include "admin/orders/_delay.html" with said=refused.delay %}</div></details>{% endif %}
+  {% if "cancel" in work.forms %}<details name="order-turn"{% if refused.cancel %} open{% endif %}><summary>{% translate "لغو و بازپرداخت" %}</summary><div id="cancel">{% include "admin/orders/_cancel.html" with said=refused.cancel %}</div></details>
   {% elif work.cancel_refusal %}<p class="delivery-claim">{{ work.cancel_refusal }}</p>{% endif %}
 </div>{% endif %}

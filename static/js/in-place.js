@@ -74,6 +74,9 @@
     var fresh = next.getElementById('main');
     var current = document.getElementById('main');
     if (!fresh || !current) return false;
+    // The shop was updated while this page was open: the new content needs the new styles and
+    // scripts, so the whole page is loaded.
+    if (next.body.getAttribute('data-release') !== document.body.getAttribute('data-release')) return false;
     // A folded box the customer had open stays open, so what they acted on is still in view.
     // Where the page has the same boxes as before, one without an id is known by its place.
     var boxes = current.querySelectorAll('details');

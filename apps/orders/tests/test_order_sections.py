@@ -14,6 +14,7 @@ from apps.core.formatting import to_persian_digits
 from apps.notifications.models import Notification
 from apps.orders import services
 from apps.orders.models import OrderItemEvent
+from apps.orders.selectors import customer_orders
 from apps.orders.tests.test_customer_delivery import delivered, request_code, verified
 from apps.orders.tests.test_delivery import deliver
 from apps.orders.tests.test_input_clock import act, purchase
@@ -184,7 +185,7 @@ def test_an_answer_names_only_the_product_it_was_given_for(client, buyer, plan, 
 
 
 def test_a_refund_of_the_days_left_says_why_it_is_less_than_the_price(
-    client, buyer, plan, operator
+    client, buyer, plan, operator, django_assert_num_queries
 ):
     with time_machine.travel(timezone.now() - timedelta(days=3), tick=False) as clock:
         order, item = delivered(buyer, plan, operator)
@@ -194,6 +195,10 @@ def test_a_refund_of_the_days_left_says_why_it_is_less_than_the_price(
     item.refresh_from_db()
     assert 0 < item.refund.amount < item.paid_amount
     assert "مبلغ روزهای باقی‌مانده‌ی گارانتی" in card_of(page(client, buyer, order))
+    # What was paid is read for every such refund, so it comes with the orders themselves.
+    found = list(customer_orders(buyer))
+    with django_assert_num_queries(0):
+        assert [row.paid_amount for one in found for row in one.items.all()] == [item.paid_amount]
     share = "سهم روزهای باقی‌مانده‌ی گارانتی"
     mail = Notification.objects.filter(template_name="item_cancelled").latest("pk")
     assert share in mail.text_body and share in mail.html_body

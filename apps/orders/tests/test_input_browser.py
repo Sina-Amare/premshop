@@ -34,11 +34,6 @@ def test_operator_input_cycle_and_customer_handoff(
     detail = reverse("admin:orders_order_change", args=[order.pk])
     receipt = "ثبت دریافت اطلاعات" if language == "fa" else "Record the details as received"
     request = "درخواست اطلاعات از مشتری" if language == "fa" else "Ask the customer for details"
-    missing = (
-        "اطلاعات فعال‌سازی کم یا اشتباه است"
-        if language == "fa"
-        else "The activation details are missing or wrong"
-    )
     work = "#order-now-title"
 
     def shot(name, path, landmark):
@@ -55,7 +50,7 @@ def test_operator_input_cycle_and_customer_handoff(
 
     def open_more():
         # Asking the customer stops the clock, so it waits closed under the delivery.
-        page.locator("summary", has_text=missing).focus()
+        page.locator("summary", has_text=request).focus()
         page.keyboard.press("Enter")
         expect(page.get_by_role("button", name=request, exact=True)).to_be_visible()
 
@@ -94,9 +89,9 @@ def test_operator_input_cycle_and_customer_handoff(
         )
         page.get_by_role("button", name=receipt, exact=True).click()
         error = (
-            "وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."
+            "وضعیت این محصول در همین فاصله عوض شد. آن را ببینید و اگر هنوز لازم است، دوباره ثبت کنید."
             if language == "fa"
-            else "The item's status has changed. Open the page again to see where it stands."
+            else "This product changed in the meantime. See where it stands now and, if it is still needed, record it again."
         )
         shot("stale", stale, error)
         page.goto(live_server.url + detail)

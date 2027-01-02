@@ -339,7 +339,7 @@ def test_a_replacement_page_from_before_a_rejection_gets_the_stale_refusal(buyer
     reject(item, operator, expected_event_id=page)
     with pytest.raises(ValidationError) as refused:
         replace(item, operator, expected_event_id=page)
-    assert "صفحه را دوباره باز کنید" in " ".join(refused.value.messages)
+    assert "در همین فاصله عوض شد" in " ".join(refused.value.messages)
     assert models.Delivery.objects.count() == 1
 
 

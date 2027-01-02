@@ -8,7 +8,7 @@
     {% for note in row.notes %}<p class="order-moments__note"><bdi>{{ note }}</bdi></p>{% endfor %}
   </li>{% empty %}<li><p>{% translate "برای این سفارش هنوز چیزی ثبت نشده است." %}</p></li>{% endfor %}
 </ol>
-<details class="order-fold" id="input-access-history"><summary>{% translate "چه کسی اطلاعات فعال‌سازی و تحویل را دیده است" %}</summary>
+<details class="order-fold" id="input-access-history"><summary>{% translate "تاریخچه‌ی مشاهده‌ی اطلاعات مشتری و تحویل" %}</summary>
   <ol class="order-moments">{% for seen in openings %}
     <li><p class="order-moments__head"><strong>{{ seen.row.get_target_display }}</strong> <time datetime="{{ seen.row.created_at|date:'c' }}">{{ seen.when }}</time></p>
       <p class="order-moments__meta">{% if many %}{{ item_names|item_place:seen.item.pk }}{% translate "،" %} {% endif %}{{ seen.row.get_source_display }}{% translate "،" %} <bdi dir="ltr">{{ seen.row.user|panel_name }}</bdi>{% if seen.row.ip %}{% translate "،" %} {% translate "نشانی شبکه" %} <bdi dir="ltr">{{ seen.row.ip }}</bdi>{% endif %}</p></li>

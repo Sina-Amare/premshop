@@ -1,3 +1,4 @@
+import re
 from io import StringIO
 from unittest.mock import patch
 
@@ -174,7 +175,8 @@ def test_match_form_is_scoped_private_and_never_echoes_either_identifier(
     )
     for supplied, message in (
         (order.support_identifier.support_token, "این شناسه برای همین سفارش است."),
-        ("PRIVATE-BAD-INPUT", "این شناسه برای این سفارش نیست."),
+        ("ABCD EFGH JK23", "این شناسه برای این سفارش نیست."),
+        ("PRIVATE-BAD-INPUT", UNREAD),
     ):
         response = client.post(url, {"support_token": supplied})
         body = response.content.decode()
@@ -207,6 +209,39 @@ def test_match_form_is_scoped_private_and_never_echoes_either_identifier(
             == 403
         )
         lookup.assert_not_called()
+
+
+UNREAD = "در این متن شناسه‌ی پشتیبانی پیدا نکردیم."
+
+
+def test_an_identifier_is_read_as_customers_write_it_and_an_unread_one_is_no_mismatch(
+    client, order, operator
+):
+    """Written in one piece inside a message, the right customer's own identifier was called another
+    order's, right before their money was to be paid back."""
+    client.force_login(operator)
+    url = reverse("admin:orders_order_support_match", args=[order.pk])
+    token = order.support_identifier.support_token
+    grouped = order.support_identifier.grouped_token
+    dashed = grouped.replace(" ", "-")
+
+    def answer(typed):
+        body = client.post(url, {"support_token": typed}).content.decode()
+        return re.search(r'class="report-result"[^>]*>([^<]+)<', body)[1]
+
+    same, other = "این شناسه برای همین سفارش است.", "این شناسه برای این سفارش نیست."
+    for written in (token, token.lower(), grouped, dashed):
+        # The digits of the card beside it have the same shape, and it may stand right after them.
+        for message in (
+            "{}",
+            "سلام، شناسه‌ام {} است، لطفاً واریز کنید",
+            "کارت ۶۰۳۷ ۹۹۷۵ ۲۳۴۵ ۶۷۸۹ {}",
+            "{}\n۶۰۳۷۹۹۷۵۲۳۴۵۶۷۸۹",
+        ):
+            assert answer(message.format(written)) == same, message.format("…")
+    for nothing in ("", "سلام، پولم نیامده", token[:-1], "x" + token + "y"):
+        assert answer(nothing) == UNREAD
+    assert answer("شناسه‌ام ABCD-EFGH-JK23 است") == other
 
 
 def test_identifier_stays_out_of_invoices_tracking_lists_and_error_reports(

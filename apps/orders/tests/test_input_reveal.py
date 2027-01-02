@@ -528,7 +528,7 @@ def test_input_reveal_and_read_only_history_in_browser(
         assert long_value not in page.content()
         page.screenshot(path=str(tmp_path / f"masked-{width}-{javascript}.png"), full_page=True)
         part = page.locator(f'[data-part="input-{item.pk}"]')
-        button = part.get_by_role("button", name="نمایش جیمیل مشتری")
+        button = part.get_by_role("button", name="نمایش ایمیل اکانت")
         assert button.bounding_box()["height"] >= 44
         button.focus()
         with page.expect_response(lambda response: response.request.method == "POST") as sent:

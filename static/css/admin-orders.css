@@ -189,7 +189,7 @@ html body .order-desk__side p>a:not(.order-input-action){color:var(--panel-accen
 /* What the press does for good: read last, right before its button. */
 .order-final{display:flex;align-items:flex-start;gap:4px 8px}
 /* Where the page opens after a press: read from there, not pressed. */
-.order-page [tabindex="-1"]:focus{outline:none}
+:is(.order-page,.order-page [tabindex="-1"]):focus{outline:none}
 .delivery-lines .delivery-help{margin:0 0 4px}
 /* admin.css draws a second arrow for a fold of a model form's fieldset; here it landed on the
    page's header. */
@@ -316,6 +316,7 @@ html body .order-tabs a[aria-selected=true]{border-color:var(--panel-accent);col
 
 .order-inline-form{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:0}
 .order-inline-form>div{flex:1 1 14rem}
+.order-now>.order-inline-form{margin-block-end:16px}
 .order-inline-form>.delivery-help{flex-basis:100%;margin:0}
 /* The answer is as wide as the question. */
 .order-page .report-result{margin-block:0 16px}
@@ -339,6 +340,8 @@ html body .order-now__text a{color:var(--panel-accent);text-decoration:underline
    being filled in. */
 .order-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .order-bar>.delivery-help{flex:1 1 16rem;margin:0}
+/* What the page goes to by itself keeps clear of the window's edge. */
+.order-page :is([data-focus-on-load],#due-title){scroll-margin-block:2rem}
 
 @container order (max-width:39.99rem){
   .order-now h2{font-size:18px}
@@ -353,6 +356,8 @@ html body .order-now__text a{color:var(--panel-accent);text-decoration:underline
   .order-page .order-bar::before{content:"";position:absolute;z-index:-1;inset:0 calc(var(--box-pad)*-1);border-block-start:1px solid var(--panel-line);border-radius:0 0 9px 9px;background:var(--panel-surface)}
   .order-bar>.order-input-action{flex:1 1 auto}
   .order-bar>.delivery-help{display:none}
+  /* A box the keyboard goes to stops above that band, and not under it. */
+  .order-page .panel-box :is(a,input,select,textarea,button,summary):not(.order-bar *){scroll-margin-block-end:5rem}
 }
 @container order (min-width:40rem){
   /* Two short boxes share a row; whatever else a form holds takes the whole of it. */

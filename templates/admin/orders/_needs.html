@@ -4,20 +4,20 @@
   <h3 id="current-title">{% translate "تحویل فعلی" %}</h3>
   <div class="panel-box order-form">
     <dl class="order-facts">{% include "admin/orders/_dates.html" with product=work.product line=work.line %}</dl>
-    {% if work.product.has_account %}{% translate "نمایش اطلاعات تحویل فعلی" as label %}{% url "admin:orders_order_reveal_delivery" order.pk item.pk as address %}{% with key=item.pk|stringformat:"d" %}{% include "admin/orders/_reveal.html" with part="account-"|add:key auto=False claim_id="" %}{% endwith %}{% endif %}
+    {% if work.product.has_account %}{% translate "نمایش اطلاعات تحویل فعلی" as label %}{% url "admin:orders_order_reveal_delivery" order.pk item.pk as address %}{% with key=item.pk|stringformat:"d" %}{% include "admin/orders/_reveal.html" with part="account-"|add:key of=work.event_id auto=False claim_id="" %}{% endwith %}{% endif %}
   </div>
 </section>{% endif %}
 {% if work.input %}<section class="panel-section" aria-labelledby="order-input-title">
-  <h3 id="order-input-title">{% if item.product_snapshot.input_type == "username" %}{% translate "نام کاربری مشتری" %}{% elif item.product_snapshot.input_type == "email" %}{% translate "جیمیل مشتری" %}{% else %}{% translate "اطلاعات فعال‌سازی" %}{% endif %}</h3>
+  <h3 id="order-input-title"><bdi>{{ work.input.label }}</bdi></h3>
   <div class="panel-box order-form" id="order-input">
-    {% if job.kind == "waiting" %}<p class="order-form__text">{% if item.input_question %}{% translate "به مشتری گفته‌اید" %}: <q>{{ item.input_question }}</q>{% else %}{% translate "از مشتری خواسته‌اید اطلاعاتش را بفرستد." %}{% endif %}</p>
+    {% if job.kind == "waiting" %}{% if item.input_question %}<p class="order-form__text">{% translate "به مشتری گفته‌اید" %}: <q>{{ item.input_question }}</q></p>{% endif %}
     <dl class="order-facts">
       {% if item.input_requested_at %}<div><dt>{% translate "زمان درخواست" %}</dt><dd>{{ item.input_requested_at|panel_moment }}</dd></div>{% endif %}
       {% if work.line.cancel_on %}<div><dt>{% translate "لغو خودکار" %}</dt><dd>{{ work.line.cancel_on|panel_jalali }}</dd></div>{% endif %}
-      {% if work.input.has_value and work.input.at %}<div><dt>{% translate "اطلاعات قبلی" %}</dt><dd>{{ work.input.at|panel_moment }}</dd></div>{% endif %}
+      {% if work.input.has_value and work.input.at %}<div><dt>{% translate "دریافت اطلاعات قبلی" %}</dt><dd>{{ work.input.at|panel_moment }}</dd></div>{% endif %}
     </dl>{% endif %}
-    {% if work.input.has_value %}{% translate "نمایش اطلاعات" as label %}{% url "admin:orders_order_reveal_customer_input" order.pk item.pk as address %}{% with key=item.pk|stringformat:"d" %}{% include "admin/orders/_reveal.html" with part="input-"|add:key auto=work.input.opens claim_id="" %}{% endwith %}{% endif %}
-    {% if job.kind != "waiting" %}<p class="delivery-help">{% if work.input.again %}{% blocktranslate with moment=work.input.at|panel_moment %}اطلاعات جدید مشتری، {{ moment }}{% endblocktranslate %}{% elif work.input.at %}{% blocktranslate with moment=work.input.at|panel_moment %}در {{ moment }} رسیده{% endblocktranslate %}{% else %}{% translate "مشتری هنگام خرید یا در تلگرام می‌دهد" %}{% endif %}</p>{% endif %}
+    {% if work.input.has_value %}{% translate "نمایش اطلاعات" as label %}{% url "admin:orders_order_reveal_customer_input" order.pk item.pk as address %}{% with key=item.pk|stringformat:"d" %}{% include "admin/orders/_reveal.html" with part="input-"|add:key of=work.input.at|date:"c" auto=work.input.opens claim_id="" %}{% endwith %}{% endif %}
+    {% if job.kind != "waiting" %}<p class="delivery-help">{% if work.input.again %}{% blocktranslate with moment=work.input.at|panel_moment %}آخرین دریافت: {{ moment }}{% endblocktranslate %}{% elif work.input.at %}{% blocktranslate with moment=work.input.at|panel_moment %}در {{ moment }} رسیده{% endblocktranslate %}{% else %}{% translate "مشتری هنگام خرید یا در تلگرام می‌دهد" %}{% endif %}</p>{% endif %}
   </div>
 </section>{% endif %}
 {% if item.renews %}<section class="panel-section" aria-labelledby="order-renews-title" data-renews>
@@ -28,7 +28,7 @@
 {% if work.delivery %}{% include "admin/orders/_supply.html" with sources=work.sources more_sources=work.more_sources sources_href=work.sources_href supplier_url=work.supplier_url supplier_name=work.supplier_name cost=item.cost_snapshot delivery_template=work.delivery_template moved=work.moved offers_href=work.offers_href %}{% endif %}
 {% endwith %}
 {% if refund_form or job.kind == "refund" and rights.see_refunds %}<section class="panel-section" aria-labelledby="owed-title">
-  <h3 id="owed-title">{% translate "چه مبلغی و برای چه" %}</h3>
+  <h3 id="owed-title">{% translate "مشخصات بازپرداخت" %}</h3>
   <div class="panel-box order-form">{% for line in job.lines %}<dl class="order-facts">
     <div><dt>{% translate "مبلغ بازپرداخت" %}</dt><dd><strong>{{ line.item.refund.amount|panel_toman }}</strong></dd></div>
     <div><dt>{% translate "محصول" %}</dt><dd><bdi>{{ line.product }}</bdi>{% translate "،" %} <bdi>{{ line.plan }}</bdi></dd></div>
@@ -37,7 +37,7 @@
   </dl>{% endfor %}</div>
 </section>{% endif %}
 {% if payment_form %}<section class="panel-section" aria-labelledby="due-title">
-  <h3 id="due-title">{% translate "چه مبلغی و برای چه" %}</h3>
+  <h3 id="due-title">{% translate "مبلغ و محصول" %}</h3>
   <div class="panel-box order-form">
     {% include "admin/orders/_moved.html" %}
     {% if late %}<p class="order-form__text">{% if by_customer %}{% translate "مشتری این سفارش را پیش از ثبت پرداخت لغو کرد. با ثبت پرداخت، دوباره باز می‌شود و باید تحویلش بدهید." %}{% else %}{% translate "این سفارش به‌موقع پرداخت نشد و لغو شد. با ثبت پرداخت، دوباره باز می‌شود و باید تحویلش بدهید." %}{% endif %}</p>{% endif %}

@@ -144,6 +144,11 @@ def test_operator_matches_in_existing_panel_without_javascript(
         if language == "fa"
         else "The identifier does not match this order."
     )
+    unread = (
+        "در این متن شناسه‌ی پشتیبانی پیدا نکردیم."
+        if language == "fa"
+        else "No support identifier was found in this text."
+    )
     matched = (
         "این شناسه برای همین سفارش است."
         if language == "fa"
@@ -159,14 +164,14 @@ def test_operator_matches_in_existing_panel_without_javascript(
         assert page.url.endswith(detail)
         capture(page, "support-panel-form", width, tmp_path)
         for support_token, state, message in (
-            ("", "empty", mismatch),
+            ("", "empty", unread),
             ("ABCD EFGH JK23", "mismatch", mismatch),
             (order.support_identifier.grouped_token, "match", matched),
         ):
             page.get_by_label(label, exact=True).fill(support_token)
             page.get_by_role("button", name=check, exact=True).focus()
             page.keyboard.press("Enter")
-            expect(page.locator(".order-page [role=status]")).to_have_text(message)
+            expect(page.locator(".order-page .report-result")).to_have_text(message)
             assert page.url.endswith(match)
             assert (
                 order.support_identifier.support_token not in page.content()
@@ -212,7 +217,7 @@ def test_enter_in_the_identifier_field_compares_instead_of_revealing_input(
         field = page.get_by_label("شناسه‌ی پشتیبانی سفارش", exact=True)
         field.fill(identifier.grouped_token)
         field.press("Enter")
-        expect(page.locator(".order-page [role=status]")).to_have_text(
+        expect(page.locator(".order-page .report-result")).to_have_text(
             "این شناسه برای همین سفارش است."
         )
         assert page.url.endswith(reverse("admin:orders_order_support_match", args=[order.pk]))

@@ -55,7 +55,7 @@ def test_operator_records_payment_and_customer_sees_queue(
     mismatch = (
         "با مبلغ نهایی سفارش برابر باشد"
         if language == "fa"
-        else "The amount received must equal the order's final amount."
+        else "The amount received must equal the final amount of the order."
     )
     page = context.new_page()
     errors = []
@@ -187,7 +187,7 @@ def test_the_owner_undoes_a_payment_from_the_orders_page_with_the_keyboard(
     def fits():
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
 
-    page.locator("summary", has_text="این پرداخت اشتباه ثبت شده است").press("Enter")
+    page.locator("summary", has_text="لغو ثبت اشتباه پرداخت").press("Enter")
     link = page.get_by_role("link", name=words, exact=True)
     assert link.bounding_box()["height"] >= 44
     link.focus()

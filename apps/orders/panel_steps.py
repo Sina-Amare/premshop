@@ -213,10 +213,8 @@ def _since(moment: datetime, at: datetime) -> str:
 
 
 def input_word(item: OrderItem) -> str:
-    """What the customer gives for this product, by its own name."""
-    return {"email": gettext("جیمیل"), "username": gettext("نام کاربری")}.get(
-        item.product_snapshot.get("input_type", ""), gettext("اطلاعات")
-    )
+    """What the customer gives for this product, by the name their own form has for it."""
+    return item.product_snapshot.get("customer_input_label") or gettext("اطلاعات فعال‌سازی")
 
 
 def _details(item: OrderItem) -> str:
@@ -241,7 +239,11 @@ def item_line(item: OrderItem, unpaid_until: datetime, at: datetime, *, sees_ref
             "deadline": unpaid_until,
         }
     elif item.status == S.AWAITING_INPUT:
-        facts["needs"] = gettext("%(what)s مشتری") % {"what": input_word(item)}
+        facts["needs"] = (
+            gettext("اطلاعات در تلگرام")
+            if item.product_snapshot.get("telegram_required")
+            else input_word(item)
+        )
         if item.sla_paused_at is not None and item.due_at is not None:
             stopped = time_left(item.due_at, item.sla_paused_at)
             facts |= {
@@ -413,7 +415,7 @@ def ready_questions(item: OrderItem) -> list[str]:
     """What is usually wrong with the details, ready to send. The customer reads it as it is, so
     these are Persian in an English panel too."""
     return {
-        "email": ["این جیمیل را پیدا نکردیم.", "این جیمیل قبلاً عضو گروه دیگری است."],
+        "email": ["این ایمیل را پیدا نکردیم.", "این ایمیل قبلاً عضو گروه دیگری است."],
         "username": ["این نام کاربری را پیدا نکردیم."],
     }.get(item.product_snapshot.get("input_type", ""), [])
 
@@ -441,14 +443,7 @@ def work_panel(job: Job, rights: Rights, *, can_pay: bool) -> Panel:
     if job.kind == "replace":
         return Panel(
             gettext("درخواست تعویض %(product)s، %(plan)s") % _names(line),
-            (
-                gettext(
-                    "توضیح مشتری را بخوانید. بعد یا محصول جدید بدهید، یا درخواست را رد کنید و"
-                    " دلیلش را برای مشتری بنویسید."
-                )
-                if rights.act
-                else str(_NO_RIGHT)
-            ),
+            "" if rights.act else str(_NO_RIGHT),
         )
     if job.kind == "refund":
         if not rights.see_refunds:
@@ -457,8 +452,8 @@ def work_panel(job: Job, rights: Rights, *, can_pay: bool) -> Panel:
             gettext("واریز بازپرداخت %(owed)s") % {"owed": panel_toman(job.owed)},
             (
                 gettext(
-                    "مشتری شماره‌ی کارت یا شبا و شناسه‌ی پشتیبانی‌اش را در تلگرام می‌فرستد. اول"
-                    " شناسه را بررسی کنید، بعد مبلغ را واریز کنید و مشخصاتش را بنویسید."
+                    "مشتری شماره‌ی کارت یا شبا را در تلگرام می‌فرستد. اول شناسه‌ی پشتیبانی سفارش"
+                    " را از او بگیرید و بررسی کنید، بعد مبلغ را واریز کنید و مشخصاتش را بنویسید."
                 )
                 if rights.execute_refunds
                 else gettext("این مبلغ هنوز به مشتری برنگشته است.") + " " + str(_NO_RIGHT)

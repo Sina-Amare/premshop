@@ -305,7 +305,7 @@ def test_a_page_from_before_an_input_round_trip_gets_the_stale_refusal(buyer, pl
     deliver(item, operator)
     with pytest.raises(ValidationError) as refused:
         deliver(item, operator, expected_event_id=old_page)
-    assert "صفحه را دوباره باز کنید" in " ".join(refused.value.messages)
+    assert "در همین فاصله عوض شد" in " ".join(refused.value.messages)
     assert models.Delivery.objects.count() == 1
 
 

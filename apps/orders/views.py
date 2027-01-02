@@ -256,7 +256,6 @@ def _render_detail(
             "again_url": _again_url(summary),
             "telegram_available": bool(settings.TELEGRAM_BOT_TOKEN),
             "several_products": len({item.product_snapshot["name"] for item in items}) > 1,
-            "can_claim": any(row["claim_choices"] for row in delivery["delivery_rows"]),
             # Order news goes by email or Telegram; with neither, this page is the news.
             "reachable": bool(
                 summary["order"].placement_email

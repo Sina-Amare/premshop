@@ -95,6 +95,7 @@ def customer_orders(user: User) -> QuerySet[Order]:
                 "pk",
                 "order_id",
                 "price_snapshot",
+                "discount_share",
                 "product_snapshot",
                 "status",
                 "created_at",
@@ -317,12 +318,6 @@ def customer_summary(order: Order) -> dict[str, Any]:
         # Each product once with how many were bought, for a list's row.
         "products": _products(items),
         "steps": _steps(order, set(states.values()), card),
-        # One refund line's amount is already the card's heading and a totals row.
-        "refund_lines": sum(
-            line["state"] in ("refund_owed", "refunded")
-            for group in groups
-            for line in group["lines"]
-        ),
         # Past its deadline an unpaid order is the sweep's to expire, not the buyer's to cancel.
         "can_cancel": bool(items)
         and S.PENDING_PAYMENT in statuses

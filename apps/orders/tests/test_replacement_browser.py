@@ -105,7 +105,7 @@ def test_operator_records_a_supply_delay_with_the_keyboard_alone(
     context, page = keyboard_page(browser, live_server, operator, width)
     try:
         page.goto(live_server.url + reverse("admin:orders_order_deliver", args=[order.pk, item.pk]))
-        page.locator("summary", has_text="محصول دیرتر از مهلت می‌رسد").focus()
+        page.locator("summary", has_text="تأخیر در تحویل").focus()
         page.keyboard.press("Enter")
         times = page.get_by_label("مهلت جدید تحویل", exact=True)
         times.focus()

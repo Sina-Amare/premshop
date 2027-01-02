@@ -403,7 +403,7 @@ def test_details_that_arrived_after_a_request_are_not_called_unneeded(
 
     assert 'id="order-input"' not in open_work(client, order)
     act(request_input, item, operator)
-    assert "از مشتری خواسته‌اید اطلاعاتش را بفرستد." in open_work(client, order)
+    assert "زمان درخواست" in open_work(client, order)
     act(resume_input, item, operator)
     text = open_work(client, order).split('id="order-input"', 1)[1].split("</section>", 1)[0]
     assert "رسیده" in text and "مشتری هنگام خرید یا در تلگرام می‌دهد" not in text

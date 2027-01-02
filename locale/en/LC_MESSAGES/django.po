@@ -916,14 +916,8 @@ msgstr "Refunded"
 msgid "بازپرداخت گارانتی"
 msgstr "Warranty refund"
 
-msgid "تحویل‌داده‌شده"
-msgstr "Delivered"
-
 msgid "جمع محصولات"
 msgstr "Subtotal"
-
-msgid "جمع نهایی"
-msgstr "Total"
 
 msgid "روی کدام محصولات"
 msgstr "Eligible products"
@@ -951,9 +945,6 @@ msgstr "Bot"
 
 msgid "زمان ثبت"
 msgstr "Created at"
-
-msgid "سابقه‌ی سفارش"
-msgstr "Order history"
 
 msgid "سایت"
 msgstr "Website"
@@ -1002,9 +993,6 @@ msgstr "Customer"
 
 msgid "منتظر اطلاعات مشتری"
 msgstr "Waiting for details"
-
-msgid "منتظر پرداخت"
-msgstr "Waiting for payment"
 
 msgid "مهلت پرداخت تمام شده"
 msgstr "Payment window expired"
@@ -1303,9 +1291,6 @@ msgstr "Reveal input"
 msgid "هنوز کسی این اطلاعات را ندیده است."
 msgstr "Nobody has seen these details yet."
 
-msgid "شرایط زمان خرید"
-msgstr "Conditions at purchase"
-
 msgid "پیام‌ها"
 msgstr "Messages"
 
@@ -1392,9 +1377,6 @@ msgstr "Confirmed"
 
 msgid "تکمیل‌نشده"
 msgstr "Not completed"
-
-msgid "ثبت پرداخت خارج از درگاه"
-msgstr "Record payment outside the gateway"
 
 msgid "لغو ثبت پرداخت"
 msgstr "Undo payment"
@@ -1645,9 +1627,6 @@ msgstr "Product delivered"
 msgid "ثبت تحویل"
 msgstr "Record delivery"
 
-msgid "جمع نهایی سفارش"
-msgstr "Order total"
-
 msgid "موارد مشخص‌شده در فرم را اصلاح کنید."
 msgstr "Correct the errors in the form."
 
@@ -1729,14 +1708,8 @@ msgstr "Reason for the delay"
 msgid "دلیل درخواست تعویض"
 msgstr "Reason for the replacement request"
 
-msgid "دلیل رد درخواست"
-msgstr "Reason for rejecting"
-
 msgid "رد درخواست تعویض"
 msgstr "Replacement rejected"
-
-msgid "رد درخواست تعویض قبلاً ثبت شده و یادداشت این فرم ذخیره نشد."
-msgstr "The replacement request was already rejected, and this form's note was not saved."
 
 msgid "رد درخواست، بدون اطلاعات جدید"
 msgstr "Reject, without new details"
@@ -1759,17 +1732,11 @@ msgstr "Extra supply cost (toman)"
 msgid "هزینه‌ی تأمین اضافه معتبر نیست."
 msgstr "The extra supply cost is not valid."
 
-msgid "چند ساعت دیرتر (۱ تا ۷۲)"
-msgstr "Hours later (1 to 72)"
-
 msgid "طبق مدت این پلن، اشتراک باید تا %(usual)s باشد، ولی شما %(typed)s را نوشته‌اید."
 msgstr "By this plan's length the subscription should end on %(usual)s, but you typed %(typed)s."
 
 msgid "طبق مدت این پلن، اشتراک باید تا %(usual)s باشد، ولی شما پایان اشتراک را خالی گذاشته‌اید."
 msgstr "By this plan's length the subscription should end on %(usual)s, but you left the end date empty."
-
-msgid "بعد از ثبت تحویل، نمی‌توانید این تاریخ را اصلاح کنید."
-msgstr "You cannot correct this date once the delivery is recorded."
 
 msgid "اطلاعات تحویل آن سفارش حذف شده است."
 msgstr "That order's delivery details have been deleted."
@@ -1779,9 +1746,6 @@ msgstr "That order's delivery details stay until this renewal is delivered."
 
 msgid "اطلاعات ورود را کامل اینجا بنویسید، حتی اگر همان اکانت قبلی است."
 msgstr "Write the full sign-in details here, even if the account is the same as before."
-
-msgid "چند ساعت از حالا (۱ تا ۷۲)"
-msgstr "Hours from now (1 to 72)"
 
 msgid "گارانتی این محصول تا پایان اشتراک است، پس تاریخ پایان اشتراک را وارد کنید."
 msgstr "This item's warranty runs to the end of the period; enter the subscription's last day."
@@ -1827,9 +1791,6 @@ msgstr "Sheba"
 
 msgid "لغو و بازپرداخت"
 msgstr "Cancel and refund"
-
-msgid "لغو و ثبت بازپرداخت"
-msgstr "Cancel and record the refund owed"
 
 msgid "مبلغ بازپرداخت"
 msgstr "Refund amount"
@@ -2294,9 +2255,6 @@ msgstr "Review the replacement request"
 #, python-format
 msgid "بازگشت وجه %(owed)s را واریز کنید"
 msgstr "Transfer the %(owed)s refund"
-
-msgid "منتظر پرداخت مشتری"
-msgstr "Waiting for the customer's payment"
 
 msgid "شناسه"
 msgstr "ID"
@@ -2910,12 +2868,6 @@ msgstr "The product page promises renewal of the same account at the day's price
 
 msgid "فقط وقتی تیک بزنید که متن نهایی باشد و به همه‌ی وعده‌هایش عمل کنیم."
 msgstr "Tick only when the text is final and we keep every promise in it."
-
-msgid "لغو برگشت ندارد و اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم."
-msgstr "Cancelling cannot be undone. If the customer has an email or a linked Telegram, they are notified."
-
-msgid "لغو برگشت ندارد و اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم. این مبلغ «در انتظار واریز» می‌ماند تا واریزش را ثبت کنید."
-msgstr "Cancelling cannot be undone. If the customer has an email or a linked Telegram, they are notified. This amount stays “Waiting for transfer” until the transfer is recorded."
 
 msgid "پیش از انتشار دوباره"
 msgstr "Before publishing again"
@@ -6269,9 +6221,6 @@ msgstr "The replacement request was recorded."
 msgid "درخواست تعویض رد شد."
 msgstr "The replacement request was rejected."
 
-msgid "تأخیر ثبت شد و مهلت تحویل عقب رفت."
-msgstr "The delay was recorded and the delivery deadline moved."
-
 msgid "خرید این محصول لغو شد."
 msgstr "The purchase of this product was cancelled."
 
@@ -6323,9 +6272,6 @@ msgstr "Follow up"
 msgid "پیگیری پرداخت"
 msgstr "Follow up payment"
 
-msgid "گرفتن اطلاعات فعال‌سازی از مشتری"
-msgstr "Get the activation information from the customer"
-
 msgid "این سفارش تحویل داده شده است"
 msgstr "This order has been delivered"
 
@@ -6367,9 +6313,6 @@ msgstr "Transfer the refund of %(owed)s"
 
 msgid "فعلاً نمی‌توانید پرداخت ثبت کنید. یا پرداخت دیگری در جریان است، یا اطلاعات فعال‌سازی کامل نیست."
 msgstr "You cannot record a payment right now, because another payment is in progress or the activation information is incomplete."
-
-msgid "نمایش اطلاعات مشتری"
-msgstr "Show the customer's information"
 
 msgid "اگر محصول آماده است، همین حالا هم می‌توانید تحویلش بدهید."
 msgstr "If the product is ready, you can deliver it now as well."
@@ -6522,12 +6465,6 @@ msgstr "No payment has been recorded yet."
 msgid "مسیر برگشت"
 msgstr "Way back"
 
-msgid "اطلاعات مشتری"
-msgstr "Customer's information"
-
-msgid "هنوز نرسیده"
-msgstr "Not received yet"
-
 msgid "مشتری هنگام خرید یا در تلگرام می‌دهد"
 msgstr "Given at purchase or on Telegram"
 
@@ -6536,9 +6473,6 @@ msgstr "No end"
 
 msgid "پایان گارانتی"
 msgstr "Warranty ends"
-
-msgid "کارهای دیگر این محصول"
-msgstr "More for this product"
 
 msgid "در %(moment)s رسیده"
 msgstr "Received %(moment)s"
@@ -6573,12 +6507,6 @@ msgstr "More lines"
 msgid "در قدم بعد همان چیزی را می‌بینید که مشتری می‌بیند، و با تأیید شما ثبت می‌شود."
 msgstr "The next step shows exactly what the customer will see. Nothing is recorded until you confirm it."
 
-msgid "محصول دیرتر از مهلت می‌رسد"
-msgstr "The supply arrives after the deadline"
-
-msgid "درخواست مشتری را قبول ندارید"
-msgstr "The request cannot be accepted"
-
 msgid "خرید انجام‌شدنی نیست یا باید پس داده شود"
 msgstr "The purchase cannot go ahead or must be returned"
 
@@ -6591,9 +6519,6 @@ msgstr "Nobody has used this code yet."
 msgid "این کد چه می‌کند"
 msgstr "What this code does"
 
-msgid "ثبت نشد"
-msgstr "Not recorded"
-
 msgid "رفتن به سفارش‌های دیگر"
 msgstr "Go to other orders"
 
@@ -6602,9 +6527,6 @@ msgstr "Back to the order list"
 
 msgid "بازگشت"
 msgstr "Back"
-
-msgid "مهلت"
-msgstr "Deadline"
 
 msgid "شماره‌ی سفارش، نام محصول، شماره‌ی موبایل، ایمیل یا شماره‌ی پیگیری را امتحان کنید."
 msgstr "Try the order number, product name, mobile number, email or reference number."
@@ -7844,9 +7766,6 @@ msgstr "Supply price of the replacement (toman)"
 msgid "قیمت تأمین محصول جدید را درست وارد کنید."
 msgstr "The supply price of the replacement is not valid."
 
-msgid "محصول تأمین نمی‌شود یا پول مشتری باید برگردد"
-msgstr "The product cannot be supplied or the money must be returned"
-
 msgid "هر مورد را در یک سطر بنویسید. مثلاً در «عنوان» بنویسید «نام کاربری» و در «مقدار» خود آن را. سطرهای خالی ثبت نمی‌شود."
 msgstr "Everything the customer needs, one per line. For example, write “Username” in the title and the username itself in the value. Empty lines are not saved."
 
@@ -8082,17 +8001,11 @@ msgstr "Filter and sort"
 msgid "فیلترها"
 msgstr "Filters"
 
-msgid "دلیل رد درخواست را بنویسید."
-msgstr "Write the reason for rejecting the request."
-
 msgid "دلیل تأخیر را بنویسید."
 msgstr "Write the reason for the delay."
 
 msgid "توضیح لغو را بنویسید."
 msgstr "Write the cancellation note."
-
-msgid "رسیده"
-msgstr "Received"
 
 msgid "The {name} “{obj}” was added successfully."
 msgstr "{name} “{obj}” was added."
@@ -10392,17 +10305,11 @@ msgstr "This link is only for you. To keep the plan in stock with it, press «Ad
 msgid "%(what)s رسیده"
 msgstr "%(what)s is here"
 
-msgid "%(what)s مشتری"
-msgstr "Customer's %(what)s"
-
 msgid "آخرین تعویض"
 msgstr "Last replacement"
 
 msgid "از این بخش فقط سفارش‌های در انتظار پرداخت را می‌توان لغو کرد."
 msgstr "Only orders awaiting payment can be cancelled here."
-
-msgid "از مشتری خواسته‌اید اطلاعاتش را بفرستد."
-msgstr "You asked the customer to send the details."
 
 msgid "اطلاعات"
 msgstr "Details"
@@ -10415,9 +10322,6 @@ msgstr "The details of this product were already asked for, and this text was no
 
 msgid "اطلاعات جدید می‌دهید."
 msgstr "You give new details."
-
-msgid "اطلاعات جدید مشتری، %(moment)s"
-msgstr "New details from the customer, %(moment)s"
 
 msgid "اطلاعات حذف شد"
 msgstr "Details deleted"
@@ -10434,12 +10338,6 @@ msgstr "Get the activation details from the customer on Telegram and record that
 msgid "اطلاعات فعال‌سازی رسید"
 msgstr "Activation details received"
 
-msgid "اطلاعات فعال‌سازی کم یا اشتباه است"
-msgstr "The activation details are missing or wrong"
-
-msgid "اطلاعات قبلی"
-msgstr "Earlier details"
-
 msgid "الان نمی‌توانیم آن را نشان بدهیم."
 msgstr "It cannot be shown right now."
 
@@ -10454,9 +10352,6 @@ msgstr "First make sure the money is in the bank account. A picture of the recei
 
 msgid "اگر این شناسه‌ی پشتیبانی مشتری است، آن را با این دکمه جستجو کنید."
 msgstr "If this is a customer's support identifier, look it up with this button."
-
-msgid "اگر جیمیل یا نام کاربری کم یا اشتباه است، زیر فرم تحویل «اطلاعات فعال‌سازی کم یا اشتباه است» را باز کنید و برای مشتری بنویسید چه چیزی را درست کند. مهلت تحویل وقتی ادامه پیدا می‌کند که اطلاعات برسد."
-msgstr "If the Gmail address or username is missing or wrong, open «The activation details are missing or wrong» under the delivery form and write to the customer what to correct. The delivery deadline goes on once the details arrive."
 
 msgid "اگر مشتری پول را فرستاده است، لغو نکنید و پرداخت را ثبت کنید."
 msgstr "If the customer has sent the money, do not cancel. Record the payment."
@@ -10482,9 +10377,6 @@ msgstr "This product has been delivered."
 msgid "این محصول در صف تحویل نیست. وضعیت: %(state)s"
 msgstr "This product is not queued for delivery. State: %(state)s"
 
-msgid "این پرداخت اشتباه ثبت شده است"
-msgstr "This payment was recorded by mistake"
-
 msgid "باز شدن این اطلاعات به نام شما ثبت می‌شود."
 msgstr "Opening these details is recorded under your name."
 
@@ -10506,9 +10398,6 @@ msgstr "Write to the customer what to correct."
 msgid "بعد از ثبت، فرم محصول جدید همین‌جا باز می‌شود و مشتری هم این درخواست را در سفارشش می‌بیند."
 msgstr "Once recorded, the form of the new product opens here, and the customer sees this request in the order too."
 
-msgid "به مشتری چه بگوییم؟"
-msgstr "What should we tell the customer?"
-
 msgid "به مشتری گفته‌اید"
 msgstr "You told the customer"
 
@@ -10521,9 +10410,6 @@ msgstr "Delivered"
 msgid "تحویل‌شده"
 msgstr "Delivered"
 
-msgid "توضیح مشتری را بخوانید. بعد یا محصول جدید بدهید، یا درخواست را رد کنید و دلیلش را برای مشتری بنویسید."
-msgstr "Read the customer's words. Then give a new product, or reject the request and write the reason to the customer."
-
 msgid "ثبت مشکل مشتری یا اصلاح اطلاعات تحویل"
 msgstr "Record the customer's problem or correct the delivery details"
 
@@ -10532,15 +10418,6 @@ msgstr "Record the payment"
 
 msgid "جای اطلاعات قبلی ذخیره می‌شود. اگر خالی بگذارید، همان قبلی می‌ماند."
 msgstr "It is saved in place of the earlier details. Left empty, the earlier ones stay."
-
-msgid "جیمیل"
-msgstr "Gmail address"
-
-msgid "جیمیل جدید (اگر در تلگرام فرستاده است)"
-msgstr "New Gmail address (if it came on Telegram)"
-
-msgid "جیمیل مشتری"
-msgstr "Customer's Gmail address"
 
 msgid "در انتظار پاسخ شما"
 msgstr "Waiting for your answer"
@@ -10587,9 +10464,6 @@ msgstr "Do not write in the panel a password or sign-in code the customer sends 
 msgid "زمان جدید تحویل را انتخاب کنید."
 msgstr "Choose the new delivery time."
 
-msgid "زمان تحویل عقب رفت"
-msgstr "Delivery postponed"
-
 msgid "زمان لغو"
 msgstr "Cancelled at"
 
@@ -10623,12 +10497,6 @@ msgstr "It was not sent. Check your connection and press again."
 msgid "فروشگاه تعطیل است و فعلاً نمی‌توانید این محصول را تحویل بدهید. مهلت تحویلش هم متوقف است."
 msgstr "The shop is closed and this product cannot be delivered now. Its delivery deadline is stopped too."
 
-msgid "فقط در تاریخچه‌ی سفارش می‌ماند."
-msgstr "It stays only in the order's history."
-
-msgid "فقط در تاریخچه‌ی سفارش می‌ماند. اطلاعات ورود را اینجا ننویسید."
-msgstr "It stays only in the order's history. Do not write sign-in details here."
-
 msgid "قدیمی‌ترین درخواست بالای فهرست است."
 msgstr "The oldest request is at the top of the list."
 
@@ -10647,9 +10515,6 @@ msgstr "Cancelled"
 msgid "لغو و ثبت بازپرداخت %(amount)s"
 msgstr "Cancel and record a refund of %(amount)s"
 
-msgid "مبلغ برگشتی از روی همین دلیل حساب می‌شود و بعداً نمی‌توانید عوضش کنید."
-msgstr "The refund is counted from this reason, and it cannot be changed later."
-
 msgid "مبلغ دریافتی باید با مبلغ نهایی سفارش برابر باشد."
 msgstr "The amount received must equal the final amount of the order."
 
@@ -10658,9 +10523,6 @@ msgstr "Final amount"
 
 msgid "متن آماده"
 msgstr "Ready text"
-
-msgid "محصول بسته می‌شود و پول برمی‌گردد."
-msgstr "The product is closed and the money goes back."
 
 msgid "محصول جدید داده شد"
 msgstr "New product given"
@@ -10671,14 +10533,8 @@ msgstr "Get the product and write the delivery details. Before recording, you re
 msgid "مشتری توضیحی ننوشته است."
 msgstr "The customer wrote nothing more."
 
-msgid "مشتری شماره‌ی کارت یا شبا و شناسه‌ی پشتیبانی‌اش را در تلگرام می‌فرستد. اول شناسه را بررسی کنید، بعد مبلغ را واریز کنید و مشخصاتش را بنویسید."
-msgstr "The customer sends a card number or IBAN and the support identifier on Telegram. Check the identifier first, then transfer the money and write down its particulars."
-
 msgid "مشتری می‌تواند اطلاعات را در صفحه‌ی سفارشش بنویسد. اگر در تلگرام فرستاد، خودتان دریافتش را ثبت کنید تا مهلت تحویل ادامه پیدا کند."
 msgstr "The customer can write the details on the order's page. If they come on Telegram, record that they came so the delivery deadline goes on."
-
-msgid "مشتری همین زمان را می‌بیند."
-msgstr "The customer sees this same time."
 
 msgid "مشتری همین متن را در صفحه‌ی سفارشش می‌بیند. اطلاعات ورود را اینجا ننویسید."
 msgstr "The customer sees this same text on the order's page. Do not write sign-in details here."
@@ -10689,20 +10545,8 @@ msgstr "The delivery deadline stops, and if we have the customer's email or Tele
 msgid "مهلت جدید تحویل"
 msgstr "New delivery deadline"
 
-msgid "نام کاربری جدید (اگر در تلگرام فرستاده است)"
-msgstr "New username (if it came on Telegram)"
-
-msgid "نام کاربری مشتری"
-msgstr "Customer's username"
-
 msgid "نمایش اطلاعات تحویل فعلی"
 msgstr "Show the current delivery details"
-
-msgid "نمایش جیمیل مشتری"
-msgstr "Show the customer's Gmail address"
-
-msgid "نمایش نام کاربری مشتری"
-msgstr "Show the customer's username"
 
 msgid "هر %(count)s محصول"
 msgstr "All %(count)s products"
@@ -10736,12 +10580,6 @@ msgstr "Message to the customer about the details"
 
 msgid "پیام به مشتری را کوتاه‌تر کنید."
 msgstr "Make the message to the customer shorter."
-
-msgid "چه مبلغی و برای چه"
-msgstr "How much, and what for"
-
-msgid "چه کسی اطلاعات فعال‌سازی و تحویل را دیده است"
-msgstr "Who has seen the activation and delivery details"
 
 msgid "کارهای دیگر این سفارش"
 msgstr "Other work of this order"
@@ -10791,3 +10629,93 @@ msgstr[1] "With %(count)s other products"
 
 msgid "اطلاعات فعال‌سازی پیش از این ذخیره شده بود و مقدار جدید ذخیره نشد."
 msgstr "The activation details were already saved, and the new value was not."
+
+msgid "آخرین دریافت: %(moment)s"
+msgstr "Last received: %(moment)s"
+
+msgid "اگر اطلاعاتی که مشتری داده کم یا اشتباه است، زیر فرم تحویل «درخواست اطلاعات از مشتری» را باز کنید و برای مشتری بنویسید چه چیزی را درست کند. مهلت تحویل وقتی ادامه پیدا می‌کند که اطلاعات برسد."
+msgstr "If what the customer gave is missing something or is wrong, open “Ask the customer for details” under the delivery form and write what they should correct. The delivery time goes on once the details arrive."
+
+msgid "تأخیر در تحویل"
+msgstr "Late delivery"
+
+msgid "جزئیات سفارش"
+msgstr "Order details"
+
+msgid "خرید لغو شد"
+msgstr "Purchase cancelled"
+
+msgid "خرید لغو می‌شود و مبلغ بازپرداخت را بعد واریز می‌کنید."
+msgstr "The purchase is cancelled and you transfer the refund afterwards."
+
+msgid "دریافت اطلاعات قبلی"
+msgstr "Earlier details received"
+
+msgid "فقط در تاریخچه‌ی سفارش می‌ماند و مشتری آن را نمی‌بیند."
+msgstr "Stays only in the order’s history, and the customer does not see it."
+
+msgid "فقط در تاریخچه‌ی سفارش می‌ماند و مشتری آن را نمی‌بیند. اطلاعات ورود را اینجا ننویسید."
+msgstr "Stays only in the order’s history, and the customer does not see it. Don’t write login details here."
+
+msgid "لغو ثبت اشتباه پرداخت"
+msgstr "Undo a payment recorded by mistake"
+
+msgid "مبلغ و محصول"
+msgstr "Amount and product"
+
+msgid "مشتری همین زمان را می‌بیند و اگر ایمیل یا تلگرامش را داشته باشیم، به او خبر می‌دهیم."
+msgstr "The customer sees this time, and we tell them if we have their email or Telegram."
+
+msgid "مشتری همین متن را در صفحه‌ی سفارشش می‌بیند و اگر ایمیل یا تلگرامش را داشته باشیم، به او خبر می‌دهیم. اطلاعات ورود را اینجا ننویسید."
+msgstr "The customer reads this text on their order page, and we tell them if we have their email or Telegram. Don’t write login details here."
+
+msgid "مشخصات بازپرداخت"
+msgstr "Refund details"
+
+msgid "مهلت تحویل عقب رفت"
+msgstr "Delivery time moved back"
+
+msgid "مهلت جدید تحویل را انتخاب کنید."
+msgstr "Choose the new delivery time."
+
+msgid "نمایش %(what)s"
+msgstr "Show %(what)s"
+
+msgid "پیام به مشتری"
+msgstr "Message to the customer"
+
+msgid "مقدار را بنویسید، یا اگر این سطر لازم نیست عنوانش را پاک کنید."
+msgstr "Write the value, or clear the title if you don’t need this row."
+
+msgid "عنوان را بنویسید، یا اگر این سطر لازم نیست مقدارش را پاک کنید."
+msgstr "Write the title, or clear the value if you don’t need this row."
+
+msgid "وضعیت این محصول در همین فاصله عوض شد. آن را ببینید و اگر هنوز لازم است، دوباره ثبت کنید."
+msgstr "This product changed in the meantime. See where it stands now and, if it is still needed, record it again."
+
+msgid "اگر بعداً خرید را لغو کنید، مبلغ بازپرداخت از روی همین دلیل حساب می‌شود و دلیل را نمی‌توانید عوض کنید."
+msgstr "If you cancel the purchase later, the refund is worked out from this reason, and you can’t change it."
+
+msgid "بعد از ثبت تحویل، این تاریخ را فقط با ثبت درخواست تعویض می‌توانید اصلاح کنید و پایان گارانتی با آن عوض نمی‌شود."
+msgstr "Once the delivery is recorded, you can only correct this date by recording a replacement request, and the end of the warranty does not change with it."
+
+msgid "لغو برگشت ندارد و اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم. %(amount)s «در انتظار واریز» می‌ماند تا واریزش را ثبت کنید."
+msgstr "A cancellation can’t be undone, and we tell the customer if we have their email or Telegram. %(amount)s stays “Waiting for transfer” until you record it."
+
+msgid "مشتری می‌خواند که نتوانستیم محصول را تعویض کنیم."
+msgstr "The customer reads that we could not replace the product."
+
+msgid "مشتری همین دلیل را می‌خواند."
+msgstr "The customer reads this reason."
+
+msgid "تاریخچه‌ی مشاهده‌ی اطلاعات مشتری و تحویل"
+msgstr "Who viewed the customer’s and the delivery details"
+
+msgid "اصلاح %(what)s (اگر در تلگرام فرستاده است)"
+msgstr "Correct %(what)s (if they sent it on Telegram)"
+
+msgid "مشتری شماره‌ی کارت یا شبا را در تلگرام می‌فرستد. اول شناسه‌ی پشتیبانی سفارش را از او بگیرید و بررسی کنید، بعد مبلغ را واریز کنید و مشخصاتش را بنویسید."
+msgstr "The customer sends their card number or Sheba on Telegram. First get the order’s support identifier from them and check it, then transfer the amount and write its details."
+
+msgid "لغو برگشت ندارد و اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او خبر می‌دهیم."
+msgstr "A cancellation can’t be undone, and we tell the customer if we have their email or Telegram."

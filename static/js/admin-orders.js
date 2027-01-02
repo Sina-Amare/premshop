@@ -31,6 +31,8 @@
     }
     if (!focuses) return;
     const target = part.querySelector('[data-focus-on-load], [aria-invalid="true"]') || part;
+    // A plain part takes the focus the pressed button had, or a keyboard would start at the top.
+    if (target === part) part.tabIndex = -1;
     target.focus({preventScroll: true});
     if (target === part) return;
     const isBox = target.matches('input, select, textarea');
@@ -49,15 +51,19 @@
   };
 
   // The order has moved on, or its page no longer draws this form: all of it is drawn again. What is
-  // typed in the other forms, and what stands open, goes over to the new page.
+  // typed in the other forms goes over to the new page, but only into the same work on the same
+  // product: the new page may have opened another one, and a login must never land in it. Of a form
+  // that was only begun the touched boxes go, so the new page's own dates and costs stay.
   const redraw = (fresh, sent) => {
     const old = order();
     for (const form of forms()) {
       if (form === sent || !holdsTyped(form)) continue;
       const again = fresh.querySelector(`form[data-swap="${form.dataset.swap}"]`);
-      if (!again) continue;
+      if (!again || again.getAttribute('action') !== form.getAttribute('action') || again.dataset.work !== form.dataset.work) continue;
+      const whole = form.hasAttribute('data-holds-typed');
       again.dataset.holdsTyped = '';
       for (const box of boxes(form)) {
+        if (!whole && !changed(box)) continue;
         const same = boxes(again).find((one) => one.name === box.name && (box.type !== 'checkbox' || one.value === box.value));
         if (!same) continue;
         if (box.type === 'checkbox') same.checked = box.checked;
@@ -65,14 +71,25 @@
       }
       for (let fold = again.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
     }
-    for (const seen of old.querySelectorAll('.order-seen[data-part]')) {
-      const closed = fresh.querySelector(`.order-reveal[data-part="${seen.dataset.part}"]`);
-      if (!closed) continue;
-      closedForms.set(seen, closed);
-      closed.replaceWith(seen);
+    // An opened value goes over while it is still the same one (data-of). One that was changed
+    // meanwhile is closed again: it opens as on any new page, and that reading is logged. One the
+    // operator has closed stays closed.
+    for (const part of old.querySelectorAll('.order-seen[data-part], .order-reveal[data-part]')) {
+      const was = closedForms.get(part) || part;
+      const now = fresh.querySelector(`.order-reveal[data-part="${part.dataset.part}"]`);
+      if (!now || !was.dataset.of || was.dataset.of !== now.dataset.of) continue;
+      if (was.hasAttribute('data-closed')) {
+        now.dataset.closed = '';
+        now.querySelector('form').removeAttribute('data-auto');
+      }
+      if (part === was) continue;
+      closedForms.set(part, now);
+      now.replaceWith(part);
     }
     const answer = old.querySelector('[name=answer]:checked');
-    const choice = answer && !fresh.querySelector('[name=answer]:checked') && fresh.querySelector(`#${answer.id}`);
+    // Chosen for this request and not for the one that may have opened in its place.
+    const asked = (page) => page.querySelector('form[data-swap=reject]')?.getAttribute('action');
+    const choice = answer && asked(old) === asked(fresh) && !fresh.querySelector('[name=answer]:checked') && fresh.querySelector(`#${answer.id}`);
     if (choice) choice.checked = true;
     old.replaceWith(fresh);
     begin();
@@ -141,7 +158,10 @@
         const here = document.querySelector(`[data-part="${name}"]`);
         if (part && here && !moved) {
           document.adoptNode(part);
-          if (isReveal) closedForms.set(part, here);
+          if (isReveal) {
+            delete here.dataset.closed;
+            closedForms.set(part, here);
+          }
           here.replaceWith(part);
           settle(part, pressed);
           return;
@@ -176,12 +196,13 @@
       const seen = button.closest('[data-part]');
       const closed = closedForms.get(seen);
       if (!closed) return;
+      closed.dataset.closed = '';
       seen.replaceWith(closed);
       closed.querySelector('button')?.focus();
     } else if (button.hasAttribute('data-copy')) {
       const words = button.parentElement.querySelector('[data-copy-text]')?.textContent.trim();
-      const [icon, said] = button.children;
-      const was = said.textContent;
+      const icon = button.firstElementChild;
+      const said = order().querySelector('[data-copied-said]');
       try {
         await navigator.clipboard.writeText(words);
       } catch {
@@ -194,7 +215,7 @@
       setTimeout(() => {
         delete button.dataset.done;
         icon.textContent = 'content_copy';
-        said.textContent = was;
+        said.textContent = '';
       }, 1600);
     } else if (button.dataset.text) {
       const box = document.getElementById(button.closest('[data-ready]').dataset.ready);

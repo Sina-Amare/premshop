@@ -136,7 +136,7 @@ def test_recording_one_thing_keeps_what_is_typed_in_another(panel, buyer, plan, 
     page = panel(order)
     expect(page.locator("[data-revealed-input]")).to_have_text(GMAIL)
     page.get_by_label("عنوان ۱", exact=True).fill("رمز عبور")
-    page.locator("summary", has_text="محصول دیرتر از مهلت می‌رسد").click()
+    page.locator("summary", has_text="تأخیر در تحویل").click()
     page.locator("#delay-hours").select_option(index=3)
     page.locator("#delay-note").fill("تأمین‌کننده جواب نداد")
     page.get_by_role("button", name="ثبت تأخیر در تحویل", exact=True).click()
@@ -201,7 +201,7 @@ def test_the_records_take_turns_and_the_keyboard_goes_through_them(
     claim(item, operator)
     reject(item, operator)
     page = panel(item.order, width=width)
-    tabs = page.get_by_role("tablist", name="سابقه‌ی سفارش").get_by_role("tab")
+    tabs = page.get_by_role("tablist", name="جزئیات سفارش").get_by_role("tab")
     expect(tabs).to_have_count(3)
     shown = page.get_by_role("tabpanel")
     expect(shown).to_have_count(1)
@@ -283,3 +283,61 @@ def test_whose_message_it_is_is_checked_over_the_transfer_that_is_being_typed(
     assert answer.bounding_box()["y"] < reference.bounding_box()["y"]
     assert order.support_identifier.support_token not in page.content()
     assert not page.errors
+
+
+def test_a_login_typed_for_one_product_never_lands_in_the_form_of_another(
+    panel, buyer, plan, operator
+):
+    """Both products are delivered by a form of the same name. After the first one was answered in
+    another way, the page opened the second with the first one's login, end and cost in it."""
+    order, (first, second) = paid_order(buyer, operator, [OrderLine(plan, 2)])
+    deliver(first, operator)
+    claim(first, operator)
+    page = panel(order, tail=f"?item={first.pk}")
+    answers = page.get_by_role("radiogroup", name="پاسخ به درخواست")
+    answers.get_by_role("radio", name="محصول جدید").check()
+    page.get_by_label("عنوان ۱", exact=True).fill("رمز عبور")
+    page.get_by_label("مقدار ۱", exact=True).fill(VALUE)
+    answers.get_by_role("radio", name="رد درخواست").check()
+    page.get_by_label("پاسخ به مشتری", exact=True).fill(ANSWER)
+    page.get_by_role("button", name="رد درخواست تعویض", exact=True).click()
+    expect(page.get_by_text("درخواست تعویض رد شد.").first).to_be_visible()
+    form = page.locator('form[data-swap="delivery"]')
+    expect(form).to_have_attribute(
+        "action", reverse("admin:orders_order_deliver", args=[order.pk, second.pk])
+    )
+    # The first product's last titles may stand there, as on any new page; never its values.
+    expect(page.get_by_label("مقدار ۱", exact=True)).to_have_value("")
+    assert VALUE not in page.content() and not page.errors
+
+
+def test_a_value_that_changed_is_opened_again_and_a_closed_one_stays_closed(
+    panel, buyer, plan, operator
+):
+    """The old Gmail stayed on the page under the words of the new one."""
+    order, item = on_gmail(buyer, plan, operator)
+    page = panel(order)
+    gmail = page.locator("[data-revealed-input]")
+    expect(gmail).to_have_text(GMAIL)
+    preview = page.get_by_role("button", name="پیش‌نمایش", exact=True)
+    act(services.request_input, item, operator, question="این ایمیل را پیدا نکردیم.")
+    act(services.submit_customer_input, item, buyer, customer_input="second@example.test")
+    page.get_by_label("عنوان ۱", exact=True).fill("رمز عبور")
+    page.get_by_label("مقدار ۱", exact=True).fill(VALUE)
+    preview.click()
+    expect(gmail).to_have_text("second@example.test")
+    assert GMAIL not in page.content() and seen() == ["customer_input"] * 2
+    expect(page.get_by_label("مقدار ۱", exact=True)).to_have_value(VALUE)
+
+    # Closed by hand, it is not opened and logged again only because the page was drawn again.
+    page.get_by_role("button", name="بستن", exact=True).click()
+    act(services.delay_supply, item, operator, hours=24, note="دیرتر می‌رسد")
+    version = page.locator(".order-page").get_attribute("data-version")
+    preview.click()
+    expect(page.locator(".order-page")).not_to_have_attribute("data-version", version)
+    expect(page.get_by_text("وضعیت این محصول در همین فاصله عوض شد.").first).to_be_visible()
+    expect(page.get_by_role("button", name="نمایش اطلاعات", exact=True)).to_be_visible()
+    expect(gmail).to_have_count(0)
+    preview.click()
+    expect(page.locator("[data-delivery-card]")).to_contain_text(VALUE)
+    assert seen() == ["customer_input"] * 2 and not page.errors

@@ -8,7 +8,7 @@ form and its answer is this whole page again. Where a script goes on after a pre
 <div class="order-page" data-version="{{ version }}"{% if request.method == "POST" %} data-posted="{{ here }}"{% endif %} data-failed="{% translate 'فرستاده نشد. اینترنت را بررسی کنید و دوباره بزنید.' %}" data-refused="{% translate 'انجام نشد. صفحه را دوباره باز کنید.' %}" data-copied="{% translate 'کپی شد' %}" data-opening="{% translate 'در حال باز کردن…' %}">
   <nav class="order-page__ways" aria-label="{% translate 'رفتن به سفارش‌های دیگر' %}">
     <a href="{{ list_url }}">{{ list_label }}</a>
-    {% if next_order and not panel.done %}<a href="{{ next_order.url }}">{{ next_order.label }} ({{ next_order.rest|panel_digits }})</a>{% endif %}
+    {% if next_order and not panel.done or next_order and payment_form %}<a href="{{ next_order.url }}">{{ next_order.label }} ({{ next_order.rest|panel_digits }})</a>{% endif %}
   </nav>
 
   {% if error %}<div class="order-final" role="alert" data-panel-notice="error" tabindex="-1" data-focus-on-load>{% include "admin/notice_cue.html" with tone="error" only %}<p class="panel-notice__body">{{ error }}</p></div>{% endif %}
@@ -19,10 +19,10 @@ form and its answer is this whole page again. Where a script goes on after a pre
     {% if job %}<p class="order-now__state">{% include "admin/orders/_state.html" with line=job.line full=True only %}{% if place %}<span>{% blocktranslate with place=place|panel_digits count=product_count|panel_digits %}محصول {{ place }} از {{ count }}{% endblocktranslate %}</span>{% endif %}{% if job.line.deadline and job.kind != "unpaid" %}<span>{% translate "مهلت تحویل" %}: {{ job.line.deadline|panel_moment }}</span>{% endif %}</p>{% endif %}
     <h2 id="order-now-title">{{ panel.title }}</h2>
     {% if panel.text %}<p class="order-now__text">{{ panel.text }}</p>{% endif %}
-    {% if panel.actions or panel.done and next_order or payment_href and not payment_form %}<div class="order-actions">
+    {% if panel.actions or not payment_form and payment_href or not payment_form and panel.done and next_order %}<div class="order-actions">
       {% for action in panel.actions %}{% include "admin/orders/_action.html" %}{% endfor %}
-      {% if panel.done and next_order %}<a class="order-input-action order-input-primary" href="{{ next_order.url }}">{{ next_order.label }} ({{ next_order.rest|panel_digits }})</a>{% endif %}
-      {% if payment_href and not payment_form %}<a class="order-input-action" href="{{ payment_href }}">{% translate "ثبت پرداخت" %}</a>{% endif %}
+      {% if panel.done and next_order and not payment_form %}<a class="order-input-action order-input-primary" href="{{ next_order.url }}">{{ next_order.label }} ({{ next_order.rest|panel_digits }})</a>{% endif %}
+      {% if payment_href and not payment_form %}<a class="order-input-action" href="{{ payment_href }}#due-title">{% translate "ثبت پرداخت" %}</a>{% endif %}
     </div>{% endif %}
     {% include "admin/orders/_customer.html" %}
   </section>
@@ -43,5 +43,6 @@ form and its answer is this whole page again. Where a script goes on after a pre
     {% if job.kind == "replace" %}<div class="order-desk__side" data-order-side>{% include "admin/orders/_needs.html" %}</div>{% endif %}
     <div class="order-desk__rest">{% include "admin/orders/_rest.html" %}</div>
   </div>{% else %}{% if cancels_order %}{% if opened == "cancel_order" or refused.cancel_order %}{% include "admin/orders/_cancel_order.html" with open=True %}{% endif %}{% endif %}{% include "admin/orders/_rest.html" %}{% endif %}
+  <p class="sr-only" role="status" data-copied-said></p>
 </div>
 {% endblock %}

@@ -21,7 +21,7 @@ from apps.orders.tests.test_replacement import claim
 
 pytestmark = pytest.mark.django_db
 
-STALE = "وضعیت محصول عوض شده است"
+STALE = "وضعیت این محصول در همین فاصله عوض شد"
 OPEN = '<span class="panel-pill" data-tone="done">باز</span>'
 
 

@@ -95,7 +95,7 @@ Reasons: `unpaid` (payment unverified), `paid` (its payment stays once delivered
 
 ## Input requests, timeout ladder and holiday
 
-`request_input` is `A4`, with an optional line for the customer (`input_question`); `receive_input`, `resume_input` (may save a Gmail or username sent on Telegram, never a password) and the customer's `submit_customer_input` (non-Telegram email/username policies) are `A7`. First receipt computes `due_at`; later requests set `sla_paused_at`, and resumption adds the paused duration and snaps into `10:00–20:00` Tehran without the 48h cap. Paused clocks hide deadlines from customer pages.
+`request_input` is `A4`, with an optional line for the customer (`input_question`); `receive_input`, `resume_input` (may save one sent on Telegram, never a password) and the customer's `submit_customer_input` (non-Telegram email/username policies) are `A7`. First receipt computes `due_at`; later requests set `sla_paused_at`, and resumption adds the paused duration and snaps into `10:00–20:00` Tehran without the 48h cap. Paused clocks hide deadlines from customer pages.
 
 **Input-timeout ladder ([ADR-0009](decisions/0009-sla-clock-and-input-timeout-ladder.md)):** Anchored to the episode's `input_requested_at` and never paused by holidays (`OrderItem.input_notice` tracks steps; `climb_input_ladder` acts 10:00–20:00 Tehran):
 - **+48 hours:** `input_reminder` naming the 20th Tehran day as the last.
@@ -111,7 +111,7 @@ Reasons: `unpaid` (payment unverified), `paid` (its payment stays once delivered
 
 **Warranty claims (`A9`):** A buyer (`open_customer_claim`) may claim `details_failed` within 48 hours of the current delivery (with `subscription_mismatch` too when the item is dated), `stopped_early` through the frozen `warranty_ends_on`, and `other` only while one of those is open; `other` requires encrypted buyer text up to 1,000 chars in `ClaimDetail`, plus an optional Telegram handle. The operator (`open_claim`) records a reported claim with no time window, never `other`. `replace_delivery` (`A10a`) appends a `Delivery` generation and its cost without extending `warranty_ends_on`; `reject_claim` (`A10b`) needs an encrypted `answer` for the customer. Its private event note is never empty and a replacement's always is: that tells them apart after retention. A second, different request is refused.
 
-**Retention ([ADR-0007](decisions/0007-credential-encryption-key-escrow-retention.md)):** Daily `delete_expired_details` wipes encrypted deliveries, notes, `customer_input` and `ClaimDetail` 30 Tehran days after the later of `expires_at` and warranty end (at least 30 days after each replacement, 30 days after undelivered cancellation, never under an open claim or an undelivered renewal).
+**Retention ([ADR-0007](decisions/0007-credential-encryption-key-escrow-retention.md)):** Daily `delete_expired_details` wipes encrypted deliveries, notes, `customer_input` and `ClaimDetail` 30 Tehran days after the later of `expires_at` and warranty end (at least 30 after each replacement, 30 after undelivered cancellation, a claim's words 30 after the claim, never under an open claim or an undelivered renewal).
 
 ## Paid cancellation, refunds and reconciliation
 

@@ -197,6 +197,33 @@ def test_an_order_is_up_to_date_when_the_customer_comes_back(tabs, buyer, plan):
     assert page.evaluate("window.stayed")
 
 
+def test_a_page_opened_before_an_update_of_the_shop_is_loaded_whole(tabs, buyer, plan, settings):
+    """The new content came into a page that still had the old styles and scripts: its sections
+    stood one under another, and its tabs did nothing."""
+    settings.GIT_COMMIT = "a" * 40
+    order = place_order(user=buyer, lines=[OrderLine(plan, 1)])
+    page = tabs(buyer)(reverse("order-detail", args=[order.order_number]))
+    settings.GIT_COMMIT = "b" * 40
+    page.wait_for_timeout(2100)
+    page.evaluate(RETURN)
+    # Nothing on it has changed, so there is nothing to bring up to date yet.
+    page.wait_for_timeout(500)
+    assert page.evaluate("window.stayed")
+    OrderItem.objects.filter(order=order).update(
+        status=OrderItem.Status.CANCELLED, cancel_reason=OrderItem.CancelReason.EXPIRED_UNPAID
+    )
+    page.wait_for_timeout(2100)
+    page.evaluate(RETURN)
+    expect(page.locator("body")).to_have_attribute("data-release", "b" * 12)
+    page.wait_for_load_state()
+    assert not page.evaluate("window.stayed")
+    # A form that was sent from such a page shows its result the same way.
+    settings.GIT_COMMIT = "c" * 40
+    page.evaluate("window.stayed = true; window.inPlace.refresh()")
+    expect(page.locator("body")).to_have_attribute("data-release", "c" * 12)
+    assert not page.evaluate("window.stayed")
+
+
 def test_the_delivery_stays_on_screen_while_the_customer_uses_it_elsewhere(
     tabs, buyer, plan, operator, monkeypatch
 ):

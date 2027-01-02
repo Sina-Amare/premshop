@@ -70,7 +70,8 @@
         return;
       }
       if (!live || live.getAttribute('data-live') === 'who' || busy()) return;
-      if (fresh.getAttribute('data-stamp') !== main.getAttribute('data-stamp')) window.inPlace.swap(html, null, null, true);
+      if (fresh.getAttribute('data-stamp') !== main.getAttribute('data-stamp')
+        && !window.inPlace.swap(html, null, null, true)) window.inPlace.reload();
     }).catch(function () {})  // offline for a moment: the next return asks again
       .then(function () {
         asking = false;

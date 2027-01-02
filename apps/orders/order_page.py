@@ -30,7 +30,7 @@ from apps.orders.models import (
     OrderItem,
     OrderItemEvent,
 )
-from apps.orders.panel_steps import Job, Line
+from apps.orders.panel_steps import Job, Line, input_word
 from apps.orders.services import (
     MAX_DELAY_HOURS,
     NO_PRIVATE_NOTE,
@@ -80,15 +80,19 @@ class Request:
 
     @property
     def title(self) -> str:
-        # The reasons are sentences the customer chooses from; here one is a heading.
-        return str(self.event.get_claim_reason_display() or self.event.note).removesuffix(".")
+        return claim_title(self.event)
+
+
+def claim_title(claim: OrderItemEvent) -> str:
+    """The reasons are sentences the customer chooses from; in the panel one is a heading."""
+    return str(claim.get_claim_reason_display() or claim.note).removesuffix(".")
 
 
 _OUTCOMES = {
     "open": (_("در انتظار پاسخ شما"), "progress"),
     "replaced": (_("محصول جدید داده شد"), "done"),
     "rejected": (_("رد شد"), "closed"),
-    "cancelled": (_("لغو شد"), "closed"),
+    "cancelled": (_("خرید لغو شد"), "closed"),
 }
 
 
@@ -177,7 +181,7 @@ def _words(event: OrderItemEvent) -> tuple[str, str]:
             return gettext("تعطیلی فروشگاه"), "closed"
         if event.actor == OrderItemEvent.Actor.SYSTEM:
             return gettext("اطلاعات حذف شد"), "closed"
-        return gettext("زمان تحویل عقب رفت"), "attention"
+        return gettext("مهلت تحویل عقب رفت"), "attention"
     if before == S.REPLACEMENT_REQUESTED and after == S.DELIVERED:
         if event.note:
             return gettext("درخواست تعویض رد شد"), "closed"
@@ -215,6 +219,10 @@ class Product:
     has_account: bool
     # Why a problem can be recorded on it, for an account that may.
     reasons: list[tuple[str, Any]]
+
+    @property
+    def input_word(self) -> str:
+        return input_word(self.line.item)
 
     @property
     def readable(self) -> bool:

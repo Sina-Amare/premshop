@@ -2,7 +2,7 @@
 <form method="post" action="{% url 'admin:orders_order_input_action' order.pk work.item.pk 'request' %}" class="order-payment-form" data-part="request" data-swap="request" data-done="{{ here }}"{% if said %} data-holds-typed{% endif %} autocomplete="off" novalidate>
   {% csrf_token %}{% include "admin/orders/_back.html" %}<input type="hidden" name="expected_event_id" value="{{ work.event_id }}">
   <p class="order-form__text">{% translate "مهلت تحویل متوقف می‌شود و اگر ایمیل یا تلگرام مشتری را داشته باشیم، به او پیام می‌دهیم. اگر تا ۲۱ روز اطلاعات نرسد، خرید خودکار لغو می‌شود." %}</p>
-  {% translate "به مشتری چه بگوییم؟" as label %}{% translate "مشتری همین متن را در صفحه‌ی سفارشش می‌بیند. اطلاعات ورود را اینجا ننویسید." as help %}
+  {% translate "پیام به مشتری" as label %}{% translate "مشتری همین متن را در صفحه‌ی سفارشش می‌بیند. اطلاعات ورود را اینجا ننویسید." as help %}
   {% include "admin/orders/_note_box.html" with action="request" box="question" limit=300 typed=said.question wrong=said.wrong.question %}
   {% if work.ready_questions %}<div class="order-ready" data-ready="request-question" hidden><span>{% translate "متن آماده" %}:</span>{% for said in work.ready_questions %}<button type="button" class="order-input-action" data-text="{{ said }}">{{ said }}</button>{% endfor %}</div>{% endif %}
   {% include "admin/orders/_refused.html" with action="request" %}

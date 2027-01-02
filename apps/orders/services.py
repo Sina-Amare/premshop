@@ -62,6 +62,10 @@ from apps.payments.models import Payment, Refund
 MAX_AMOUNT = Decimal("999999999999")
 # The longest message searched for a support identifier. Both forms ask for all the customer wrote.
 SUPPORT_TEXT_LIMIT = 2000
+# Said on a page that is drawn again, so it already shows what changed.
+ITEM_MOVED = gettext_lazy(
+    "وضعیت این محصول در همین فاصله عوض شد. آن را ببینید و اگر هنوز لازم است، دوباره ثبت کنید."
+)
 logger = logging.getLogger(__name__)
 
 
@@ -74,39 +78,40 @@ def _support_reader(actor: User) -> None:
         raise PermissionDenied
 
 
-def parse_support_token(typed: str) -> str | None:
-    """The identifier in what the operator typed or pasted, as stored; None when none is."""
+def support_tokens(typed: str) -> list[str]:
+    """What may be an identifier in the words the operator typed or pasted, as stored. A whole
+    message may hold more of that shape, part of a card number for one, so each is tried."""
     if len(typed) > SUPPORT_TEXT_LIMIT:
-        return None
+        return []
     pasted = to_latin_digits(typed).upper()
-    token = re.sub(r"[\s-]", "", pasted)
-    if re.fullmatch(f"[{SUPPORT_ALPHABET}]{{12}}", token):
-        return token
-    # The customer's copied line («سفارش …، شناسه‌ی پشتیبانی XXXX XXXX XXXX»): its one
-    # grouped token, which the line's words keep apart from the order number.
+    whole = re.sub(r"[\s-]", "", pasted)
+    if re.fullmatch(f"[{SUPPORT_ALPHABET}]{{12}}", whole):
+        return [whole]
     group = f"[{SUPPORT_ALPHABET}]{{4}}"
-    found = re.findall(
-        f"(?<![{SUPPORT_ALPHABET}])(?:{group} ){{2}}{group}(?![{SUPPORT_ALPHABET}])", pasted
-    )
-    return found[0].replace(" ", "") if len(found) == 1 else None
+    # Found inside each other too: the four digits before it may look like its first group.
+    found = re.findall(rf"(?<![0-9A-Z])(?=({group}[\s-]*{group}[\s-]*{group})(?![0-9A-Z]))", pasted)
+    return [re.sub(r"[\s-]", "", one) for one in found]
+
+
+def _is_one_of(identifier: OrderSupportIdentifier, tokens: list[str]) -> bool:
+    return any(constant_time_compare(identifier.support_token, token) for token in tokens)
 
 
 def match_support_token(*, order_id: int, actor: User, support_token: str) -> bool:
     _support_reader(actor)
     identifier = OrderSupportIdentifier.objects.get(order_id=order_id)
-    token = parse_support_token(support_token)
-    return token is not None and constant_time_compare(identifier.support_token, token)
+    return _is_one_of(identifier, support_tokens(support_token))
 
 
-def find_support_order(*, actor: User, token: str, orders: QuerySet[Order]) -> Order | None:
-    """The order, among those the operator may see, whose identifier is `token`."""
+def find_support_order(*, actor: User, tokens: list[str], orders: QuerySet[Order]) -> Order | None:
+    """The order, among those the operator may see, whose identifier is one of `tokens`."""
     _support_reader(actor)
     # shortcut: identifiers are encrypted at rest, so each is decrypted and compared in turn;
     # add a keyed-hash column to look one up when orders reach the tens of thousands.
     for identifier in (
         OrderSupportIdentifier.objects.filter(order__in=orders).select_related("order").iterator()
     ):
-        if constant_time_compare(identifier.support_token, token):
+        if _is_one_of(identifier, tokens):
             return identifier.order
     return None
 
@@ -867,7 +872,7 @@ def _expect_page(
         previous = item.events.filter(pk__lt=latest.pk).order_by("-pk").first()
         if previous is not None and previous.pk == expected_event_id:
             raise ValidationError(repeated)
-    raise ValidationError(gettext_lazy("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
+    raise ValidationError(ITEM_MOVED)
 
 
 RETENTION_DAYS = 30
@@ -2030,7 +2035,7 @@ def _input_replay(
             return True
     if customer:
         raise ValidationError("وضعیت این خرید تغییر کرده است. صفحه را دوباره باز کنید.")
-    raise ValidationError(gettext_lazy("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
+    raise ValidationError(ITEM_MOVED)
 
 
 def _input_event(
@@ -2148,7 +2153,7 @@ def _receive_input(
         ):
             raise ValidationError("وضعیت این خرید تغییر کرده است. صفحه را دوباره باز کنید.")
         if corrected and receipt.actor_user_id != account.pk:
-            raise ValidationError(gettext_lazy("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
+            raise ValidationError(ITEM_MOVED)
         # The same details again are a repeat; other ones were not saved, and that is said.
         again = customer_input if customer_input is not None else corrected.strip()
         kind = item.product_snapshot["input_type"]

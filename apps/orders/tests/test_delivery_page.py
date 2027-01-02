@@ -341,7 +341,7 @@ def test_a_delivered_product_with_nothing_to_supply_has_no_supply_box(
         (
             "delay",
             {"hours": "90", "note": "تأمین‌کننده جواب نداد"},
-            {"hours": "زمان جدید تحویل را انتخاب کنید."},
+            {"hours": "مهلت جدید تحویل را انتخاب کنید."},
             "",
         ),
         (
@@ -419,9 +419,10 @@ def test_every_mistake_of_a_delivery_is_told_at_once_at_its_own_box(client, buye
     data = form_data(item, step="preview", expires_on="2027/01/20", actual_cost="", **half)
     response = client.post(delivery_url(item), data)
     assert response.status_code == 400
-    line = "در هر سطر، عنوان و مقدار را وارد کنید."
+    unneeded = "، یا اگر این سطر لازم نیست {} را پاک کنید."
     errors = response.context["form"].errors
-    assert errors["value_0"] == errors["title_1"] == [line]
+    assert errors["value_0"] == ["مقدار را بنویسید" + unneeded.format("عنوانش")]
+    assert errors["title_1"] == ["عنوان را بنویسید" + unneeded.format("مقدارش")]
     assert "title_0" not in errors and "value_1" not in errors and "__all__" not in errors
     assert errors["expires_on"] and errors["actual_cost"]
     # The first box to correct is the first in the page, whatever order the form checks them in.

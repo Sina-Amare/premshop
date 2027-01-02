@@ -88,6 +88,7 @@ from apps.orders.review_admin import ReviewAdmin
 from apps.orders.selectors import grouped_items, item_numbers
 from apps.orders.services import (
     DELIVERY_LINES,
+    ITEM_MOVED,
     MAX_DELAY_HOURS,
     PAID_CANCELLATIONS,
     DeliveryLine,
@@ -101,7 +102,6 @@ from apps.orders.services import (
     input_escalation_cutoff,
     match_support_token,
     open_claim,
-    parse_support_token,
     receive_input,
     refund_amount,
     reject_claim,
@@ -111,6 +111,7 @@ from apps.orders.services import (
     reveal_claim_detail,
     reveal_customer_input,
     reveal_delivery,
+    support_tokens,
     unpaid_cancellation_refusal,
 )
 from apps.orders.work import expiry_check, order_jobs, stopped_jobs, unmatched_job
@@ -417,7 +418,7 @@ def _unfilled(action: str, typed: dict[str, str]) -> dict[str, Any]:
     if action == "delay" and not (
         re.fullmatch(r"[0-9]{1,3}", hours) and 1 <= int(hours) <= MAX_DELAY_HOURS
     ):
-        wrong["hours"] = _("زمان جدید تحویل را انتخاب کنید.")
+        wrong["hours"] = _("مهلت جدید تحویل را انتخاب کنید.")
     box, missing = _WORDS_MISSING.get(action, ("", ""))
     if box and not typed[box].strip():
         wrong[box] = missing
@@ -437,7 +438,7 @@ def _expected(request: HttpRequest) -> int:
     try:
         return int(request.POST.get("expected_event_id", ""))
     except ValueError:
-        raise ValidationError(_("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید.")) from None
+        raise ValidationError(ITEM_MOVED) from None
 
 
 class DeliveryForm(forms.Form):
@@ -515,7 +516,13 @@ class DeliveryForm(forms.Form):
             ]
             empty = empty and len(missing) == 2
             if len(missing) == 1:
-                self.add_error(missing[0], _("در هر سطر، عنوان و مقدار را وارد کنید."))
+                # The title may be one the form came with, so clearing it is a way out too.
+                said = (
+                    _("مقدار را بنویسید، یا اگر این سطر لازم نیست عنوانش را پاک کنید.")
+                    if missing[0] == names[1]
+                    else _("عنوان را بنویسید، یا اگر این سطر لازم نیست مقدارش را پاک کنید.")
+                )
+                self.add_error(missing[0], said)
         if empty:
             self.add_error("title_0", _("دست‌کم یک سطر اطلاعات تحویل بنویسید."))
 
@@ -652,14 +659,14 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             return HttpResponseNotAllowed(["GET", "POST"])
         outcome, order = "", None
         if request.method == "POST":
-            token = parse_support_token(request.POST.get("support_token", ""))
-            if token is None:
+            tokens = support_tokens(request.POST.get("support_token", ""))
+            if not tokens:
                 outcome = "invalid"
             else:
                 try:
                     order = find_support_order(
                         actor=cast(User, request.user),
-                        token=token,
+                        tokens=tokens,
                         orders=self.get_queryset(request),
                     )
                 except ImproperlyConfigured:
@@ -854,11 +861,10 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         order = get_object_or_404(self.get_queryset(request), pk=order_id)
         if not self.has_view_permission(request, order):
             raise PermissionDenied
+        typed = request.POST.get("support_token", "")
         try:
             matched = match_support_token(
-                order_id=order.pk,
-                actor=cast(User, request.user),
-                support_token=request.POST.get("support_token", ""),
+                order_id=order.pk, actor=cast(User, request.user), support_token=typed
             )
         except ImproperlyConfigured, OrderSupportIdentifier.DoesNotExist:
             matched = None
@@ -872,6 +878,8 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 "order": order,
                 "title": _("بررسی شناسه‌ی پشتیبانی"),
                 "matched": matched,
+                # Nothing to compare is no mismatch: the customer may be the right one.
+                "unread": not support_tokens(typed),
             },
             status=503 if matched is None else 200,
         )
@@ -1171,14 +1179,14 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
         }.get(cast(OrderItem.Status, item.status), "")
         event_id = item.events.order_by("-pk").values_list("pk", flat=True).first()
         form = self._delivery_form(item, mode, event_id, request.POST)
-        step, preview, error = request.POST.get("step", ""), None, ""
-        if form.is_valid():
+        step, preview, refusal = request.POST.get("step", ""), None, ""
+        if not mode and (step != "confirm" or not form.is_valid()):
+            refusal = str(_("الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید."))
+        elif form.is_valid():
             content = form.cleaned_data["content"]
-            if step == "preview" and not mode:
-                error = str(_("الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید."))
-            elif step == "preview" and form.cleaned_data["expected_event_id"] != event_id:
-                # A preview of a page the item has moved past would only be refused at confirm.
-                error = str(_("وضعیت محصول عوض شده است. صفحه را دوباره باز کنید."))
+            # Without a mode the service refuses it, and says what became of the product.
+            if mode and form.cleaned_data["expected_event_id"] != event_id:
+                refusal = str(ITEM_MOVED)
             elif step == "preview":
                 preview = content
             elif step == "confirm":
@@ -1197,7 +1205,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                     else:
                         deliver_item(**shared, actual_cost=form.cleaned_data["actual_cost"])
                 except ValidationError as failure:
-                    error = " ".join(failure.messages)
+                    refusal = " ".join(failure.messages)
                 else:
                     self.message_user(
                         request,
@@ -1205,14 +1213,14 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                         messages.SUCCESS,
                     )
                     return self._to_order(request, order_id)
-        elif not mode:
-            error = str(_("الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید."))
+        if refusal:
+            # On the form, which may be all of the answer that is drawn.
+            form.add_error(None, refusal)
         return self._order_page(
             request,
-            self._read_again(request, order_id) if error else order,
+            self._read_again(request, order_id) if refusal else order,
             item_id=item_id,
-            status=400 if error or form.errors else 200,
-            error=error,
+            status=400 if form.errors else 200,
             delivery_form=form,
             preview=preview,
         )
@@ -1341,6 +1349,17 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             # The work this address is about is over, perhaps from another tab or by going back.
             self._say_why_no_work(request, view.lines, item_id)
             return self._to_order(request, order.pk)
+        if item_id is not None and job is None:
+            # What was typed for a product that waits for nothing any more goes into no other
+            # one's form: there, one more press would record it. Only why it was refused is said.
+            sent, refused = typed.pop("delivery_form", None), typed.get("refused") or {}
+            typed.pop("preview", None)
+            if sent is not None:
+                error = " ".join(sent.non_field_errors()) or _(
+                    "الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید."
+                )
+            elif refused and refused["action"] != "claim":
+                error = typed.pop("refused")["message"]
         job = job or next(iter(jobs), None)
 
         items = {line.item.pk: line.item for line in view.lines}
@@ -1406,8 +1425,10 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
             else refused["action"] in drawn
         ):
             error, refused = refused["message"], {}
-        if typed.get("delivery_form") is not None and "delivery" not in work and not error:
-            error = _("الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید.")
+        if (sent := typed.get("delivery_form")) is not None and "delivery" not in work:
+            error = " ".join(sent.non_field_errors()) or _(
+                "الان نمی‌توانید برای این محصول اطلاعات تحویل ثبت کنید."
+            )
         money_parts = self._money_parts(request, order, job, can_pay=can_pay, typed=typed)
         error = error or money_parts.pop("money_error", "")
         response = render(
@@ -1581,6 +1602,7 @@ class OrderAdmin(MissingRecordMixin, ModelAdmin):
                 if event.to_status == OrderItem.Status.REPLACEMENT_REQUESTED
             ]
             work["claim"] = claims[-1] if claims else None
+            work["claim_title"] = order_page.claim_title(claims[-1]) if claims else ""
         if not rights.act:
             return work
         here = panel_steps.order_url(order.pk, back, item=item.pk)
@@ -2036,7 +2058,7 @@ def _looks_like_identifier(words: str) -> bool:
     form: one in 36 happens to have no digit at all."""
     raw = words.strip()[:120]
     compact = re.sub(r"[\s-]+", "", raw)
-    return parse_support_token(raw) is not None or (
+    return bool(support_tokens(raw)) or (
         len(compact) >= 8
         and bool(_SUPPORT_HINT_RE.fullmatch(raw))
         and any(ch.isalpha() for ch in compact)

@@ -3,9 +3,9 @@
 <section class="panel-section" aria-labelledby="claim-title">
   <h3 id="claim-title">{% translate "درخواست مشتری" %}</h3>
   <div class="panel-box order-form order-claim">
-    <div><h4>{{ claim.get_claim_reason_display|default:claim.note }}</h4>
+    <div><h4>{{ work.claim_title }}</h4>
     <p class="order-requests__meta">{% include "admin/orders/_request_meta.html" with event=claim only %}</p></div>
-    {% if claim.has_words %}{% translate "نمایش توضیح مشتری" as label %}{% url "admin:orders_order_reveal_claim_detail" order.pk item.pk as address %}{% with key=claim.pk|stringformat:"d" %}{% include "admin/orders/_reveal.html" with part="words-"|add:key claim_id=claim.pk auto=rights.act %}{% endwith %}
+    {% if claim.has_words %}{% translate "نمایش توضیح مشتری" as label %}{% url "admin:orders_order_reveal_claim_detail" order.pk item.pk as address %}{% with key=claim.pk|stringformat:"d" %}{% include "admin/orders/_reveal.html" with part="words-"|add:key claim_id=claim.pk of=claim.pk auto=rights.act %}{% endwith %}
     {% else %}<p class="order-form__text">{% translate "مشتری توضیحی ننوشته است." %}</p>{% endif %}
     {% if claim.claim_reason and claim.note %}<p class="order-form__text">{% translate "یادداشت" %}: <bdi>{{ claim.note }}</bdi></p>{% endif %}
   </div>

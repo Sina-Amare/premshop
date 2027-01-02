@@ -11,10 +11,18 @@ from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.core.formatting import panel_moment
+from apps.core.templatetags.fa import panel_toman
 from apps.orders import services
-from apps.orders.models import ClaimDetail, CredentialAccessLog, OrderItem
+from apps.orders.models import ClaimDetail, CredentialAccessLog, Delivery, OrderItem
 from apps.orders.services import OrderLine
-from apps.orders.tests.test_delivery import VALUE, deliver, delivery_url, queued, staff_with
+from apps.orders.tests.test_delivery import (
+    VALUE,
+    deliver,
+    delivery_url,
+    form_data,
+    queued,
+    staff_with,
+)
 from apps.orders.tests.test_input_clock import act, event_id, purchase
 from apps.orders.tests.test_input_clock import operator as operator
 from apps.orders.tests.test_order_steps import open_work, order_page
@@ -189,7 +197,7 @@ def test_the_receipt_keeps_a_gmail_that_came_by_chat_and_refuses_a_bad_one(
     # The clock counts from the first time; what the operator reads is the last one.
     assert item.input_received_at == arrived
     moved = item.events.latest("pk").created_at
-    assert f"اطلاعات جدید مشتری، {panel_moment(moved)}" in later.content.decode()
+    assert f"آخرین دریافت: {panel_moment(moved)}" in later.content.decode()
     assert "new@example.test" not in later.content.decode()
 
 
@@ -318,3 +326,83 @@ def test_the_page_costs_the_same_however_long_its_story(client, buyer, plan, ope
         asked.append(len(queries))
     # The shop's answers are read once for the order, and the short story holds none.
     assert asked[1] <= asked[0] + 1 and asked[1] <= 23, asked
+
+
+# --- typed for one product, never recorded on another
+
+
+def delivery_form_of(body):
+    return body.split('data-part="delivery"', 1)[1].split("</form>", 1)[0]
+
+
+def test_what_was_typed_for_one_product_never_fills_the_form_of_the_next(
+    client, buyer, plan, operator
+):
+    """Another tab had delivered the first product, and the page opened the second with the first
+    one's login in its boxes: one more press and the customer had the wrong account."""
+    order, (first, second) = paid_order(buyer, operator, [OrderLine(plan, 2)])
+    client.force_login(operator)
+    typed = {**form_data(first, "preview"), "value_1": "LOGIN-OF-THE-FIRST"}
+    deliver(first, operator)
+    for step in ("preview", "confirm"):
+        page = client.post(delivery_url(first), {**typed, "step": step})
+        body = page.content.decode()
+        assert page.status_code == 400 and "LOGIN-OF-THE-FIRST" not in body
+        assert page.context["work"]["item"].pk == second.pk
+        # A form that was already confirmed is told what became of it, and the other that it cannot.
+        assert ("قبلاً تحویل شده" if step == "confirm" else "نمی‌توانید") in page.context["error"]
+        assert f"/items/{second.pk}/deliver/" in delivery_form_of(body)
+    assert Delivery.objects.count() == 1
+
+    deliver(second, operator)
+    claim(first, operator)
+    claim(second, operator)
+    event = event_id(first)
+    reject(first, operator)
+    page = client.post(
+        item_url(first, "reject"), {"expected_event_id": event, "answer": "ANSWER-TO-THE-FIRST"}
+    )
+    body = page.content.decode()
+    assert page.status_code == 400 and "ANSWER-TO-THE-FIRST" not in body
+    assert page.context["work"]["item"].pk == second.pk and page.context["error"]
+    second.refresh_from_db()
+    assert second.status == "REPLACEMENT_REQUESTED"
+    assert order.items.count() == 2
+
+
+def test_a_delivery_refused_because_the_order_moved_can_be_recorded_on_the_next_press(
+    client, buyer, plan, operator
+):
+    """The form came back with the old number, so what was typed could never be recorded."""
+    _, item = queued(buyer, plan, operator)
+    client.force_login(operator)
+    typed = form_data(item, "preview")
+    act(services.delay_supply, item, operator, hours=24, note="دیرتر می‌رسد")
+    refused = client.post(delivery_url(item), typed)
+    body = delivery_form_of(refused.content.decode())
+    assert refused.status_code == 400 and VALUE in body
+    number = re.search(r'name="expected_event_id" value="(\d+)"', body)[1]
+    assert number == str(event_id(item)) != str(typed["expected_event_id"])
+    again = client.post(delivery_url(item), {**typed, "expected_event_id": number})
+    assert again.status_code == 200 and again.context["work"]["preview"]
+
+
+def test_why_a_delivery_was_not_recorded_stands_on_its_own_form(client, buyer, plan, operator):
+    """A script draws only the form again, and the reason stood above it, where nobody saw it."""
+    _, item = delivered(buyer, plan, operator)
+    claim(item, operator)
+    client.force_login(operator)
+    typed = {**form_data(item, "confirm"), "actual_cost": "999999999999"}
+    page = client.post(delivery_url(item), typed)
+    part = page.content.decode().split('data-part="delivery"', 1)[1].split("<form", 1)[0]
+    assert page.status_code == 400 and 'role="alert"' in part
+    assert "قیمت تأمین محصول جدید را درست وارد کنید." in part
+
+
+def test_the_price_of_a_product_is_only_for_who_may_see_the_products(client, buyer, plan, operator):
+    order, _ = paid_order(buyer, operator, [OrderLine(plan, 2)])
+    price = panel_toman(order.items.first().price_snapshot)
+    client.force_login(staff_with("view_order"))
+    assert price not in client.get(order_page(order)).content.decode()
+    client.force_login(staff_with("view_order", "view_orderitem"))
+    assert price in client.get(order_page(order)).content.decode()
