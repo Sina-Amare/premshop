@@ -341,7 +341,7 @@ def test_a_delivered_product_with_nothing_to_supply_has_no_supply_box(
         (
             "delay",
             {"hours": "90", "note": "تأمین‌کننده جواب نداد"},
-            {"hours": "زمان تازه‌ی تحویل را انتخاب کنید."},
+            {"hours": "زمان جدید تحویل را انتخاب کنید."},
             "",
         ),
         (

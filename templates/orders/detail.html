@@ -10,7 +10,7 @@
 {% include "orders/_renew.html" %}
 <nav class="order-nav" aria-label="بخش‌های سفارش">
 {% if delivery_rows %}<a href="#order-delivery"{% if open_section == 'delivery' %} aria-current="true"{% endif %}>{% include 'storefront/icon.html' with name='key' only %}تحویل</a>
-<a href="#order-requests"{% if open_section == 'requests' %} aria-current="true"{% endif %}>{% include 'storefront/icon.html' with name='swap' only %}<span><span class="order-nav__long">درخواست </span>تعویض</span>{% if requests_answered %}<span class="order-nav__mark"><span class="sr-only">خبر تازه دارد</span></span>{% endif %}</a>{% endif %}
+<a href="#order-requests"{% if open_section == 'requests' %} aria-current="true"{% endif %}>{% include 'storefront/icon.html' with name='swap' only %}<span><span class="order-nav__long">درخواست </span>تعویض</span>{% if requests_answered %}<span class="order-nav__mark"><span class="sr-only">خبر جدید دارد</span></span>{% endif %}</a>{% endif %}
 <a href="#order-purchase"{% if open_section == 'purchase' %} aria-current="true"{% endif %}>{% include 'storefront/icon.html' with name='receipt' only %}خرید</a>
 <a href="#order-tracking"{% if open_section == 'tracking' %} aria-current="true"{% endif %}>{% include 'storefront/icon.html' with name='clock' only %}پیگیری</a>
 </nav>

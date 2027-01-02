@@ -167,7 +167,7 @@ def test_details_sent_from_a_second_tab_are_said_to_be_dropped(buyer, plan, oper
 
     send("first@gmail.com")
     send(" first@GMAIL.com ")
-    with pytest.raises(ValidationError, match="متن تازه ذخیره نشد"):
+    with pytest.raises(ValidationError, match="متن جدید ذخیره نشد"):
         send("second@gmail.com")
     item.refresh_from_db()
     assert item.customer_input.lower() == "first@gmail.com"
@@ -189,7 +189,7 @@ def test_a_second_correction_by_the_operator_is_said_to_be_dropped(buyer, plan, 
 
     save("one@gmail.com")
     save("one@gmail.com")
-    with pytest.raises(ValidationError, match="مقدار تازه ذخیره نشد"):
+    with pytest.raises(ValidationError, match="مقدار جدید ذخیره نشد"):
         save("two@gmail.com")
     item.refresh_from_db()
     assert item.customer_input == "one@gmail.com"

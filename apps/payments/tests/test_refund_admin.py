@@ -466,7 +466,7 @@ def test_the_refund_form_says_what_to_do_and_what_cannot_be_undone(client, owed,
     warning = body.split('class="order-final"', 1)[1]
     text, after = warning.split("</div>", 1)
     assert "نمی‌توانید مشخصات واریز را عوض یا حذف کنید" in text
-    assert after.lstrip().startswith('<button type="submit"')
+    assert re.match(r'\s*<div class="order-bar"><button type="submit"', after)
 
 
 def told(response):

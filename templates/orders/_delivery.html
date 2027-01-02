@@ -51,7 +51,7 @@
 {% include "orders/_kept_until.html" with day=row.kept_until only %}
 {% endif %}
 {% if not card.uniform or lines|length > 1 %}{% if row.ends or row.warranty_end %}<dl class="order-facts">{% if row.ends %}<div><dt>پایان اشتراک</dt><dd>{{ row.ends|jalali }}</dd></div>{% endif %}{% if row.warranty_end %}<div><dt>پایان گارانتی</dt><dd>{{ row.warranty_end|jalali }}</dd></div>{% endif %}</dl>{% endif %}{% endif %}
-{% if row.request_open %}<p class="order-unit__foot"><a href="#request-item-{{ row.item.pk }}">درخواست تعویض این محصول در حال بررسی است</a></p>
+{% if row.request_open %}<p class="order-unit__foot"><a href="#request-item-{{ row.item.pk }}">درخواست تعویض در حال بررسی است</a></p>
 {% elif row.claim_choices %}<p class="order-unit__foot"><a href="#request-item-{{ row.item.pk }}">کار نمی‌کند؟ درخواست تعویض بدهید</a></p>{% endif %}
 </article>
 {% endfor %}

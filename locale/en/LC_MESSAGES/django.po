@@ -10413,7 +10413,7 @@ msgstr "Details asked from the customer"
 msgid "اطلاعات این محصول قبلاً خواسته شده و متن این فرم ذخیره نشد."
 msgstr "The details of this product were already asked for, and this text was not saved."
 
-msgid "اطلاعات تازه می‌دهید."
+msgid "اطلاعات جدید می‌دهید."
 msgstr "You give new details."
 
 msgid "اطلاعات جدید مشتری، %(moment)s"
@@ -10494,7 +10494,7 @@ msgstr "Refund for %(product)s"
 msgid "بازپرداخت واریز شد"
 msgstr "Refund transferred"
 
-msgid "برای این محصول اطلاعات تازه را اینجا نمی‌توانید ذخیره کنید."
+msgid "برای این محصول اطلاعات جدید را اینجا نمی‌توانید ذخیره کنید."
 msgstr "New details for this product cannot be saved here."
 
 msgid "برای مشتری بنویسید چرا درخواست را رد می‌کنید."
@@ -10584,7 +10584,7 @@ msgstr "Rejected"
 msgid "رمز یا کد ورودی را که مشتری در تلگرام می‌فرستد، در پنل ننویسید."
 msgstr "Do not write in the panel a password or sign-in code the customer sends on Telegram."
 
-msgid "زمان تازه‌ی تحویل را انتخاب کنید."
+msgid "زمان جدید تحویل را انتخاب کنید."
 msgstr "Choose the new delivery time."
 
 msgid "زمان تحویل عقب رفت"
@@ -10651,7 +10651,7 @@ msgid "مبلغ برگشتی از روی همین دلیل حساب می‌شو�
 msgstr "The refund is counted from this reason, and it cannot be changed later."
 
 msgid "مبلغ دریافتی باید با مبلغ نهایی سفارش برابر باشد."
-msgstr "The amount received must equal the order's final amount."
+msgstr "The amount received must equal the final amount of the order."
 
 msgid "مبلغ نهایی"
 msgstr "Final amount"
@@ -10789,5 +10789,5 @@ msgid_plural "همراه با %(count)s محصول دیگر"
 msgstr[0] "With %(count)s other product"
 msgstr[1] "With %(count)s other products"
 
-msgid "اطلاعات فعال‌سازی پیش از این ذخیره شده بود و مقدار تازه ذخیره نشد."
+msgid "اطلاعات فعال‌سازی پیش از این ذخیره شده بود و مقدار جدید ذخیره نشد."
 msgstr "The activation details were already saved, and the new value was not."

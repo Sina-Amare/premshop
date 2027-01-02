@@ -454,7 +454,7 @@ def open_customer_claim(
         )
         if not same:
             raise ValidationError(
-                "برای این محصول قبلاً درخواست تعویض ثبت کرده‌اید و متن تازه ذخیره نشد."
+                "برای این خرید قبلاً درخواست تعویض ثبت کرده‌اید و متن جدید ذخیره نشد."
                 " اگر نکته‌ای مانده است، در تلگرام به پشتیبانی بگویید.",
                 code="already_open",
             )
@@ -2155,11 +2155,11 @@ def _receive_input(
         if again and normalize_customer_input(kind, again) != item.customer_input:
             if customer_input is not None:
                 raise ValidationError(
-                    "اطلاعاتتان را پیش از این دریافت کرده بودیم و متن تازه ذخیره نشد."
+                    "اطلاعاتتان را پیش از این دریافت کرده بودیم و متن جدید ذخیره نشد."
                     " اگر می‌خواهید آن را عوض کنید، در تلگرام به پشتیبانی بگویید."
                 )
             raise ValidationError(
-                gettext_lazy("اطلاعات فعال‌سازی پیش از این ذخیره شده بود و مقدار تازه ذخیره نشد.")
+                gettext_lazy("اطلاعات فعال‌سازی پیش از این ذخیره شده بود و مقدار جدید ذخیره نشد.")
             )
         return item
     if (
@@ -2182,7 +2182,7 @@ def _receive_input(
     elif corrected.strip():
         if not can_correct_input(item):
             raise ValidationError(
-                gettext_lazy("برای این محصول اطلاعات تازه را اینجا نمی‌توانید ذخیره کنید."),
+                gettext_lazy("برای این محصول اطلاعات جدید را اینجا نمی‌توانید ذخیره کنید."),
                 code="corrected",
             )
         try:

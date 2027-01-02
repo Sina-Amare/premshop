@@ -417,7 +417,7 @@ def _unfilled(action: str, typed: dict[str, str]) -> dict[str, Any]:
     if action == "delay" and not (
         re.fullmatch(r"[0-9]{1,3}", hours) and 1 <= int(hours) <= MAX_DELAY_HOURS
     ):
-        wrong["hours"] = _("زمان تازه‌ی تحویل را انتخاب کنید.")
+        wrong["hours"] = _("زمان جدید تحویل را انتخاب کنید.")
     box, missing = _WORDS_MISSING.get(action, ("", ""))
     if box and not typed[box].strip():
         wrong[box] = missing

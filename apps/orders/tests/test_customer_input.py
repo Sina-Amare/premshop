@@ -168,7 +168,7 @@ def test_one_submission_per_episode_ignores_repeats_and_rejects_an_old_episode(
     item.refresh_from_db()
     due = item.due_at
     submit(item, buyer, expected_event_id=request)
-    with pytest.raises(ValidationError, match="متن تازه ذخیره نشد"):
+    with pytest.raises(ValidationError, match="متن جدید ذخیره نشد"):
         submit(item, buyer, "different@example.test", expected_event_id=request)
     item.refresh_from_db()
     assert (item.customer_input, item.due_at, item.events.count()) == (NEW, due, 4)

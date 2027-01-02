@@ -399,7 +399,7 @@ def test_payment_form_and_mismatch_follow_panel_language(client, order, operator
     assert "Bank reference" in response.content.decode()
     response = client.post(url(order), {"amount": "1", "bank_ref": "ref"})
     assert response.status_code == 400
-    assert "The amount received must equal the order's final amount." in response.content.decode()
+    assert "The amount received must equal the final amount of the order." in response.content.decode()
 
 
 def test_a_refused_payment_form_says_so_in_persian_at_the_top(client, order, operator):

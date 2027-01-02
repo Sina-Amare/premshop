@@ -2,7 +2,7 @@
 <section class="panel-section order-answers" aria-labelledby="order-work-title">
   <h3 id="order-work-title">{% translate "پاسخ به درخواست" %}</h3>
   <div class="order-answers__choices" role="radiogroup" aria-labelledby="order-work-title">
-    <label><input type="radio" name="answer" value="new" id="answer-new"{% if work.answer == "new" %} checked{% endif %}><span><strong>{% translate "محصول جدید" %}</strong> {% translate "اطلاعات تازه می‌دهید." %}</span></label>
+    <label><input type="radio" name="answer" value="new" id="answer-new"{% if work.answer == "new" %} checked{% endif %}><span><strong>{% translate "محصول جدید" %}</strong> {% translate "اطلاعات جدید می‌دهید." %}</span></label>
     <label><input type="radio" name="answer" value="reject" id="answer-reject"{% if work.answer == "reject" %} checked{% endif %}><span><strong>{% translate "رد درخواست" %}</strong> {% translate "دلیلش را برای مشتری می‌نویسید." %}</span></label>
     {% if "cancel" in work.forms %}<label><input type="radio" name="answer" value="cancel" id="answer-cancel"{% if work.answer == "cancel" %} checked{% endif %}><span><strong>{% translate "لغو و بازپرداخت" %}</strong> {% translate "محصول بسته می‌شود و پول برمی‌گردد." %}</span></label>{% endif %}
   </div>

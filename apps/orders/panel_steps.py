@@ -413,8 +413,8 @@ def ready_questions(item: OrderItem) -> list[str]:
     """What is usually wrong with the details, ready to send. The customer reads it as it is, so
     these are Persian in an English panel too."""
     return {
-        "email": ["این جیمیل پیدا نشد.", "این جیمیل قبلاً عضو گروه دیگری است."],
-        "username": ["این نام کاربری پیدا نشد."],
+        "email": ["این جیمیل را پیدا نکردیم.", "این جیمیل قبلاً عضو گروه دیگری است."],
+        "username": ["این نام کاربری را پیدا نکردیم."],
     }.get(item.product_snapshot.get("input_type", ""), [])
 
 
